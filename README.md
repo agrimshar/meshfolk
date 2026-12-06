@@ -60,7 +60,7 @@ Search understanding, tag suggestions and drafted messages come from the `ai` Ed
 | `npm run design:check` | Generated tokens and monsters match `mf/` | |
 | `npx expo-doctor` | Expo project health | |
 | `npm run export:web` | The production web build (writes `dist/`) | |
-| `npm --prefix tests/backend test` | Every backend rule, through the public API (about 2 minutes) | local stack |
+| `npm --prefix tests/backend test` | Every backend rule, through the public API, including what an account deletion removes and what an old token can still do (about 3 minutes) | local stack |
 | `node --test tests/e2e/qrcode-scan.mjs` | The drawn QR code scans with three decoders | |
 | `node tests/e2e/data-layer.mjs <outDir>` | The data hooks in a browser: realtime, offline queue, scan, block | local stack, `npm run web` |
 | `node tests/e2e/done-means.mjs --out=<outDir>` | The handoff's ten-step acceptance run and its product checks, with three people in three browsers (about 5 minutes). `--base=<url>` runs it against another server, for example a served production build; set `EXPO_PUBLIC_WEB_URL` to that address for both the export and the run | local stack, `npm run web` |
@@ -101,17 +101,41 @@ The host must do three things:
 
 `npx expo serve` does not apply these rewrites. The acceptance run was done against a small static server with exactly these rules.
 
+On Expo hosting (`eas deploy`) the header comes from the `headers` option of the `expo-router` plugin in `app.json`. After a deploy, check the header and one dynamic route by hand (`curl -I https://<site>/c/x`).
+
+## The hosted project and the store build
+
+The hosted backend is the Supabase project named in the `[remotes.hosted]` block of [`supabase/config.toml`](supabase/config.toml). That block holds the hosted settings (the "Hosted" column of the table below); none of it is secret. The Supabase CLI applies it:
+
+```sh
+supabase link --project-ref <ref>     # once on each machine
+supabase db push --remote             # new migrations
+supabase config diff                  # preview the settings
+supabase config push                  # apply them
+supabase functions deploy ai
+supabase secrets set OPENROUTER_API_KEY=<key>   # turns the AI helper on (set a spend cap on the key)
+```
+
+The app is the EAS project `@meshfolk/meshfolk` (`owner` and `extra.eas.projectId` in `app.json`, build profiles in `eas.json`). The three public values of a build (`EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY` with the project's publishable key, `EXPO_PUBLIC_WEB_URL`) live in the EAS project's `production` environment, not in the repo: `eas env:list production`.
+
+```sh
+eas env:exec production "npx expo export -p web" && eas deploy --prod   # the web build on Expo hosting
+eas build -p ios --profile production --auto-submit                     # the iPhone build, to TestFlight
+```
+
+The iPhone build asks for an Apple ID the first time, to make the signing certificate and the app record. The app is phone only (`ios.supportsTablet` is false).
+
 ## Before launch
 
 These need accounts, keys or decisions that the repo cannot hold.
 
 **Sign-in providers**
 
-- Apple: an App ID with "Sign in with Apple" for the app's bundle identifier, `ios.bundleIdentifier` in `app.json`, and the Supabase Apple provider with that identifier.
+- Apple: on. The button shows on iPhone only, and the hosted project lists the bundle identifier (`com.meshfolk.app`) as the Apple client id, which is all the native sheet needs. Not yet tried with a real Apple account.
 - Google: an OAuth web client id and secret in the Supabase Google provider, with redirect `<supabase-url>/auth/v1/callback`.
-- Email: turn on confirmation (below) and set your own SMTP sender. The app handles both settings.
+- Email: confirmation is on for the hosted project. Supabase's own mailer sends only to members of the Supabase team (2 messages an hour), so other people cannot confirm an address until you set your own SMTP sender under `[remotes.hosted.auth.email.smtp]`.
 
-**Hosted Supabase project**: link the project, push the migrations, deploy the `ai` function and set its `OPENROUTER_API_KEY` secret (with a spend cap on the key). `supabase/config.toml` is tuned for local work. For the hosted project use:
+**Hosted Supabase project**: `supabase/config.toml` is tuned for local work, and `[remotes.hosted]` overrides it. The settings that differ:
 
 | Setting | Local | Hosted |
 | --- | --- | --- |
@@ -119,27 +143,35 @@ These need accounts, keys or decisions that the repo cannot hold.
 | `additional_redirect_urls` | localhost, `meshfolk://**`, `exp://**` | the web origin and `meshfolk://**` only |
 | `auth.email.enable_confirmations` | false | true |
 | SMTP | local mail catcher | your provider |
-| `minimum_password_length`, `password_requirements` | 6, none | 8 or more, letters and digits; leaked-password protection on |
+| `minimum_password_length` | 6 | 8 (the app asks for 8 on every platform). Leaked-password protection is a dashboard switch on paid plans |
 | `secure_password_change` | false | true |
 | `auth.email.max_frequency` | 1s | 60s |
 | `auth.rate_limit.sign_in_sign_ups` | 1000 (for the tests) | 30 |
 | Google `skip_nonce_check` | true | false |
 | Realtime "Allow public access" | on | see the note below |
-| Database network restrictions, enforce SSL | off | on |
-| `graphql_public` in `api.schemas` | present | remove |
+| `graphql_public` in `api.schemas` | present | removed |
+
+Not in the block: "Enforce SSL" and the database network restrictions. They are dashboard switches (Database > Settings) and are still off.
 
 Realtime: typing and read receipts already use private channels. The two listeners for new messages and notifications (`onMessage`, `onNotification` in `src/lib/api.ts`) use public channels filtered by row-level security. To turn "Allow public access" off, they must first move to private channels with a matching policy on `realtime.messages`.
 
-**Store builds**: EAS builds, TestFlight and Play need your accounts. The app icon and splash are drawn from the Meshfolk mark by `node scripts/make-app-icons.mjs`.
+**Store builds**: TestFlight and Play need your Apple and Google accounts. TestFlight's outside testers need a first review by Apple, with a sign-in the reviewer can use. The app icon and splash are drawn from the Meshfolk mark by `node scripts/make-app-icons.mjs`. The logo on Sign in is cut from the logo card `assets/brand/meshfolk-logo-card.svg` by `node scripts/make-wordmark.mjs`; replace the card and run the script to change it.
 
 **Legal pages**: Terms (`/terms`) and Privacy Policy (`/privacy`) are pages of the app, outside the sign-in gate. The Sign in links open them, and they also open by URL. The text is data in [`src/features/legal/copy.ts`](src/features/legal/copy.ts) and says only what the code does today; `copy.test.ts` checks it for the banned words and empty parts. It is not a finished legal text. Before launch, have it reviewed and add what the repo cannot know: the operator's name and a contact address, governing law, a minimum age, liability terms, where the data is hosted, and how long the processors (Supabase, OpenRouter, the web host) keep their logs.
 
-**Account deletion**: the app cannot delete an account or a person's data. Apple requires deletion inside the app for store review, and Google Play requires a deletion path with a web address. The design has no screen for it. Decide first what a deletion keeps: `profiles` cascades from `auth.users`, so deleting the auth user also removes that person's messages in other people's chats and the reports about them.
+**Account deletion**: Your profile > Delete account deletes the account at once (`delete_account()` in [`supabase/migrations/20261205000700_delete_account.sql`](supabase/migrations/20261205000700_delete_account.sql)). The design has no screen for it; the row and the confirmation are built from the shared components. Everything that hangs off `auth.users` goes: the person's first name, picture, sentence and tags, connections, requests, messages, direct chats, and the system lines that name them. A group chat stays for the two people still in it. Other devices sign out within about a minute. Three things to decide or do before launch:
+
+- Reports and blocks are deleted too, the ones the person made and the ones about them. A person who was reported can remove that record by deleting the account. If the team must keep reports, they need a copy outside the cascade, and the Privacy Policy must say so.
+- Supabase Auth's audit log keeps the email address. The Privacy Policy says so.
+- Google Play also wants a public web page that explains how to delete an account. Signed in, `/profile` on the web has the row, but no public page explains it yet.
 
 ## Known limits
 
-- Tested on the web (Chromium) and on the iOS simulator in Expo Go. Not yet run on Android (the Android bundle builds; no emulator was available), and not yet scanned phone to phone with real cameras. Haptics and screen brightness can only be judged on a device.
-- The AI helper is tested with a stand-in model only. A real model must still show three things: that it answers with plain JSON (an answer wrapped in a code block reads as "unavailable"), that its tags and drafts are good, and that the 4 s limit covers a cold start on the hosted project.
+- Tested on the web (Chromium) and on the iOS simulator, in Expo Go and as a standalone Release build. Not yet run on a real iPhone or on Android (the Android bundle builds; no emulator was available), and not yet scanned phone to phone with real cameras. Haptics, screen brightness and the camera permission prompt can only be judged on a device.
+- On this machine (Xcode 27.2) `npx expo run:ios` stops with "No code signing certificates are available to use", also for a simulator. A simulator build works with `npx expo prebuild -p ios` and then `xcodebuild -workspace ios/meshfolk.xcworkspace -scheme meshfolk -configuration Release -sdk iphonesimulator -derivedDataPath ios/build CODE_SIGNING_ALLOWED=NO build`. Prebuild rewrites the `ios` and `android` scripts in `package.json`; put them back.
+- The AI helper is tested with a stand-in model only. A real model must still show three things: that it answers with JSON alone (plain, or inside one code block; any words around it read as "unavailable"), that its tags and drafts are good, and that the 4 s limit covers a cold start on the hosted project.
+- When a person deletes their account, every request they took part in goes with them. A requester whose waiting request disappears can tell that the hidden person had been picked and then left.
+- A tag written with combining marks (Devanagari, for example) is stored without the marks, so it reads wrong. Latin, Cyrillic, Greek and precomposed accents are kept. Tag suggestions without the AI helper find no words in text written without spaces (Chinese, Japanese, Thai).
 - A code holds 32 random bytes, as the handoff requires. It scans reliably at 15 to 35 cm from a phone screen. The finder corners are drawn solid, not as the design's rounded dots, because the dots failed to scan reliably.
 - A pass or an ignore closes a request for the requester at once, as the handoff says. A request that runs out closes after 7 days, so the moment of closing still tells an early close from an expiry.
 - A person can try at most 10 blocks per day. Inside that limit, blocking and unblocking a known account still shows whether that account is one of a connection's matching contacts, because counts leave out blocked people.

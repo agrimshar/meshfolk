@@ -24,8 +24,9 @@ Expo SDK 58 (iOS, Android, web) with Expo Router and Supabase. Runs in Expo Go: 
 - Web: `npm run web`. It sets `MESHFOLK_WEB_OUTPUT=single` (read by `app.config.js`) so the dev server does not render pages on the server; without it the dev server runs out of memory. Never set it for `export:web`. iOS: `npm run ios` (Expo Go). Gallery: `/dev/gallery?scheme=dark&only=Button` (`open=1` opens popups).
 - Tests: `npm test` (unit tests next to the code, `src/**/*.test.ts`). Backend: `npm --prefix tests/backend test` (needs the local Supabase stack). Browser: `node --test tests/e2e/qrcode-scan.mjs`, `node tests/e2e/data-layer.mjs <outDir>`, the acceptance run `node tests/e2e/done-means.mjs --out=<outDir>`, and the AI-on run `node tests/e2e/ai-on.mjs --out=<outDir>` (the last three need `npm run web` and the stack; the AI-on run also needs Docker: `tests/backend/helpers/aiStub.ts` starts a fake model and an extra edge runtime for it and for `ai.test.ts`).
 - Test data: `npm --prefix tests/backend run seed -- --world=<name> [--connected | --demo]` makes accounts `<name>.<person>@meshfolk.test` (password `meshfolk-dev`) in a world of their own. See the header of `tests/backend/seed-dev.ts`.
-- Fonts and icons are built files: `scripts/build-fonts.py` (serif cuts, see its header) and `node scripts/make-app-icons.mjs`.
+- Fonts and icons are built files: `scripts/build-fonts.py` (serif cuts, see its header) and `node scripts/make-app-icons.mjs`. The Sign in logo is built too: `node scripts/make-wordmark.mjs` cuts `assets/brand/wordmark.svg` and `wordmark-dark.svg` from the owner's logo card, `assets/brand/meshfolk-logo-card.svg` (it replaces the wordmark that frame 01 draws).
 - After `tokens.json` or a monster SVG changes in `mf/`: `npm run design:sync`.
+- Hosted: the settings of the hosted Supabase project are the `[remotes.hosted]` block of `supabase/config.toml`; the public values of a store or web build live in the EAS project's `production` environment (`eas env:list production`), never in the repo. Commands: README, "The hosted project and the store build".
 
 ## How to add
 
@@ -41,6 +42,7 @@ Expo SDK 58 (iOS, Android, web) with Expo Router and Supabase. Runs in Expo Go: 
 - Every colour, size, font and duration comes from `useTheme()`. Hex values, `rgb()` and `fontFamily` belong only in `src/theme/`; lint enforces it.
 - Copy comes from the screens' HTML word for word, including accessibility labels. Tags are stored lowercase; show them with `formatTag` / `formatTagLine` from `src/lib/tags.ts`.
 - Banned in any copy the frames do not supply: verified, trusted, secure, proves, friends, followers, profile, declined, rejected, expired. Say "connection", "network", "closed". The frames' own lines stay as drawn ("Your profile", "View Agrim's profile", "That code has expired").
+- A screen whose status bar differs from the theme's (the camera) sets `statusBarStyle` on its `Stack.Screen` in the layout. On iOS the app-level call (`setStatusBarStyle`) does nothing in a store build.
 - One filled (`primary`) button per screen or popup. No bottom sheets, no gradients, no full-screen modals.
 - Use `Text`, `Screen`, `Popup` and `Glass` from `@/components`; lint blocks the raw React Native ones in `app/` and `src/features/`.
 - Leave `mf/` exactly as it is.
@@ -50,6 +52,9 @@ Expo SDK 58 (iOS, Android, web) with Expo Router and Supabase. Runs in Expo Go: 
 
 - The app reaches the backend only through `api` in `src/lib/api.ts` (typed by `api.types.ts` and the generated `database.types.ts`). Hooks call `api`; screens and components call hooks.
 - A backend rule changes in `supabase/migrations/` together with its test in `tests/backend/`. The relationship tables have no direct access: every read and write is a security definer function that checks `auth.uid()`. Never return a name, a face or an id that the handoff hides (second hop, candidates, a target before acceptance), and keep closed requests the same shape whatever closed them.
+- `private.require_user()` also checks that the `auth.users` row exists, so a token from a deleted account answers `unauthenticated`. Read your own profile row with `api.getMyProfile()` (`get_my_profile()`), never the table: null means onboarding, `unauthenticated` means signed out.
+- `delete_account()` takes no argument and deletes the caller's `auth.users` row. A new table that references `profiles` must cascade, and any stored text that copies a person's name (like the system lines in a chat) must be deleted in `delete_account()`.
+- The `supabase_realtime` publication carries inserts only: Realtime sends a DELETE event to every subscriber without row-level security. Never publish or subscribe to UPDATE or DELETE.
 - `src/components/QRCode.tsx` must keep passing `tests/e2e/qrcode-scan.mjs`. `src/components/NetworkGraph.tsx` keeps its layout stable (same people, same places) and animates on the UI thread only.
 - Shared files (`src/components/index.ts`, `src/lib/queryKeys.ts`, `src/lib/offline.ts`, `src/theme/*`): add lines; change an existing one only with its users.
 - A code opened as a link (`/c/<token>`) never connects by itself: the person presses "Connect". Only the in-app scanner redeems at once.
