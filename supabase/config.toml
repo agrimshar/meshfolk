@@ -474,9 +474,11 @@ minimum_password_length = 8
 sign_in_sign_ups = 30
 
 [remotes.hosted.auth.email]
-# Supabase's own mailer sends only to members of the Supabase team. Other people can confirm an
-# address once [remotes.hosted.auth.email.smtp] holds your own sender.
-enable_confirmations = true
+# Off for the TestFlight phase (the owner's decision, 2026-12-06; the handoff says the same): a
+# sign-up signs in at once and no mail is sent. Before a public launch, set your own sender under
+# [remotes.hosted.auth.email.smtp] and turn this on (handoff, security note 15): Supabase's own
+# mailer sends only to members of the Supabase team.
+enable_confirmations = false
 secure_password_change = true
 max_frequency = "1m0s"
 otp_length = 8
@@ -487,8 +489,13 @@ otp_length = 8
 enabled = true
 client_id = "com.meshfolk.app"
 
+# Google (OAuth through Supabase, web and native): a Google OAuth web client whose redirect is
+# <supabase-url>/auth/v1/callback. The client id is public (it is in every sign-in address). Its
+# secret was entered in the dashboard (Authentication > Providers > Google) and is not in this
+# file: `supabase config diff` cannot compare it, so try Google sign-in after a `config push`.
 [remotes.hosted.auth.external.google]
-enabled = false
+enabled = true
+client_id = "140969090729-c61u3b9ar6vb6m81ghde4opl0m11gv4l.apps.googleusercontent.com"
 skip_nonce_check = false
 
 # The rest keeps what a new hosted project has, so a push changes nothing there.
