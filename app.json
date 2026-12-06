@@ -19,6 +19,9 @@
       "supportsTablet": false,
       "bundleIdentifier": "com.meshfolk.app",
       "usesAppleSignIn": true,
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "Meshfolk does not use your photo library."
+      },
       "config": {
         "usesNonExemptEncryption": false
       }
