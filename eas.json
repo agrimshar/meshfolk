@@ -5,11 +5,13 @@
   "build": {
     "production": {
       "environment": "production",
+      "channel": "production",
       "distribution": "store",
       "autoIncrement": true
     },
     "simulator": {
       "environment": "preview",
+      "channel": "preview",
       "ios": {
         "simulator": true
       }

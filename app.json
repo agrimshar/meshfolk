@@ -4,6 +4,12 @@
     "slug": "meshfolk",
     "owner": "meshfolk",
     "version": "1.0.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/98c92380-e338-4f87-8652-0bcdae101888"
+    },
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "meshfolk",
