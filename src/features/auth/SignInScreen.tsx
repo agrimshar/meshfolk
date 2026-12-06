@@ -1,4 +1,4 @@
-import { View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 
 import { Button, Figure, LegalLine, Screen, Text, Wordmark } from '@/components';
 import { useTheme } from '@/theme';
@@ -11,27 +11,31 @@ import { useSignInScreen } from './hooks';
  * Top to bottom: Wordmark, the peek Figure on its stage, headline and sub line, then the
  * buttons pinned to the foot. Apple is the one filled button; when neither Apple nor Google
  * shows (Expo Go), email takes the filled look instead.
+ *
+ * The frame is 844 tall. On a shorter phone (iPhone SE, 667) the logo, the stage and the gap
+ * above the headline get smaller, so all three buttons and the legal line stay on screen.
  */
 export function SignInScreen() {
   const theme = useTheme();
   const m = useSignInScreen();
   const onlyEmail = !m.methods.apple && !m.methods.google;
+  const short = useWindowDimensions().height < 760;
 
   return (
     <Screen top={60} bottom={32} padX={24}>
-      <Wordmark />
+      <Wordmark height={short ? 44 : 56} />
       <View
         style={{
-          height: 230,
-          marginTop: theme.space[6],
+          height: short ? 150 : 230,
+          marginTop: short ? theme.space[2] : theme.space[6],
           marginHorizontal: -theme.space[4],
           alignItems: 'center',
           justifyContent: 'center',
         }}
       >
-        <Figure scene="peek" height={210} />
+        <Figure scene="peek" height={short ? 130 : 210} />
       </View>
-      <View style={{ marginTop: 40, marginHorizontal: theme.space[2] }}>
+      <View style={{ marginTop: short ? theme.space[6] : 40, marginHorizontal: theme.space[2] }}>
         <Text variant="display" accessibilityRole="header">
           {m.copy.headline}
         </Text>
