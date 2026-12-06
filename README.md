@@ -103,6 +103,8 @@ The host must do three things:
 
 On Expo hosting (`eas deploy`) the header comes from the `headers` option of the `expo-router` plugin in `app.json`. After a deploy, check the header and one dynamic route by hand (`curl -I https://<site>/c/x`).
 
+Seen on the first deploy (2026-12-06, `https://meshfolk.expo.app`): the header is there, but Expo hosting does not apply rule 2 and serves a folder's page only with a trailing slash. The four dynamic routes and the three tab addresses (`/network`, `/inbox`, `/meet`) answer with the not-found file and status 404. The app then loads and shows the right screen (checked in Chromium, signed out and signed in; a code link shows its popup), so a person sees no error. A program that reads only the status, such as a link preview, takes these addresses for missing pages.
+
 ## The hosted project and the store build
 
 The hosted backend is the Supabase project named in the `[remotes.hosted]` block of [`supabase/config.toml`](supabase/config.toml). That block holds the hosted settings (the "Hosted" column of the table below); none of it is secret. The Supabase CLI applies it:
@@ -113,7 +115,7 @@ supabase db push --remote             # new migrations
 supabase config diff                  # preview the settings
 supabase config push                  # apply them
 supabase functions deploy ai
-supabase secrets set OPENROUTER_API_KEY=<key>   # turns the AI helper on (set a spend cap on the key)
+supabase secrets set OPENROUTER_API_KEY=<key> OPENROUTER_MODEL=<model>   # both turn the AI helper on (set a spend cap on the key)
 ```
 
 The app is the EAS project `@meshfolk/meshfolk` (`owner` and `extra.eas.projectId` in `app.json`, build profiles in `eas.json`). The three public values of a build (`EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY` with the project's publishable key, `EXPO_PUBLIC_WEB_URL`) live in the EAS project's `production` environment, not in the repo: `eas env:list production`.
@@ -121,7 +123,10 @@ The app is the EAS project `@meshfolk/meshfolk` (`owner` and `extra.eas.projectI
 ```sh
 eas env:exec production "npx expo export -p web" && eas deploy --prod   # the web build on Expo hosting
 eas build -p ios --profile production --auto-submit                     # the iPhone build, to TestFlight
+eas update --channel production --environment production -m "<what changed>"   # a JavaScript-only fix, no new build
 ```
+
+Updates: the build carries `expo-updates` and reads the `production` channel (`eas.json`). It takes an update only when the runtime version matches, and the runtime version is the app `version` (`runtimeVersion.policy` is `appVersion` in `app.json`). Raise `version` with every build that changes native code (a new plugin, a permission, a package with native code); otherwise an update written for the new build also reaches the old one. A phone downloads an update when the app starts and shows it at the next start. Expo Go ignores the package.
 
 The iPhone build asks for an Apple ID the first time, to make the signing certificate and the app record. The app is phone only (`ios.supportsTablet` is false).
 
@@ -132,8 +137,8 @@ These need accounts, keys or decisions that the repo cannot hold.
 **Sign-in providers**
 
 - Apple: on. The button shows on iPhone only, and the hosted project lists the bundle identifier (`com.meshfolk.app`) as the Apple client id, which is all the native sheet needs. Not yet tried with a real Apple account.
-- Google: an OAuth web client id and secret in the Supabase Google provider, with redirect `<supabase-url>/auth/v1/callback`.
-- Email: confirmation is on for the hosted project. Supabase's own mailer sends only to members of the Supabase team (2 messages an hour), so other people cannot confirm an address until you set your own SMTP sender under `[remotes.hosted.auth.email.smtp]`.
+- Google: on. The hosted project holds a Google OAuth web client with redirect `<supabase-url>/auth/v1/callback`; its id is in `[remotes.hosted]`, its secret only in the dashboard. Not yet tried with a real Google account. In Google Cloud the consent screen must be "In production", or only the test users listed there can sign in.
+- Email: confirmation is off for the hosted project during the TestFlight phase (the owner's decision, 2026-12-06, as the handoff says), so a sign-up signs in at once and no mail is sent. Before a public launch, set your own SMTP sender under `[remotes.hosted.auth.email.smtp]` and turn `enable_confirmations` on: Supabase's own mailer sends only to members of the Supabase team (2 messages an hour).
 
 **Hosted Supabase project**: `supabase/config.toml` is tuned for local work, and `[remotes.hosted]` overrides it. The settings that differ:
 
@@ -141,7 +146,7 @@ These need accounts, keys or decisions that the repo cannot hold.
 | --- | --- | --- |
 | `site_url` | `http://localhost:8081` | the web origin (https), same as `EXPO_PUBLIC_WEB_URL` |
 | `additional_redirect_urls` | localhost, `meshfolk://**`, `exp://**` | the web origin and `meshfolk://**` only |
-| `auth.email.enable_confirmations` | false | true |
+| `auth.email.enable_confirmations` | false | false for the TestFlight phase; true before a public launch |
 | SMTP | local mail catcher | your provider |
 | `minimum_password_length` | 6 | 8 (the app asks for 8 on every platform). Leaked-password protection is a dashboard switch on paid plans |
 | `secure_password_change` | false | true |
@@ -155,7 +160,7 @@ Not in the block: "Enforce SSL" and the database network restrictions. They are 
 
 Realtime: typing and read receipts already use private channels. The two listeners for new messages and notifications (`onMessage`, `onNotification` in `src/lib/api.ts`) use public channels filtered by row-level security. To turn "Allow public access" off, they must first move to private channels with a matching policy on `realtime.messages`.
 
-**Store builds**: TestFlight and Play need your Apple and Google accounts. TestFlight's outside testers need a first review by Apple, with a sign-in the reviewer can use. The app icon and splash are drawn from the Meshfolk mark by `node scripts/make-app-icons.mjs`. The logo on Sign in is cut from the logo card `assets/brand/meshfolk-logo-card.svg` by `node scripts/make-wordmark.mjs`; replace the card and run the script to change it.
+**Store builds**: TestFlight and Play need your Apple and Google accounts. TestFlight's outside testers need a first review by Apple, with a sign-in the reviewer can use. `npm --prefix tests/backend run seed:review -- --hosted` makes that sign-in on the hosted project: `review-agrim@meshfolk.test` with two connections and a request waiting, and a new password that it prints once (add `--dry-run` to only look; the header of [`tests/backend/seed-review.ts`](tests/backend/seed-review.ts) says what it touches). The request closes after 7 days, so run it again before each review. The app icon and splash are drawn from the Meshfolk mark by `node scripts/make-app-icons.mjs`. The logo on Sign in is cut from the logo card `assets/brand/meshfolk-logo-card.svg` by `node scripts/make-wordmark.mjs`; replace the card and run the script to change it.
 
 **Legal pages**: Terms (`/terms`) and Privacy Policy (`/privacy`) are pages of the app, outside the sign-in gate. The Sign in links open them, and they also open by URL. The text is data in [`src/features/legal/copy.ts`](src/features/legal/copy.ts) and says only what the code does today; `copy.test.ts` checks it for the banned words and empty parts. It is not a finished legal text. Before launch, have it reviewed and add what the repo cannot know: the operator's name and a contact address, governing law, a minimum age, liability terms, where the data is hosted, and how long the processors (Supabase, OpenRouter, the web host) keep their logs.
 
@@ -169,12 +174,13 @@ Realtime: typing and read receipts already use private channels. The two listene
 
 - Tested on the web (Chromium) and on the iOS simulator, in Expo Go and as a standalone Release build. Not yet run on a real iPhone or on Android (the Android bundle builds; no emulator was available), and not yet scanned phone to phone with real cameras. Haptics, screen brightness and the camera permission prompt can only be judged on a device.
 - On this machine (Xcode 27.2) `npx expo run:ios` stops with "No code signing certificates are available to use", also for a simulator. A simulator build works with `npx expo prebuild -p ios` and then `xcodebuild -workspace ios/meshfolk.xcworkspace -scheme meshfolk -configuration Release -sdk iphonesimulator -derivedDataPath ios/build CODE_SIGNING_ALLOWED=NO build`. Prebuild rewrites the `ios` and `android` scripts in `package.json`; put them back.
-- The AI helper is tested with a stand-in model only. A real model must still show three things: that it answers with JSON alone (plain, or inside one code block; any words around it read as "unavailable"), that its tags and drafts are good, and that the 4 s limit covers a cold start on the hosted project.
+- The automated tests of the AI helper use a stand-in model. The hosted project has a key and the model `google/gemini-2.5-flash-lite`; one manual run there (2026-12-06, five calls across the four actions) answered with JSON alone in 0.5 to 1.4 s, the first call included, well inside the 4 s limit. Still to judge with more asks: how good the tags and drafts are (one vouch draft changed the meaning of the ask slightly).
 - When a person deletes their account, every request they took part in goes with them. A requester whose waiting request disappears can tell that the hidden person had been picked and then left.
-- A tag written with combining marks (Devanagari, for example) is stored without the marks, so it reads wrong. Latin, Cyrillic, Greek and precomposed accents are kept. Tag suggestions without the AI helper find no words in text written without spaces (Chinese, Japanese, Thai).
+- Tags keep the combining marks of any script (Devanagari vowel signs, Hebrew points, Arabic harakat). The letters, digits and marks a tag may hold are a fixed list taken from Unicode 17.0 (`scripts/tag-chars.mjs`), so a character added to Unicode later is dropped until a new list ships with a new migration, and a tag cut at 30 code points can end in a half form after a virama. Tag suggestions without the AI helper find no words in text written without spaces (Chinese, Japanese, Thai).
 - A code holds 32 random bytes, as the handoff requires. It scans reliably at 15 to 35 cm from a phone screen. The finder corners are drawn solid, not as the design's rounded dots, because the dots failed to scan reliably.
 - A pass or an ignore closes a request for the requester at once, as the handoff says. A request that runs out closes after 7 days, so the moment of closing still tells an early close from an expiry.
 - A person can try at most 10 blocks per day. Inside that limit, blocking and unblocking a known account still shows whether that account is one of a connection's matching contacts, because counts leave out blocked people.
-- Email sign-up tells an attacker whether an address has an account until email confirmation is on.
+- Email sign-up tells an attacker whether an address has an account until email confirmation is on. It is off on the hosted project for the TestFlight phase, and nothing checks that a person owns the address they sign up with.
 - A link opened while signed out leads to its screen after sign-in. The app keeps that route in memory only: Google sign-in on the web leaves the page, so the person lands on Network.
+- On the hosted site (static export on EAS Hosting) a full page load of a code link (`/c/<token>`), of `/network`, `/meet` or `/inbox` without a closing slash, and of a person or chat page answers HTTP 404 with the HTML of the not-found page. The app then starts and shows the right screen: checked on 2026-12-06 in Chromium with three new accounts (code link signed out and signed in, Connect, in-app scan, chat, reload, account deletion), and the not-found text was never on screen. So a person sees no error, but a messaging app shows no preview for such a link. A different web output (`server` or `single`) was not tried.
 - Tags in a line are shown with a capital on each tag ("Fundraising, Angel investing"); the frames draw the later tags in lower case.

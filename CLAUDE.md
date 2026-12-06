@@ -27,6 +27,7 @@ Expo SDK 58 (iOS, Android, web) with Expo Router and Supabase. Runs in Expo Go: 
 - Fonts and icons are built files: `scripts/build-fonts.py` (serif cuts, see its header) and `node scripts/make-app-icons.mjs`. The Sign in logo is built too: `node scripts/make-wordmark.mjs` cuts `assets/brand/wordmark.svg` and `wordmark-dark.svg` from the owner's logo card, `assets/brand/meshfolk-logo-card.svg` (it replaces the wordmark that frame 01 draws).
 - After `tokens.json` or a monster SVG changes in `mf/`: `npm run design:sync`.
 - Hosted: the settings of the hosted Supabase project are the `[remotes.hosted]` block of `supabase/config.toml`; the public values of a store or web build live in the EAS project's `production` environment (`eas env:list production`), never in the repo. Commands: README, "The hosted project and the store build".
+- Updates: a store build takes JavaScript-only fixes from `eas update --channel production --environment production`. The runtime version is `version` in `app.json`: raise it with every build that changes native code.
 
 ## How to add
 
@@ -34,6 +35,7 @@ Expo SDK 58 (iOS, Android, web) with Expo Router and Supabase. Runs in Expo Go: 
 - **Component**: one file in `src/components/`. Its doc comment is the contract (props, the frame's classes, sizes, tokens, copy, accessibility); keep it true when you change the component. Export it from `index.ts` and add a gallery section in `src/dev/gallery/sections/`.
 - **Data**: a hook in `src/features/<feature>/hooks.ts` calling `api` from `@/lib/backend`, with a key from `src/lib/queryKeys.ts`. Components call hooks, never `api` or `supabase`.
 - **Queued action** (answers, messages): register it in `src/features/<feature>/offline.ts` with a key from `offlineKeys`, then import that file in `src/lib/offline.ts`.
+- **Tag rule** (what a tag may hold): edit `src/lib/tagRule.ts`, then `node scripts/tag-chars.mjs --copy` (the `ai` function's copy). A new character list also needs `--write <new migration>`; `--check` proves the app, the function and the newest migration agree.
 - **Legal text** (Terms, Privacy Policy): edit `src/features/legal/copy.ts` only (a string is a paragraph, `{ list }` a list) and change `lastUpdated` with it. Keep every line true to the code (migrations, `supabase/functions/ai`, `src/lib`).
 - **Popup**: a component in `src/features/<feature>/popups/` built on `Popup` or `ConfirmPopup`. The screen keeps which popup is open in state. Popups are not routes. Call `onClose()` before navigating.
 

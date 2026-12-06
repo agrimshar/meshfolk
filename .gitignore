@@ -36,3 +36,6 @@ yarn-error.*
 
 # typescript
 *.tsbuildinfo
+
+# agent worktrees (temporary copies of the repo)
+.claude/worktrees/
