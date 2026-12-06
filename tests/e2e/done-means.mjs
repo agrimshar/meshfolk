@@ -692,17 +692,17 @@ try {
     expect((await anyAskSam(agrim).count()) > 0, 'no "Ask Sam for help" (or "Asked", "Ask again at") on Sam\'s profile');
     await R.shot(agrim.page, 'product-agrim-sam-profile');
   });
-  await step('tap budget: Edit my tags (Agrim: avatar, then the tag); no dialog; saved after a reload', { needs: ['signup-agrim'], who: [agrim] }, async () => {
+  await step('tap budget: Edit my tags (Agrim: your face, then the tag); no dialog; saved after a reload', { needs: ['signup-agrim'], who: [agrim] }, async () => {
     await agrim.goto('/network', { ready: () => agrim.seen('All people') });
     let before = [];
     const taps = await agrim.measure('Edit my tags', async () => {
-      await agrim.tap(agrim.button('Edit your tags'), 'avatar');
+      await agrim.tap(agrim.button('Your profile'), 'your face');
       await waitFor(async () => agrim.path() === '/profile', { timeout: 10000 });
       await agrim.button('Remove Typescript').first().waitFor({ timeout: 10000 });
       before = await dialogTexts(agrim);
       await agrim.tap(agrim.button('Remove Typescript'), 'Remove Typescript');
     });
-    addBudget('Edit my tags', 2, taps, 'Agrim', 'from Network: avatar, tag');
+    addBudget('Edit my tags', 2, taps, 'Agrim', 'from Network: your face, tag');
     const extra = await dialogsWithin(agrim, 1200, before);
     expect(extra.length === 0, `a dialog after removing a tag: ${extra}`);
     expect(await waitFor(async () => (await agrim.button('Remove Typescript').count()) === 0, { timeout: 5000 }), 'tag still there');
@@ -1449,7 +1449,7 @@ try {
     expect(me.ok && me.body?.id === ids.mira, `after going back online the account is gone: ${me.status} ${asText(me.body).slice(0, 120)}`);
     await mira.tap(dlg.getByRole('button', { name: 'Cancel', exact: true }), 'Cancel');
   });
-  await step('tap budget: Delete account (Mira, from Network: avatar, Delete account, confirm); she lands on Sign in, never on onboarding', { needs: ['mira-group', 'mira-chat', 'mira-d2'], who: [mira, sam, agrim], key: 'mira-deleted' }, async () => {
+  await step('tap budget: Delete account (Mira, from Network: your face, Delete account, confirm); she lands on Sign in, never on onboarding', { needs: ['mira-group', 'mira-chat', 'mira-d2'], who: [mira, sam, agrim], key: 'mira-deleted' }, async () => {
     // Where the others are when it happens: Agrim in the group chat, Sam on Network (the
     // bloom), device 2 on Network.
     await agrim.goto(`/chat/${state.miraGroup}`, { ready: () => agrim.seen(miraGroupLine) });
@@ -1468,7 +1468,7 @@ try {
     let taps = [];
     try {
       taps = await mira.measure('Delete account', async () => {
-        await mira.tap(mira.button('Edit your tags'), 'avatar');
+        await mira.tap(mira.button('Your profile'), 'your face');
         await waitFor(async () => mira.path() === '/profile', { timeout: 10000 });
         await mira.tap(mira.button('Delete account'), 'Delete account');
         const dlg = mira.page.getByRole('dialog').filter({ visible: true }).filter({ hasText: 'Delete your account?' });
@@ -1483,7 +1483,7 @@ try {
       polling = false;
       await poller;
     }
-    addBudget('Delete account', 3, taps, 'Mira', 'from Network: avatar, Delete account, Delete account');
+    addBudget('Delete account', 3, taps, 'Mira', 'from Network: your face, Delete account, Delete account');
     await R.shot(mira.page, 'product-mira-after-delete');
     const seenPaths = [...paths];
     expect(!seenPaths.some((p) => onboardingPaths.includes(p)), `onboarding showed on the way: ${seenPaths.join(' > ')}`);

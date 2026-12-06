@@ -6,7 +6,7 @@
 //   text onPress={openSentence}>), tagsLabel, tags (EditableTagVM & { remove() }: TagChip
 //   tone "outline" onRemove), canAddTag (false at 12 tags: hide the AddChip), openAddTag(),
 //   error (a failed tag removal, or null), appearance ({ label, segments, value, select(key) }:
-//   <SegmentedControl kind="choice">, the first row of the foot), signInMethod ({ label, caption,
+//   <SegmentedControl kind="choice">, full width under the tags, Light, Dark, System), signInMethod ({ label, caption,
 //   mark ('google' | 'apple': SettingRow glyph; 'email': icons.signInEmail) }), blocked ({ label
 //   "Blocked", count ("2"; null: no row), open() }: the row under the sign-in method, F7),
 //   signOutLabel, signOut(), signingOut, deleteAccountLabel, openDeleteAccount() (the last row:
@@ -32,7 +32,7 @@
 //   may not see (also right after I blocked them, whatever is cached) and for an id that is
 //   not a uuid, with no request), error ("This person isn't in your network." when
 //   unavailable), retry() ("Try again" after a failed load), backLabel, back(),
-//   moreLabel, person (PersonVM: firstName, face, metLine, bio, tags (TagChip tone),
+//   moreLabel, person (PersonVM: firstName, face, metLine, bio, bioLabel ("Come to Sam for", the title above bio), tags (TagChip tone),
 //   note (NoteCard), askLabel, messageLabel) or null, message(), messagePending, openAsk(),
 //   askTarget (for the Ask popup: useAskPopup(askTarget, { onClose: closePopup })), popup
 //   ('menu' | 'ask' | 'report' | 'block' | 'remove' | null), openMenu(), closePopup(), menu
@@ -169,7 +169,7 @@ export type MyProfileModel = {
   canAddTag: boolean;
   openAddTag: () => void;
   error: string | null;
-  /** Appearance (handoff F1): the row above the sign-in method. A tap applies and stores at once. */
+  /** Appearance (handoff F1, frame 2.5): under the tags, Light, Dark, System. A tap applies and stores at once. */
   appearance: {
     label: string;
     segments: readonly { key: ThemePreference; label: string }[];

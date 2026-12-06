@@ -34,7 +34,7 @@ export type TourStep = {
   sentence: string;
 };
 
-/** Handoff F17, word for word, in this order. */
+/** Handoff F17, word for word, in this order; step 3's sentence names the settings too (the owner, 6 December). */
 export const TOUR_STEPS: readonly TourStep[] = [
   {
     path: routes.meet,
@@ -58,7 +58,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     targets: ['networkMe', 'networkProfile'],
     tap: 'catch',
     title: 'Your people',
-    sentence: 'Everyone you meet grows from here. Tap yourself for your profile.',
+    sentence: 'Everyone you meet grows from here. Tap yourself for your profile and settings.',
   },
   {
     path: routes.network,
@@ -107,13 +107,14 @@ export const HOLE_PAD = 8;
 /**
  * How far each target draws outside the view the tour measures. measureInWindow (and
  * getBoundingClientRect on the web) give the layout box, without a box-shadow ring around
- * it: You in the bloom wear a 6px halo (Avatar halo "me": 4px surface, then 2px primary),
+ * it: You in the bloom wear the glow ring (it shows 24px outside the face, DRAWN in
+ * src/components/network-graph/GlowRing.tsx: change both together),
  * and glass a 1px ring (theme.glass.ring). The cut-out is the drawn box plus HOLE_PAD.
  */
 export const DRAWN_OUTSIDE: Record<TourTargetId, number> = {
   meetCode: 0,
   meetScan: 0,
-  networkMe: 6,
+  networkMe: 24,
   networkProfile: 0,
   networkSearch: 1,
   inboxSegments: 0,

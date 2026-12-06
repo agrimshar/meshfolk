@@ -14,7 +14,7 @@
 //        in the app: it lands on Sign in, cannot sign in again, and its profiles,
 //        connections and auth.users rows are gone.
 //   F19  Sam's profile: "Sam can introduce you" / "Say what you need. Sam picks the right
-//        person." on a flat card (no border, no ring), and "Ask Sam for help". The seed's
+//        person." on an outlined card (inset 1px ring, no border; UI-A), and "Ask Sam for help". The seed's
 //        accepted ask to Sam is dated "11:41", so from 12:46 to 23:41 Sam's button is F24's
 //        disabled "Ask again at" pill: the check follows get_ask_status(). Dev's profile
 //        (never asked) shows "Ask Dev for help" at any hour.
@@ -373,9 +373,10 @@ async function flow(engine, viewport, scheme) {
     // F4: Your profile's foot.
     await A.go('/profile', () => A.seen('Delete account'));
     await A.page.getByText('Delete account', { exact: true }).scrollIntoViewIfNeeded();
-    const xs = await labelXs(A, ['Appearance', 'Signed in with email', 'Sign out', 'Delete account']);
+    // UI-A: Appearance moved out of the foot (a section title under the tags), so it is not in this column.
+    const xs = await labelXs(A, ['Signed in with email', 'Sign out', 'Delete account']);
     const vals = Object.values(xs).filter((x) => x !== null);
-    ok('F4: the foot labels share one x (one icon column)', vals.length === 4 && Math.max(...vals) - Math.min(...vals) <= 1, JSON.stringify(xs));
+    ok('F4: the foot labels share one x (one icon column)', vals.length === 3 && Math.max(...vals) - Math.min(...vals) <= 1, JSON.stringify(xs));
     const mail = await A.page.evaluate(() => {
       const el = [...document.querySelectorAll('div,span')].find((e) => e.childElementCount === 0 && e.textContent === 'Signed in with email');
       let row = el;
@@ -401,7 +402,7 @@ async function flow(engine, viewport, scheme) {
     await A.go(`/person/${acc.sam.id}`, () => A.seen('Sam can introduce you'));
     ok('F19: the card\'s second line names Sam once', await A.seen('Say what you need. Sam picks the right person.'));
     const card = await cardOf(A, 'Sam can introduce you');
-    ok('F19: the card is flat (no ring, no border)', card && card.boxShadow === 'none' && card.border === '0px 0px 0px 0px', JSON.stringify(card));
+    ok('F19: the card is outlined (UI-A: an inset 1px ring, no border)', card && /inset/.test(card.boxShadow) && /\b1px\b/.test(card.boxShadow) && card.border === '0px 0px 0px 0px', JSON.stringify(card));
     // Sam's button. The seed dates Agrim's accepted ask to Sam 60 minutes before "the last 12:41"
     // (seed-dev.ts, at(-60)), so from 12:46 to 23:41 that ask is under 12 hours old and the button
     // is F24's cooldown pill. The server's ask status says which of the two is right at this hour.
@@ -799,8 +800,8 @@ async function look(engine) {
           };
           await A.go('/profile', () => A.seen('Delete account'));
           await A.page.getByText('Delete account', { exact: true }).scrollIntoViewIfNeeded();
-          const xs = Object.values(await labelXs(A, ['Appearance', 'Signed in with email', 'Blocked', 'Sign out', 'Delete account']));
-          ok('Your profile: five foot labels at one x', xs.every((x) => x !== null) && Math.max(...xs) - Math.min(...xs) <= 1, xs.join(','));
+          const xs = Object.values(await labelXs(A, ['Signed in with email', 'Blocked', 'Sign out', 'Delete account']));
+          ok('Your profile: four foot labels at one x (UI-A: Appearance left the foot)', xs.every((x) => x !== null) && Math.max(...xs) - Math.min(...xs) <= 1, xs.join(','));
           await flat('Your profile');
           await A.shot(`${tag}-profile-foot`);
           await A.go('/profile/blocked', () => A.seen('Kai'));

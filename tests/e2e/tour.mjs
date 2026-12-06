@@ -14,7 +14,7 @@
 // layout: Chromium and WebKit, 320x568, 375x667, 390x844 and 1280x800, light and dark, with
 //   a connected account (Sam met Agrim; seeded) and the empty account from `first` (320x568
 //   and 1280x800). A target is what it draws: its box and the box-shadow rings on it or
-//   inside it (You's 6px halo, the 1px glass ring). Replay, then at each step: the card is
+//   inside it (You's glow ring, the 1px glass ring). Replay, then at each step: the card is
 //   inside the window, does not
 //   touch its cut-out or its target, the cut-out is the target plus 8px (cut at the tab
 //   bar), and never reaches over the tab bar. No target (an empty network): no cut-out,
@@ -67,7 +67,7 @@ mkdirSync(out, { recursive: true });
 const STEPS = [
   { path: '/meet', title: 'Your code', sentence: "Show it to someone you've just met. It changes every minute.", target: ['tour-meet-qr'] },
   { path: '/meet', title: 'Scan theirs', sentence: 'One scan connects you both.', target: ['tour-meet-scan'] },
-  { path: '/network', title: 'Your people', sentence: 'Everyone you meet grows from here. Tap yourself for your profile.', target: ['network-me', 'network-profile'] },
+  { path: '/network', title: 'Your people', sentence: 'Everyone you meet grows from here. Tap yourself for your profile and settings.', target: ['network-me', 'network-profile'] },
   { path: '/network', title: 'Ask for help', sentence: 'Say what you need. AI finds who in your network can help.', target: ['network-search-bar'] },
   { path: '/inbox', title: 'Chats and requests', sentence: 'Introductions and messages land here.', target: ['tour-inbox-segments'] },
   { path: '/network', title: "Everyone you've met", sentence: 'Find anyone in one list.', target: ['network-all-people'] },
@@ -123,8 +123,9 @@ function tourState(page, targetIds = []) {
       }
       return ring;
     };
-    // What a target draws: its box, and the box of every ring on it or inside it (You's
-    // halo in the bloom, the glass ring).
+    // What a target draws: its box, the box of every ring on it or inside it (the glass
+    // ring), and the box of the static glow container inside it (round
+    // You it reaches outside the face; its rotating children change box, so only it is measured).
     const drawnRect = (el) => {
       if (!el) return null;
       const b = rect(el);
@@ -140,6 +141,14 @@ function tourState(page, targetIds = []) {
         y0 = Math.min(y0, r.y - ring);
         x1 = Math.max(x1, r.x + r.w + ring);
         y1 = Math.max(y1, r.y + r.h + ring);
+      }
+      for (const e of el.querySelectorAll('[data-testid="network-me-glow"]')) {
+        if (e.getClientRects().length === 0) continue;
+        const r = rect(e);
+        x0 = Math.min(x0, r.x);
+        y0 = Math.min(y0, r.y);
+        x1 = Math.max(x1, r.x + r.w);
+        y1 = Math.max(y1, r.y + r.h);
       }
       return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
     };
@@ -200,7 +209,7 @@ const localDone = (p) => p.page.evaluate(() => localStorage.getItem('meshfolk.to
 async function replay(p, { fromNetwork = false } = {}) {
   if (fromNetwork) {
     await p.goto('/network', { ready: () => p.page.getByRole('tablist').count() });
-    const avatar = p.page.getByRole('button', { name: /^(Edit your tags|Your profile)$/ }).filter({ visible: true }).first();
+    const avatar = p.page.getByRole('button', { name: 'Your profile', exact: true }).filter({ visible: true }).first();
     await avatar.click();
     await waitFor(async () => p.path() === '/profile', { timeout: 8000 });
   } else {

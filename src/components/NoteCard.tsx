@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
 import { useTheme } from '@/theme';
@@ -9,6 +10,9 @@ import { Text } from './Text';
  * A small flat card that says one thing about a relationship (.mf-note-card): a row,
  * 12px gap, centred, padding 16, `radius-md`, `surface-container`, no border (design
  * decision "no card borders"; fixes handoff F19 removes the frames' inset `outline` ring).
+ * `outlined` brings the ring back: an inset 1px `outline` ring (boxShadow), as EditCard
+ * draws it (frames 2.4 and 2.6). `leading` is drawn in place of the icon (frame 2.4: three
+ * overlapping discs); the screen hides decoration from accessibility itself.
  * Icon 24px in on-surface-variant. Then a column: `title` as <Text variant="label">
  * (14/20, 500), `sub` as <Text variant="caption" color="onSurfaceVariant"> 2px below. Not
  * pressable.
@@ -27,9 +31,13 @@ export type NoteCardProps = {
   icon: LucideIcon;
   title: string;
   sub: string;
+  /** Inset 1px `outline` ring. @default false (flat) */
+  outlined?: boolean;
+  /** Drawn in place of the icon. */
+  leading?: ReactNode;
 };
 
-export function NoteCard({ icon, title, sub }: NoteCardProps) {
+export function NoteCard({ icon, title, sub, outlined, leading }: NoteCardProps) {
   const theme = useTheme();
   return (
     <View
@@ -40,9 +48,10 @@ export function NoteCard({ icon, title, sub }: NoteCardProps) {
         padding: theme.space[4],
         borderRadius: theme.radius.md,
         backgroundColor: theme.colors.surfaceContainer,
+        boxShadow: outlined ? `inset 0 0 0 1px ${theme.colors.outline}` : undefined,
       }}
     >
-      <Icon icon={icon} color="onSurfaceVariant" />
+      {leading ?? <Icon icon={icon} color="onSurfaceVariant" />}
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text variant="label">{title}</Text>
         <Text variant="caption" color="onSurfaceVariant" style={{ marginTop: 2 }}>

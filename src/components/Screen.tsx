@@ -1,6 +1,8 @@
+import { Asset } from 'expo-asset';
 import { StatusBar } from 'expo-status-bar';
-import { useRef, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, View, type ScrollViewInstance } from 'react-native';
+import { memo, useId, useRef, type ReactNode } from 'react';
+import { Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
+import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { ThemeProvider, useTheme } from '@/theme';
 
@@ -43,8 +45,10 @@ export type ScreenProps = {
 };
 
 /**
- * The ground of every route: `surface`, the frame's padding, safe areas, the status bar
- * style. Children lay out in a column (flex 1), like the .mf-ground frame.
+ * The ground of every route: `surface` with the paper layers over it (two soft corner tints
+ * and a fine grain, see PaperGround), the frame's padding, safe areas, the status bar
+ * style. The tints are the owner's one exception to "no gradients". Camera screens keep the
+ * flat camera ground. Children lay out in a column (flex 1), like the .mf-ground frame.
  *
  * Full-bleed layers (the Network bloom) are absolutely filled children; they ignore the
  * padding. Put them after the controls drawn over them (the DOM order is the web Tab order)
@@ -65,6 +69,83 @@ export function Screen(props: ScreenProps) {
   return <ScreenBody {...props} />;
 }
 
+type Tint = { color: string; opacity: number };
+
+/** One corner tint: an SVG stretched over a box, a radial gradient from the corner (clear at the edge). */
+function CornerTint({ id, tint, corner, width, height }: { id: string; tint: Tint; corner: 'topLeft' | 'bottomRight'; width: `${number}%`; height: `${number}%` }) {
+  const c = corner === 'topLeft' ? 0 : 100;
+  return (
+    <Svg
+      viewBox="0 0 100 100"
+      preserveAspectRatio="none"
+      width={width}
+      height={height}
+      style={corner === 'topLeft' ? { position: 'absolute', top: 0, left: 0 } : { position: 'absolute', bottom: 0, right: 0 }}
+    >
+      <Defs>
+        <RadialGradient id={id} gradientUnits="userSpaceOnUse" cx={c} cy={c} r={100}>
+          <Stop offset={0} stopColor={tint.color} stopOpacity={tint.opacity} />
+          <Stop offset={1} stopColor={tint.color} stopOpacity={0} />
+        </RadialGradient>
+      </Defs>
+      <Rect width={100} height={100} fill={`url(#${id})`} />
+    </Svg>
+  );
+}
+
+// grain.png resolves to assets/paper/grain@2x.png: a 160px tile that draws at 80 points.
+const GRAIN = require('@/assets/paper/grain.png');
+const GRAIN_TILE = 80;
+
+/**
+ * The grain layer (no props; the opacity is `useTheme().paper.grainOpacity`). It fills its
+ * parent, takes no touches and is hidden from assistive technology. PaperGround uses it;
+ * the web PhoneColumn draws it behind the column on a wide window. Native: an Image that repeats. Web: react-native-web's Image tiles at the
+ * file's pixel size (160), not its point size, and does not let a style change that, so the
+ * web draws the same file as a plain View with a CSS background at 80px.
+ */
+export function PaperGrain() {
+  const opacity = useTheme().paper.grainOpacity;
+  const hidden = {
+    pointerEvents: 'none',
+    'aria-hidden': true,
+    accessibilityElementsHidden: true,
+    importantForAccessibility: 'no-hide-descendants',
+  } as const;
+  if (Platform.OS === 'web') {
+    const uri = Asset.fromModule(GRAIN).uri;
+    const css = {
+      backgroundImage: `url("${uri}")`,
+      backgroundRepeat: 'repeat',
+      backgroundSize: `${GRAIN_TILE}px ${GRAIN_TILE}px`,
+    } as object;
+    return <View {...hidden} style={[StyleSheet.absoluteFill, { opacity }, css]} />;
+  }
+  return <Image {...hidden} source={GRAIN} resizeMode="repeat" style={[StyleSheet.absoluteFill, { width: '100%', height: '100%', opacity }]} />;
+}
+
+/**
+ * The paper over `surface`: top left tint, bottom right tint, grain. Fills the ground, takes
+ * no touches, hidden from assistive technology. No state, no effects.
+ */
+const PaperGround = memo(function PaperGround() {
+  const { paper } = useTheme();
+  const key = useId().replace(/:/g, '');
+  return (
+    <View
+      pointerEvents="none"
+      aria-hidden
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={StyleSheet.absoluteFill}
+    >
+      <CornerTint id={`mfPaperTL${key}`} tint={paper.tintTopLeft} corner="topLeft" width="90%" height="45%" />
+      <CornerTint id={`mfPaperBR${key}`} tint={paper.tintBottomRight} corner="bottomRight" width="80%" height="40%" />
+      <PaperGrain />
+    </View>
+  );
+});
+
 function ScreenBody({ children, top = 56, bottom = 0, padX = 16, camera = false, keyboard = false, scroll = false }: ScreenProps) {
   const theme = useTheme();
   const frame = useFrameInsets();
@@ -80,6 +161,7 @@ function ScreenBody({ children, top = 56, bottom = 0, padX = 16, camera = false,
   const statusBar = <StatusBar style={theme.scheme === 'dark' ? 'light' : 'dark'} />;
   const body = scroll ? (
     <View style={{ flex: 1, backgroundColor: ground }}>
+      {camera ? null : <PaperGround />}
       {statusBar}
       <ScrollView
         ref={keyboard ? scrollRef : undefined}
@@ -96,6 +178,7 @@ function ScreenBody({ children, top = 56, bottom = 0, padX = 16, camera = false,
     </View>
   ) : (
     <View style={[{ flex: 1, backgroundColor: ground }, padding]}>
+      {camera ? null : <PaperGround />}
       {statusBar}
       {children}
     </View>

@@ -39,7 +39,7 @@ import { Text } from './Text';
  *   In a popup, a single-line Field with no onSubmitEditing presses the popup's filled button on Return (returnKeyType "done").
  * - draft (.mf-field--draft in .mf-draft): `secondary-container` with
  *   on-secondary-container text, paddingRight 48, and icons.edit at 18px
- *   (on-secondary-container, opacity 0.6) absolute top 16 right 16. While `drafted` is
+ *   (on-secondary-container, opacity 0.6) absolute bottom 16 right 16 (the owner, 6 December: the pencil and the mic sit at the bottom right). While `drafted` is
  *   true the tint shows; the parent sets drafted=false on the first keystroke and the
  *   field becomes `filled`. The Vouch note (23).
  *
@@ -49,7 +49,7 @@ import { Text } from './Text';
  * `error` replaces the hint text, in `error` colour, and is announced (role alert).
  *
  * Voice input (`speech`, from useSpeechInput in src/lib/speech; fixes handoff F5, F23): the
- * MicButton sits inside the field on the right, absolute top 4 right 4 (space-1), and the
+ * MicButton sits inside the field on the right, absolute bottom 4 right 4 (space-1), on the last line, and the
  * text keeps paddingRight 56 (space-14) clear of its 48px target. It shows while
  * `speech.available`. While `speech.transcript` is not null (listening, stopping, tidying)
  * the field shows the transcript instead of `value`, in on-surface-variant, and cannot be
@@ -249,7 +249,7 @@ export function Field({
         {pencil ? (
           <View
             pointerEvents="none"
-            style={{ position: 'absolute', top: theme.space[4], right: theme.space[4], opacity: 0.6 }}
+            style={{ position: 'absolute', bottom: theme.space[4], right: theme.space[4], opacity: 0.6 }}
           >
             <Icon icon={icons.edit} size="sm" color={pencil} />
           </View>
@@ -260,7 +260,7 @@ export function Field({
             onPress={mic.toggle}
             label={mic.copy.dictate}
             stopLabel={mic.copy.stop}
-            style={{ position: 'absolute', top: theme.space[1], right: theme.space[1] }}
+            style={{ position: 'absolute', bottom: theme.space[1], right: theme.space[1] }}
           />
         ) : null}
       </View>

@@ -30,11 +30,11 @@ export const profileCopy = {
   appearance: 'Appearance',
 } as const;
 
-/** decided (handoff F1): the Appearance choices, in this order. System is the default. */
+/** decided (handoff F1, frame 2.5): the Appearance choices, in this order. System is the default. */
 export const appearanceSegments = [
-  { key: 'system', label: 'System' },
   { key: 'light', label: 'Light' },
   { key: 'dark', label: 'Dark' },
+  { key: 'system', label: 'System' },
 ] as const satisfies readonly { key: ThemePreference; label: string }[];
 
 /** The Delete account confirm, word for word from the fixes handoff (F4). */
@@ -77,6 +77,11 @@ export const personCopy = {
   more: 'More',
   message: 'Message',
 } as const;
+
+/** Frame 2.4: the title above a direct connection's sentence, "Come to Mae for". */
+export function bioLabel(firstName: string): string {
+  return `Come to ${firstName} for`;
+}
 
 export const introducedCopy = {
   back: 'Back',
@@ -183,6 +188,8 @@ export type PersonVM = {
   metLine: string;
   /** Their one sentence. Frames 11 and 12 draw a Sam without one; when set, show it under metLine. */
   bio: string | null;
+  /** "Come to Sam for": the title above the sentence (frame 2.4). */
+  bioLabel: string;
   tags: ProfileTagVM[];
   /** The NoteCard: "Sam can introduce you" / "Say what you need. Sam picks the right person." (F19). */
   note: { title: string; sub: string };
@@ -209,6 +216,7 @@ export function personVM(
     face: p.avatar,
     metLine: metInPersonLine(p.connected_at, now),
     bio: p.bio?.trim() ? p.bio.trim() : null,
+    bioLabel: bioLabel(name),
     tags: profileTags(p.tags, myTags),
     // A met contact can be asked while both connection rows exist (can_introduce, F20); an
     // introduced contact never gets this screen. The name once per sentence (F19).

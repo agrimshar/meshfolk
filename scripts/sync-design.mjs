@@ -6,7 +6,9 @@
 //
 // Outputs (all GENERATED, do not edit by hand):
 //   src/theme/tokens.generated.ts   colours, type, spacing, radii, shadows, blur from tokens.json
-//   assets/monsters/*.svg           the Monster library, copied byte for byte
+//   assets/monsters/*.svg           the Monster library, copied byte for byte, with one exception:
+//                                   OWNER_EDITS below (6 December 2026: the owner asked to drop the
+//                                   two steam lines of the `coffee` scene, they read as a nose)
 //   assets/monsters/*-dark.svg      dark copies: the design's -dark.svg where it exists,
 //                                   otherwise the light file with #E4DFCB -> #3A4027
 //   assets/monsters/index.ts        typed map: scene name -> { light, dark, width, height }
@@ -31,6 +33,30 @@ const MONSTERS_INDEX_OUT = join(MONSTERS_OUT, 'index.ts');
 // (design-system/README.md, Monsters).
 const PALE = /#E4DFCB/gi;
 const PALE_DARK = '#3A4027';
+
+// The one exception to "copied byte for byte" (6 December 2026, the owner). Each edit removes
+// the `<path ... />` elements whose `d` is listed, with their line break, from the scene's light
+// and dark file. A `d` that is not found exactly once in a file throws: a later design export
+// that changes the scene is noticed, and the edit is dropped or updated by hand.
+const OWNER_EDITS = {
+  coffee: [
+    'M532 558C528.667 552.667 528.667 548 532 544C535.333 540 535.333 536 532 532',
+    'M546 558C542.667 552.667 542.667 548 546 544C549.333 540 549.333 536 546 532',
+  ],
+};
+
+function applyOwnerEdits(name, file, svg) {
+  let out = svg;
+  for (const d of OWNER_EDITS[name] ?? []) {
+    const re = new RegExp(`[ \\t]*<path\\b[^>]*?\\sd="${d.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*?/>\\r?\\n?`, 'g');
+    const found = out.match(re) ?? [];
+    if (found.length !== 1) {
+      throw new Error(`OWNER_EDITS: ${file} has ${found.length} path(s) with d="${d}", expected exactly 1. The design export changed this scene: update OWNER_EDITS in scripts/sync-design.mjs.`);
+    }
+    out = out.replace(re, '');
+  }
+  return out;
+}
 
 // Avatar faces in the order of the "Pick your monster" grid (screens/html/AvatarPicker.html):
 // profiles.avatar 0..7 indexes this list. Changing the order changes everyone's face.
@@ -133,7 +159,7 @@ function buildMonsters() {
 
   for (const file of lightFiles.sort()) {
     const name = file.replace(/\.svg$/, '');
-    const src = readFileSync(join(MONSTERS_IN, file), 'utf8');
+    const src = applyOwnerEdits(name, file, readFileSync(join(MONSTERS_IN, file), 'utf8'));
     outputs.set(join(MONSTERS_OUT, file), src);
 
     if (name.startsWith('avatar-')) {
@@ -144,7 +170,7 @@ function buildMonsters() {
     const darkFile = `${name}-dark.svg`;
     let darkSrc = null;
     if (files.includes(darkFile)) {
-      darkSrc = readFileSync(join(MONSTERS_IN, darkFile), 'utf8');
+      darkSrc = applyOwnerEdits(name, darkFile, readFileSync(join(MONSTERS_IN, darkFile), 'utf8'));
     } else if (PALE.test(src)) {
       PALE.lastIndex = 0;
       darkSrc = src.replace(PALE, PALE_DARK);

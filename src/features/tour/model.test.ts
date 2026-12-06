@@ -26,7 +26,7 @@ describe('the six steps (handoff F17)', () => {
     expect(TOUR_STEPS.map((s) => [s.path, s.title, s.sentence])).toEqual([
       ['/meet', 'Your code', "Show it to someone you've just met. It changes every minute."],
       ['/meet', 'Scan theirs', 'One scan connects you both.'],
-      ['/network', 'Your people', 'Everyone you meet grows from here. Tap yourself for your profile.'],
+      ['/network', 'Your people', 'Everyone you meet grows from here. Tap yourself for your profile and settings.'],
       ['/network', 'Ask for help', 'Say what you need. AI finds who in your network can help.'],
       ['/inbox', 'Chats and requests', 'Introductions and messages land here.'],
       ['/network', "Everyone you've met", 'Find anyone in one list.'],
@@ -81,12 +81,12 @@ describe('holeFor: the cut-out', () => {
 });
 
 describe('the cut-out goes round what the target draws', () => {
-  it('You in the bloom: the 80px face, its 6px halo, then 8px (measured on an iPhone 17e: face at 155,380)', () => {
+  it('You in the bloom: the 80px face and its glow ring (24px), then 8px (measured on an iPhone 17e: face at 155,380)', () => {
     const face = { x: 155, y: 380, width: 80, height: 80 };
-    expect(holeFor(grow(face, DRAWN_OUTSIDE.networkMe), HOLE_PAD, { top: 0, bottom: 760 })).toEqual({ x: 141, y: 366, width: 108, height: 108 });
+    expect(holeFor(grow(face, DRAWN_OUTSIDE.networkMe), HOLE_PAD, { top: 0, bottom: 760 })).toEqual({ x: 123, y: 348, width: 144, height: 144 });
   });
-  it('the halo (Avatar "me": 4px surface, 2px primary) and the 1px glass ring are all that draws outside a target', () => {
-    expect(DRAWN_OUTSIDE).toEqual({ meetCode: 0, meetScan: 0, networkMe: 6, networkProfile: 0, networkSearch: 1, inboxSegments: 0, networkAllPeople: 1 });
+  it('the glow ring round You (24px) and the 1px glass ring are all that draws outside a target', () => {
+    expect(DRAWN_OUTSIDE).toEqual({ meetCode: 0, meetScan: 0, networkMe: 24, networkProfile: 0, networkSearch: 1, inboxSegments: 0, networkAllPeople: 1 });
   });
   it('grow keeps the centre', () => {
     expect(grow({ x: 16, y: 56, width: 358, height: 56 }, 1)).toEqual({ x: 15, y: 55, width: 360, height: 58 });

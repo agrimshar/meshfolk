@@ -13,7 +13,7 @@ import { icons } from './icons';
 /**
  * The mic inside a text field: say it instead of typing it (fixes handoff F5, F23). Not
  * drawn in the frames. Field draws it when it gets `speech` (useSpeechInput): absolute,
- * top 4 and right 4 (space-1) inside the field, so the 24px icon sits on the first text line.
+ * bottom 4 and right 4 (space-1) inside the field, so the 24px icon sits on the last text line.
  *
  * A 48px round touch target (space-12), no fill, no border:
  * - idle: icons.mic (Lucide Mic, 24px, 1.75 stroke) in on-surface-variant. Label `label` ("Dictate").

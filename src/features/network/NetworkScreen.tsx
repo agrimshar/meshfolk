@@ -34,7 +34,9 @@ import { ErrorState, LoadingState } from './states';
  * app/(tabs)/network/index.tsx.
  *
  * Ready: the bloom fills the screen behind the glass search bar, with "All people" above
- * the tab bar. A tap on your own face opens Your profile (fixes handoff F9).
+ * the tab bar. A tap on your own face opens Your profile (fixes handoff F9), where the
+ * settings are. The face wears a glow ring (a turning ring and soft halos) so it reads as a
+ * control; the search bar has no avatar here.
  *
  * The search bar opens on focus (fixes handoff F8; on web also `/` outside a text field,
  * or Cmd+K / Ctrl+K). Open with no text: a scrim over the paused bloom, the SearchPanel
@@ -49,9 +51,9 @@ import { ErrorState, LoadingState } from './states';
  * the bloom (and the loading or error state) under the scrim is hidden from VoiceOver and
  * TalkBack; All people is not drawn then.
  *
- * Tour targets (for measureInWindow): your face (testID network-me), the search bar
- * (network-search-bar) and the All people pill (network-all-people); empty, the avatar
- * next to the title (network-profile).
+ * Tour targets (for measureInWindow): your face (testID network-me, the way to Your
+ * profile), the search bar (network-search-bar) and the All people pill
+ * (network-all-people); empty, the avatar next to the title (network-profile).
  *
  * Empty (nobody met yet): the serif title, my avatar, the `alone` scene. No search bar.
  */
@@ -102,8 +104,6 @@ export function NetworkScreen() {
           placeholder={search.copy.searchPlaceholder}
           accessibilityLabel={search.copy.searchLabel}
           onSubmit={Keyboard.dismiss}
-          myFace={net.myFace}
-          onPressAvatar={net.openProfile}
           ask={{
             expanded: search.expanded,
             onFocus: search.open,

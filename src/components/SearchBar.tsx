@@ -19,7 +19,8 @@ import { icons } from './icons';
  * 2. TextInput, flex 1, body (16/24) on-surface, placeholder on-surface-variant,
  *    returnKeyType "search", calls `onSubmit` on submit.
  * 3. Trailing, by state:
- *    - value is empty and `myFace` is set (Network): a Pressable with 4px padding holding
+ *    - value is empty and `myFace` is set (not passed by Network, which opens Your profile from
+ *      your face in the bloom): a Pressable with 4px padding holding
  *      <Avatar size="sm" face={myFace} />, accessibilityLabel "Edit your tags", calling
  *      `onPressAvatar` (opens Your profile).
  *    - value is not empty and `onClear` is set: a 40 by 40 Pressable (pill radius, hit slop 4,

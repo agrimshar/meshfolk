@@ -146,7 +146,7 @@ async function journey(engineName, width, height, scheme) {
     await focusRoot(page);
     const order = [];
     let petalRing = 'not reached';
-    // Focus opens the Network bar (brief 04): Cancel takes the avatar's place and the panel's
+    // Focus opens the Network bar (brief 04): Cancel follows the bar and the panel's
     // three example asks follow it, so the bloom's first petal is further along the Tab order.
     for (let i = 0; i < 8; i += 1) {
       await page.keyboard.press('Tab');

@@ -6,6 +6,7 @@ import { useTheme } from '@/theme';
 
 import { focusRing } from './Button';
 import { Dot } from './Dot';
+import { Icon, type LucideIcon } from './Icon';
 import { clickOnSpace } from './focusVisible';
 import { Text } from './Text';
 
@@ -17,6 +18,9 @@ import { Text } from './Text';
  * - Off: on-surface-variant, no fill.
  * - On: `surface-container` fill, on-surface text.
  * - `dot`: a <Dot accessibilityLabel="New"/> after the label (inline, not absolute).
+ * - `icon`: an <Icon size="sm"/> (18) before the label, on-surface when selected, else
+ *   on-surface-variant (Your profile, Appearance: Sun, Moon, Contrast). The accessible name
+ *   stays the label.
  * No animation between segments: the fill moves at once.
  * Accessibility: the track is role tablist with `accessibilityLabel`; each item is role
  * tab with selected state, label "{label}" or "{label}, new" with the dot.
@@ -35,6 +39,7 @@ export type Segment<K extends string> = {
   key: K;
   label: string;
   dot?: boolean;
+  icon?: LucideIcon;
 };
 
 export type SegmentedControlProps<K extends string> = {
@@ -103,6 +108,9 @@ export function SegmentedControl<K extends string>({
               focusRing(theme, (state as { focused?: boolean }).focused),
             ]}
           >
+            {segment.icon ? (
+              <Icon icon={segment.icon} size="sm" color={selected ? 'onSurface' : 'onSurfaceVariant'} />
+            ) : null}
             <Text variant="label" color={selected ? 'onSurface' : 'onSurfaceVariant'} numberOfLines={1}>
               {segment.label}
             </Text>

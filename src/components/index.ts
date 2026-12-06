@@ -36,6 +36,7 @@ export * from './NetworkGraph';
 export * from './NotSentNotice';
 export * from './NoteBlock';
 export * from './NoteCard';
+export * from './PaperBand';
 export * from './PersonRow';
 export * from './Popup';
 export * from './QRCode';

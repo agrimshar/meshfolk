@@ -22,7 +22,7 @@ import { useIsFocused } from 'expo-router';
 
 import { useReducedMotion } from '@/lib/accessibility';
 import { haptics } from '@/lib/haptics';
-import { useTheme, type ColorToken, type Theme } from '@/theme';
+import { radius, useTheme, type ColorToken, type Theme } from '@/theme';
 
 import { Avatar, avatarSizes } from './Avatar';
 import { decorativeSvg } from './decorative';
@@ -44,6 +44,7 @@ import {
   type NodeMetrics,
 } from './network-graph/geometry';
 import { releasePull, type Pull } from './network-graph/pull';
+import { GlowRing } from './network-graph/GlowRing';
 import { Text } from './Text';
 import { useFrameInsets } from './useFrameInsets';
 
@@ -59,14 +60,19 @@ import { useFrameInsets } from './useFrameInsets';
  * Contract:
  * - Fills its parent (absolute, full bleed, under the glass search bar and tab bar).
  *   The Network screen renders it first, behind everything.
- * - You: <Avatar size="me" halo="me" face={myFace}/> at the heart, x = 50%, in the band
+ * - You: <Avatar size="me" face={myFace}/> at the heart, x = 50%, in the band
  *   between the search bar and the All people pill as far down it as on the frame (420 of
  *   844). On a very short screen You move up or down just enough for a face to fit above
  *   and below. A tap (under TAP_SLOP, 10px, of movement) plays a light haptic and calls
  *   onPressMe (Your profile). A drag pulls the heart like a petal: You follow the finger
  *   (soft limit 110px), every petal stretches from its face to You, and the heart springs
  *   home with theme.motion.springs.petal. Role button, label "Your profile". `meRef` is
- *   the outer view of the face at rest (the tour measures it).
+ *   the outer view of the face at rest (the tour measures it). A <GlowRing/> (a crisp ring
+ *   that turns slowly, over two soft halos that drift and breathe) circles the face and moves
+ *   with it: it says the face is the way in to Your profile and its settings, and the press
+ *   target (12px bigger on every side) covers the ring. The glow is above the petals (You is
+ *   the top layer) and behind the face. It animates (UI thread) while the bloom is focused,
+ *   not paused and Reduce Motion is off, with or without petals; otherwise it holds still.
  * - Petals for the first 8 of `people` (the caller orders them by closeness); everyone
  *   after that is the ribbon of hairlines (12 lines with 8 people or fewer, 24 with more,
  *   never more than 300). No names, no counts for the ribbon.
@@ -118,7 +124,7 @@ export type NetworkGraphProps = {
   /** Everyone you met, closest first (latest chat or meeting). */
   people: NetworkPerson[];
   onPressPerson: (id: string) => void;
-  /** A tap on your own face at the heart (fixes handoff F9): Network opens Your profile. */
+  /** A tap on your own face at the heart, ring included (fixes handoff F9): Network opens Your profile (the way to its settings). */
   onPressMe: () => void;
   /** Stop the idle motion (Network: while the search panel covers the bloom). Pulling still works. @default false */
   paused?: boolean;
@@ -317,6 +323,7 @@ export function NetworkGraph({ myFace, people, onPressPerson, onPressMe, paused 
             rest={rest}
             pull={mePull}
             reduceMotion={reduceMotion}
+            glow={focused && !paused && !reduceMotion}
             onPress={pressMe}
           />
           {motion.petals.map((p, i) => {
@@ -477,6 +484,14 @@ function Blob({
 }
 
 const ACTIVATE = [{ name: 'activate' as const }];
+
+/**
+ * Extra press area round your face, so a tap on the glow ring counts. It is padding with
+ * an equal negative margin on the pressable view (the face does not move, the outer box
+ * keeps its size): a hitSlop in the gesture config reaches only native touches, since on
+ * web the pointer events never leave the element's own box.
+ */
+const ME_HIT_SLOP = 12;
 
 /**
  * The drag that pulls a petal or You: it follows the finger through the soft limit and,
@@ -643,8 +658,11 @@ const PetalNode = memo(function PetalNode({
 });
 
 /**
- * You at the heart (.mf-net-me): tap for Your profile, drag to pull the heart. The outer
- * view stays at rest (meRef measures it); the inner one follows You's pull.
+ * You at the heart (.mf-net-me): tap for Your profile (the way to its settings), drag to
+ * pull the heart. A GlowRing circles the face, absolute inside the pressable view, so it
+ * follows the pull with the face. The pressable view has ME_HIT_SLOP (12px) of padding and
+ * the same negative margin, so the target covers the ring. The outer view stays at rest and keeps its size
+ * (meRef measures it); the inner one follows You's pull.
  */
 const MeNode = memo(function MeNode({
   meRef,
@@ -655,6 +673,7 @@ const MeNode = memo(function MeNode({
   rest,
   pull,
   reduceMotion,
+  glow,
   onPress,
 }: {
   meRef?: Ref<ViewRef>;
@@ -665,6 +684,8 @@ const MeNode = memo(function MeNode({
   rest: number[];
   pull: Pull;
   reduceMotion: boolean;
+  /** Whether the glow ring moves (focused, not paused, Reduce Motion off). */
+  glow: boolean;
   onPress: () => void;
 }) {
   const half = avatarSizes.me / 2;
@@ -727,10 +748,14 @@ const MeNode = memo(function MeNode({
             accessibilityLabel={ME_LABEL}
             accessibilityActions={ACTIVATE}
             onAccessibilityAction={onAccessibilityAction}
-            style={webCursor}
+            style={[styles.meTarget, webCursor]}
             {...webProps}
           >
-            <Avatar face={face} size="me" halo="me" />
+            {/* A zero-size anchor on the face's corner: the glow draws round the face, behind it, over the target's padding. */}
+            <View style={styles.meRingAnchor}>
+              <GlowRing size={avatarSizes.me} animate={glow} />
+            </View>
+            <Avatar face={face} size="me" />
           </View>
         </GestureDetector>
       </Animated.View>
@@ -747,6 +772,9 @@ const webNoPageGesture = Platform.OS === 'web' ? ({ touchAction: 'none' } as obj
 const styles = StyleSheet.create({
   noTouch: { pointerEvents: 'none' },
   me: { position: 'absolute', zIndex: 3 },
+  // Round, so the web focus outline and the web hit area follow the ring.
+  meTarget: { padding: ME_HIT_SLOP, margin: -ME_HIT_SLOP, borderRadius: radius.pill },
+  meRingAnchor: { position: 'absolute', left: ME_HIT_SLOP, top: ME_HIT_SLOP, width: 0, height: 0 },
   nodeBox: { position: 'absolute', left: 0, top: 0, alignItems: 'center', pointerEvents: 'box-none', zIndex: 2 },
   node: { alignItems: 'center' },
 });

@@ -13,6 +13,12 @@ function NoteCardSection() {
         title="Not connected yet"
         sub="You were introduced, not met. Scan each other's code in person to connect fully."
       />
+      <NoteCard
+        outlined
+        icon={icons.notConnected}
+        title="Not connected yet"
+        sub="You were introduced, not met. Scan each other's code in person to connect fully."
+      />
     </View>
   );
 }

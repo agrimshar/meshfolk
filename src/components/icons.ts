@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleCheck,
+  Contrast,
   CircleExclamationPoint,
   CircleHelp,
   Clock,
@@ -26,6 +27,7 @@ import {
   Mail,
   MessageCircle,
   Mic,
+  Moon,
   Pencil,
   Plus,
   QrCode,
@@ -36,6 +38,7 @@ import {
   Share2,
   Sparkles,
   Square,
+  Sun,
   SunMoon,
   Trash2,
   User,
@@ -75,6 +78,10 @@ export const icons = {
   signOut: LogOut,
   /** Your profile: Appearance (System, Light, Dark). Not in the frames' icon set (handoff F1). */
   appearance: SunMoon,
+  /** Your profile: the Appearance choices, one icon before each label (frame 2.5). */
+  appearanceLight: Sun,
+  appearanceDark: Moon,
+  appearanceSystem: Contrast,
   /** Menu: Leave chat. */
   leaveChat: LogOut,
   /** Send a message; "Send to Sam". */

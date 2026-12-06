@@ -33,6 +33,35 @@ const extraColors = {
   },
 } as const;
 
+/**
+ * Paper (the owner's frames 2.4 to 2.6, 6 December). The ground of every screen is `surface`
+ * with two soft corner tints and a grain tile (Screen). The profile screens carry a torn
+ * band with hatch lines (PaperBand). The two corner tints are the one exception to "no
+ * gradients": the owner asked for them. Every colour here is a token.
+ */
+const paper = {
+  light: {
+    /** Top left corner: an ellipse 90% of the width by 45% of the height, this colour at `opacity` in the corner, clear at its edge. */
+    tintTopLeft: { color: colorTokens.light.tintFog, opacity: 0.3 },
+    /** Bottom right corner: an ellipse 80% of the width by 40% of the height. */
+    tintBottomRight: { color: colorTokens.light.tintTan, opacity: 0.24 },
+    /** Opacity of the grain tile (assets/paper/grain@2x.png, an 80pt tile). */
+    grainOpacity: 1,
+    /** The torn band at the top of a profile screen, and its hatch lines. */
+    band: colorTokens.light.tintFog,
+    bandHatch: colorTokens.light.tintSlate,
+    bandHatchOpacity: 0.22,
+  },
+  dark: {
+    tintTopLeft: { color: colorTokens.dark.tintSlate, opacity: 0.2 },
+    tintBottomRight: { color: colorTokens.dark.tintTan, opacity: 0.06 },
+    grainOpacity: 0.5,
+    band: colorTokens.dark.primaryContainer,
+    bandHatch: colorTokens.dark.accent,
+    bandHatchOpacity: 0.3,
+  },
+} as const;
+
 export type ColorToken = keyof (typeof colorTokens)['light'] | keyof (typeof extraColors)['light'];
 export type Colors = Record<ColorToken, string>;
 
@@ -125,6 +154,8 @@ function buildTheme(scheme: ColorScheme) {
     layout,
     icon,
     motion: { durations, easings, springs },
+    /** The paper ground and the profile band (see `paper` above). */
+    paper: paper[scheme],
     /**
      * Glass recipe (Glass README): fill + backdrop blur + lit top edge + 1px ring,
      * plus shadow-float when it floats over scrolling content. Strings are CSS

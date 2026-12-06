@@ -1,17 +1,25 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useState, type ReactNode } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import Animated, {
+  useAnimatedScrollHandler,
+  useSharedValue,
+  type ScrollHandlerProcessed,
+} from 'react-native-reanimated';
 
 import {
+  Avatar,
+  avatarSizes,
   Button,
   ChipRow,
-  Figure,
   IconButton,
   icons,
   NoteCard,
+  PaperBand,
   Screen,
   TagChip,
   Text,
+  useFrameInsets,
   usePopupSwitch,
 } from '@/components';
 import { RequestPopup } from '@/features/inbox/popups/RequestPopup';
@@ -26,10 +34,12 @@ import { usePerson, type PersonModel, type PersonVM } from './hooks';
 import { ProfileMenuPopup } from './popups/ProfileMenuPopup';
 import { ProfileLoading, ProfileProblem } from './states';
 
-/** PersonSheet.html: the letter scene is 220 tall; 20px between it and the name, and above the note card. */
-const FIGURE_HEIGHT = 220;
-const NAME_TOP = 20;
-const NOTE_TOP = 20;
+/** Frame 2.4: the avatar (hero, 128) sits in a 5px ring of the page colour; the torn edge crosses it at 69% of its height from its top. */
+const RING = 5;
+const TEAR_AT = 0.69;
+/** The intro note card's three discs (frame 2.4): 36px, 2px border, each 12px over the one before. */
+const DISC = 36;
+const DISC_OVERLAP = 12;
 /** The two buttons share the row 1 to 1.15 (PersonSheet.html). */
 const ASK_FLEX = 1.15;
 
@@ -38,9 +48,11 @@ const ASK_FLEX = 1.15;
  * 60-PersonSheetDark; menu 38, report 39, block 40). Route: app/person/[id].tsx, outside
  * the tabs (no tab bar). An introduced contact's id goes on to /intro/<id> (usePerson).
  *
- * <Screen top 56, bottom 40, padX 16>: glass Back and More, then a scrolling column (the
- * letter scene, the serif name, "Met in person, Nov 12", their sentence when they have
- * one, their tags with shared ones filled, "Sam can introduce you" (a flat card, F19)), then
+ * <Screen top 56, bottom 40, padX 16>: the torn PaperBand (first child, in every state; it
+ * moves with the scroll), glass Back and More, then a scrolling column (their avatar, hero
+ * size, in a ring of the page colour; the serif name, "Met in person, Nov 12", their tags
+ * with shared ones filled, "Come to Sam for" with their sentence in an outlined card when
+ * they have one, "Sam can introduce you" (an outlined card with three decorative discs)), then
  * Message (tonal) and "Ask Sam for help" (the one filled button), pinned to the bottom so
  * they stay in reach on a small phone. When Sam cannot introduce me (person.canIntroduce
  * false: Sam removed me from his network, F20) there is no card and no Ask button, and
@@ -60,10 +72,18 @@ export function PersonScreen() {
   // with the others because only the Asked button opens it.
   const [requestId, setRequestId] = useState<string | null>(null);
   const request = usePopupSwitch(requestId);
+  const { space } = useTheme();
+  const frame = useFrameInsets();
+  const scrollY = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler((e) => {
+    scrollY.value = e.contentOffset.y;
+  });
+  const clipY = frame.top(56) + space[12];
+  const tearY = clipY + space[1] + RING + avatarSizes.hero * TEAR_AT;
 
   let body: ReactNode;
   if (m.status === 'ready' && m.person) {
-    body = <PersonBody m={m} person={m.person} onAsked={setRequestId} />;
+    body = <PersonBody m={m} person={m.person} onScroll={onScroll} onAsked={setRequestId} />;
   } else if (m.status === 'unavailable' || m.status === 'error') {
     body = <ProfileProblem text={m.error ?? ''} onRetry={m.status === 'error' ? m.retry : undefined} />;
   } else {
@@ -73,6 +93,7 @@ export function PersonScreen() {
 
   return (
     <Screen top={56} bottom={40}>
+      <PaperBand tearY={tearY} clipY={clipY} scrollY={scrollY} />
       <Header m={m} showMore={m.status === 'ready' && m.person !== null} />
       {body}
 
@@ -128,26 +149,40 @@ function Header({ m, showMore }: { m: PersonModel; showMore: boolean }) {
   );
 }
 
-function PersonBody({ m, person, onAsked }: { m: PersonModel; person: PersonVM; onAsked: (requestId: string) => void }) {
+function PersonBody({
+  m,
+  person,
+  onScroll,
+  onAsked,
+}: {
+  m: PersonModel;
+  person: PersonVM;
+  onScroll: ScrollHandlerProcessed;
+  onAsked: (requestId: string) => void;
+}) {
   const theme = useTheme();
   const { space } = theme;
   return (
     <>
-      <ScrollView style={styles.fill} showsVerticalScrollIndicator={false}>
-        <Figure scene="letter" height={FIGURE_HEIGHT} style={{ alignSelf: 'center', marginTop: space[1] }} />
-        <View style={{ marginTop: NAME_TOP, marginHorizontal: space[2], paddingBottom: space[4] }}>
+      <Animated.ScrollView onScroll={onScroll} scrollEventThrottle={16} style={styles.fill} showsVerticalScrollIndicator={false}>
+        <View
+          style={{
+            alignSelf: 'center',
+            marginTop: space[1],
+            padding: RING,
+            backgroundColor: theme.colors.surface,
+            borderRadius: theme.radius.pill,
+          }}
+        >
+          <Avatar face={person.face} size="hero" />
+        </View>
+        <View style={{ marginTop: space[6], marginHorizontal: space[2], paddingBottom: space[4] }}>
           <Text variant="profileName" accessibilityRole="header">
             {person.firstName}
           </Text>
           <Text variant="bodySmall" color="onSurfaceVariant" style={{ marginTop: space[1] }}>
             {person.metLine}
           </Text>
-          {/* Not drawn (frames 11 and 12 show a Sam without one); a met contact's sentence is theirs to show. */}
-          {person.bio ? (
-            <Text variant="body" style={{ marginTop: space[3] }}>
-              {person.bio}
-            </Text>
-          ) : null}
           {person.tags.length > 0 ? (
             <ChipRow style={{ marginTop: space[4] }}>
               {person.tags.map((t) => (
@@ -155,13 +190,37 @@ function PersonBody({ m, person, onAsked }: { m: PersonModel; person: PersonVM; 
               ))}
             </ChipRow>
           ) : null}
-          {person.canIntroduce ? (
-            <View style={{ marginTop: NOTE_TOP }}>
-              <NoteCard icon={icons.introduce} title={person.note.title} sub={person.note.sub} />
-            </View>
-          ) : null}
         </View>
-      </ScrollView>
+        {/* Not drawn in frames 11 and 12; frame 2.4 draws it as a titled card. A met contact's sentence is theirs to show. */}
+        {person.bio ? (
+          <>
+            <Text variant="bodyStrong" style={{ marginTop: space[6], marginBottom: space[2], marginHorizontal: space[2] }}>
+              {person.bioLabel}
+            </Text>
+            <View
+              style={{
+                padding: space[4],
+                borderRadius: theme.radius.md,
+                backgroundColor: theme.colors.surfaceContainer,
+                boxShadow: `inset 0 0 0 1px ${theme.colors.outline}`,
+              }}
+            >
+              <Text variant="body">{person.bio}</Text>
+            </View>
+          </>
+        ) : null}
+        {person.canIntroduce ? (
+          <View style={{ marginTop: space[3], paddingBottom: space[4] }}>
+            <NoteCard
+              outlined
+              leading={<Discs />}
+              icon={icons.introduce}
+              title={person.note.title}
+              sub={person.note.sub}
+            />
+          </View>
+        ) : null}
+      </Animated.ScrollView>
 
       {m.messageError ? (
         <Text
@@ -195,6 +254,35 @@ function PersonBody({ m, person, onAsked }: { m: PersonModel; person: PersonVM; 
         ) : null}
       </View>
     </>
+  );
+}
+
+/** Three overlapping discs (frame 2.4): decoration, no faces, no data. */
+function Discs() {
+  const { colors } = useTheme();
+  const tones = [colors.tintPine, colors.tintFog, colors.tintTan];
+  return (
+    <View
+      aria-hidden
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{ flexDirection: 'row' }}
+    >
+      {tones.map((fill, i) => (
+        <View
+          key={i}
+          style={{
+            width: DISC,
+            height: DISC,
+            borderRadius: DISC / 2,
+            borderWidth: 2,
+            borderColor: colors.surfaceContainer,
+            backgroundColor: fill,
+            marginLeft: i === 0 ? 0 : -DISC_OVERLAP,
+          }}
+        />
+      ))}
+    </View>
   );
 }
 

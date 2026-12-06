@@ -82,6 +82,7 @@ describe('profiles of others', () => {
     ]);
     expect(vm.note).toEqual({ title: 'Sam can introduce you', sub: 'Say what you need. Sam picks the right person.' });
     expect(vm.askLabel).toBe('Ask Sam for help');
+    expect(vm.bioLabel).toBe('Come to Sam for');
     // No can_introduce yet (the network placeholder): the card shows.
     expect(vm.canIntroduce).toBe(true);
   });
@@ -199,11 +200,11 @@ describe('after a block the person leaves every cached list', () => {
 });
 
 describe('appearanceSegments', () => {
-  it('offers System, Light and Dark in that order, under "Appearance"', () => {
+  it('offers Light, Dark and System in that order, under "Appearance"', () => {
     expect(appearanceSegments.map((s) => [s.key, s.label])).toEqual([
-      ['system', 'System'],
       ['light', 'Light'],
       ['dark', 'Dark'],
+      ['system', 'System'],
     ]);
     expect(profileCopy.appearance).toBe('Appearance');
   });

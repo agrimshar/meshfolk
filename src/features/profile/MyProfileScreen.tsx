@@ -1,40 +1,54 @@
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
+import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 
 import {
   AddChip,
   Avatar,
+  avatarSizes,
   ChipRow,
   EditCard,
-  Icon,
   icons,
   LinkButton,
+  PaperBand,
   Screen,
   ScreenHeader,
   SegmentedControl,
   SettingRow,
   TagChip,
   Text,
+  useFrameInsets,
   usePopupSwitch,
 } from '@/components';
 import { useReplayTour } from '@/features/tour/hooks';
 import { useTheme } from '@/theme';
 
-import { useMyProfileScreen, useProfileAddTag, type MyProfileModel } from './hooks';
+import { useMyProfileScreen, useProfileAddTag } from './hooks';
 import { AddTagPopup } from './popups/AddTagPopup';
 import { AvatarPickerPopup } from './popups/AvatarPickerPopup';
 import { DeleteAccountPopup } from './popups/DeleteAccountPopup';
 import { EditSentencePopup } from './popups/EditSentencePopup';
 
+/** Paper band (frame 2.5): the torn edge crosses the avatar at 69% of its height from its top. The ring is the page colour round the avatar. */
+const RING = 5;
+const TEAR_AT = 0.69;
+/** Appearance segments: the icon before each label (frame 2.5). */
+const appearanceIcons = {
+  light: icons.appearanceLight,
+  dark: icons.appearanceDark,
+  system: icons.appearanceSystem,
+} as const;
+
 /**
  * Your profile (14-Tags, 62-TagsDark; popups 43 to 45). Route: app/profile.tsx, outside the
  * tabs (no tab bar).
  *
- * <Screen top 56, padX 16>: the top bar ("Your profile", plain Back), then a scrolling
- * column: avatar (xl) with "Change avatar", the serif name, "What people can come to you
+ * <Screen top 56, padX 16>: the torn PaperBand (first child, moves with the scroll), the top
+ * bar ("Your profile", plain Back), then a scrolling column: avatar (xl) in a 5px ring of
+ * the page colour, "Change avatar", the serif name, "What people can come to you
  * for" and the sentence card, "Your tags" with removable chips and the dashed Add (gone
- * at 12 tags), the error line of a failed removal, and at the foot, in this order (fixes F4,
- * F7; every row has the 24px icon column, so the labels line up): Appearance (System, Light,
- * Dark), the sign-in method with its mark (the Google G, the Apple mark, or icons.signInEmail),
+ * at 12 tags), the error line of a failed removal, "Appearance" with the full width
+ * Light / Dark / System control (an icon before each label), and at the foot, in this order
+ * (fixes F4, F7; every row has the 24px icon column, so the labels line up): the sign-in method with its mark (the Google G, the Apple mark, or icons.signInEmail),
  * Blocked (icons.block, the count "2", a chevron; opens the Blocked screen; no row at 0),
  * Replay tour (icons.replayTour: the guided tour from step 1), Sign out, Delete account (icons.deleteAccount, `error`), 32px above the bottom. When it
  * all fits, the foot rests at the bottom as drawn; on a small phone everything scrolls,
@@ -51,18 +65,31 @@ export function MyProfileScreen() {
   const replayTour = useReplayTour();
   const popup = usePopupSwitch(m.popup);
   const { space } = theme;
+  const frame = useFrameInsets();
+  const scrollY = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler((e) => {
+    scrollY.value = e.contentOffset.y;
+  });
+  const clipY = frame.top(56) + space[12];
+  const tearY = clipY + space[4] + RING + avatarSizes.xl * TEAR_AT;
+  const appearanceSegments = m.appearance.segments.map((s) => ({ ...s, icon: appearanceIcons[s.key] }));
 
   return (
     <Screen top={56} bottom={0}>
+      <PaperBand tearY={tearY} clipY={clipY} scrollY={scrollY} />
       <ScreenHeader kind="topbar" title={m.title} onBack={m.back} />
-      <ScrollView
+      <Animated.ScrollView
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         style={{ flex: 1 }}
         contentContainerStyle={{ flexGrow: 1, paddingBottom: space[8] }}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
         <View style={{ alignItems: 'center', marginTop: space[4] }}>
-          <Avatar face={m.face} size="xl" />
+          <View style={{ padding: RING, backgroundColor: theme.colors.surface, borderRadius: theme.radius.pill }}>
+            <Avatar face={m.face} size="xl" />
+          </View>
           <LinkButton icon={icons.changeAvatar} label={m.changeAvatarLabel} onPress={m.openAvatar} />
           <Text variant="profileName" align="center" accessibilityRole="header" style={{ marginTop: space[1] }}>
             {m.name}
@@ -85,9 +112,17 @@ export function MyProfileScreen() {
           </Text>
         ) : null}
 
+        <SectionTitle text={m.appearance.label} />
+        <SegmentedControl
+          kind="choice"
+          accessibilityLabel={m.appearance.label}
+          segments={appearanceSegments}
+          value={m.appearance.value}
+          onChange={m.appearance.select}
+        />
+
         {/* The foot rests at the bottom when everything fits (margin-top: auto in the frame). */}
         <View style={{ marginTop: 'auto', paddingTop: space[6] }}>
-          <AppearanceRow appearance={m.appearance} />
           <SettingRow
             label={m.signInMethod.label}
             caption={m.signInMethod.caption}
@@ -100,7 +135,7 @@ export function MyProfileScreen() {
           <SettingRow icon={icons.signOut} label={m.signOutLabel} onPress={m.signOut} />
           <SettingRow icon={icons.deleteAccount} danger label={m.deleteAccountLabel} onPress={m.openDeleteAccount} />
         </View>
-      </ScrollView>
+      </Animated.ScrollView>
 
       {popup.mounted === 'avatar' ? <AvatarPickerPopup visible={popup.visible} onClose={m.closePopup} /> : null}
       {popup.mounted === 'sentence' ? <EditSentencePopup visible={popup.visible} onClose={m.closePopup} /> : null}
@@ -117,41 +152,6 @@ function SectionTitle({ text }: { text: string }) {
     <Text variant="bodyStrong" style={{ marginTop: theme.space[6], marginBottom: theme.space[2] }}>
       {text}
     </Text>
-  );
-}
-
-/**
- * Appearance (not drawn; handoff F1): the first row of the foot, above the sign-in method.
- * The SettingRow look (1px `outline` top border, 12px vertical padding, 12px gap, 24px
- * icon, body text), then System / Light / Dark under the label, lined up with it. A tap
- * changes the theme at once, with no confirm. The label row is hidden from screen
- * readers: the control carries the same name.
- */
-function AppearanceRow({ appearance }: { appearance: MyProfileModel['appearance'] }) {
-  const theme = useTheme();
-  return (
-    <View
-      style={{
-        paddingVertical: theme.space[3],
-        gap: theme.space[2],
-        borderTopWidth: 1,
-        borderTopColor: theme.colors.outline,
-      }}
-    >
-      <View aria-hidden style={{ flexDirection: 'row', alignItems: 'center', gap: theme.space[3] }}>
-        <Icon icon={icons.appearance} />
-        <Text variant="body">{appearance.label}</Text>
-      </View>
-      <View style={{ marginLeft: theme.icon.size.md + theme.space[3] }}>
-        <SegmentedControl
-          kind="choice"
-          accessibilityLabel={appearance.label}
-          segments={appearance.segments}
-          value={appearance.value}
-          onChange={appearance.select}
-        />
-      </View>
-    </View>
   );
 }
 

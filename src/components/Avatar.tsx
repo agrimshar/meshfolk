@@ -3,7 +3,7 @@ import { View, type StyleProp, type ViewStyle } from 'react-native';
 import { avatarFaces, type AvatarIndex } from '@/assets/monsters';
 import { useTheme, type ColorToken } from '@/theme';
 
-export type AvatarSize = 'by' | 'xs' | 'sm' | 'bloomSm' | 'md' | 'chain' | 'lg' | 'me' | 'xl';
+export type AvatarSize = 'by' | 'xs' | 'sm' | 'bloomSm' | 'md' | 'chain' | 'lg' | 'me' | 'xl' | 'hero';
 
 /** Pixel sizes, from meshfolk.css. */
 export const avatarSizes: Record<AvatarSize, number> = {
@@ -25,6 +25,8 @@ export const avatarSizes: Record<AvatarSize, number> = {
   me: 80,
   /** 96: Your profile, Introduced contact (.mf-avatar--xl). */
   xl: 96,
+  /** 128: a direct connection's profile, on the paper band (frame 2.4). */
+  hero: 128,
 };
 
 /**

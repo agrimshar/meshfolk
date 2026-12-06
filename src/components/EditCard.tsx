@@ -11,8 +11,8 @@ import { Text } from './Text';
 /**
  * Your sentence on Your profile, tap to edit (.mf-edit-card): padding 16 48 16 16,
  * `radius-md`, `surface-container` with an inset 1px `outline` ring,
- * <Text variant="body">. icons.edit at 18px in on-surface-variant, absolute top 16
- * right 16. The whole card is a button: label = the sentence, hint "Edit". Opens the
+ * <Text variant="body">. icons.edit at 18px in on-surface-variant, absolute bottom 16
+ * right 16 (the owner, 6 December: the frame draws it at the top). The whole card is a button: label = the sentence, hint "Edit". Opens the
  * "What can people come to you for?" popup (45).
  *
  * Used by: 14-Tags, 43-AvatarPicker, 44-AddTag, 45-EditSentence, 62-TagsDark.
@@ -44,7 +44,7 @@ export function EditCard({ text, onPress }: EditCardProps): ReactNode {
       ]}
     >
       <Text variant="body">{text}</Text>
-      <View pointerEvents="none" style={{ position: 'absolute', top: theme.space[4], right: theme.space[4] }}>
+      <View pointerEvents="none" style={{ position: 'absolute', bottom: theme.space[4], right: theme.space[4] }}>
         <Icon icon={icons.edit} size="sm" color="onSurfaceVariant" />
       </View>
     </Pressable>
