@@ -16,15 +16,15 @@ export type ErrorContext =
   | 'scan'
   /** Making my own code on Meet. */
   | 'code'
-  /** Vouch, Pass, Accept, Ignore. */
+  /** Vouch, Pass, Accept, Ignore, Cancel request. */
   | 'answer'
   /** Send to Sam (create an introduction request). */
   | 'ask'
   /** A chat message. */
   | 'message'
-  /** Opening a chat, muting, leaving. */
+  /** Opening a chat, muting, leaving, Delete chat. */
   | 'chat'
-  /** Loading a contact's profile. */
+  /** Loading a contact's profile, Remove from network. */
   | 'person'
   /** First name (onboarding). */
   | 'name'
@@ -69,6 +69,10 @@ export function errorCode(error: unknown): ApiErrorCode {
       code === 'invalid_input' ||
       code === 'rate_limited' ||
       code === 'not_allowed' ||
+      code === 'ask_open' ||
+      code === 'ask_cooldown' ||
+      code === 'ask_open_limit' ||
+      code === 'ask_daily_limit' ||
       code === 'network'
     ) {
       return code;
@@ -101,13 +105,22 @@ const NOT_ALLOWED: Record<ErrorContext, ShownError> = {
 };
 
 const RATE_LIMITED: Partial<Record<ErrorContext, string>> = {
-  ask: "You've sent a lot of requests this hour. Try again later.",
   report: "You've sent a lot of reports this hour. Try again later.",
   // block_user: 10 a day per person, a repeat block of the same person included. About my
   // own blocks only: never a word about the other person.
   block: 'Too many blocks today. Try again later.',
-  code: 'Too many codes at once. Try again in a minute.',
+  // F21: create_qr_token allows 90 codes an hour. Meet tries once more after 60 s.
+  code: 'Too many new codes. Your next one is ready in a minute.',
   message: NOT_SENT_LINE,
+};
+
+// create_intro_request's four limits (fixes F24). About my own asks only, so each can be
+// specific. The last two are the frames' lines word for word.
+const ASK_LIMIT: Record<'ask_open' | 'ask_cooldown' | 'ask_open_limit' | 'ask_daily_limit', string> = {
+  ask_open: 'You already asked. Your request is still waiting.',
+  ask_cooldown: 'You can ask again 12 hours after your last request.',
+  ask_open_limit: 'You have 5 open requests. Cancel one to ask again.',
+  ask_daily_limit: "You've reached today's limit. Try again tomorrow.",
 };
 
 const INVALID_INPUT: Partial<Record<ErrorContext, string>> = {
@@ -134,6 +147,11 @@ export function describeError(error: unknown, context: ErrorContext): ShownError
       return { title: null, message: OFFLINE_LINE };
     case 'rate_limited':
       return { title: null, message: RATE_LIMITED[context] ?? 'Too many tries. Try again later.' };
+    case 'ask_open':
+    case 'ask_cooldown':
+    case 'ask_open_limit':
+    case 'ask_daily_limit':
+      return { title: null, message: ASK_LIMIT[code] };
     case 'invalid_input':
       if (context === 'scan') return CODE_EXPIRED;
       return { title: null, message: INVALID_INPUT[context] ?? GENERIC_LINE };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { authErrors, authErrorToFields, emailCopy, providerStep, signInStep, signUpStep } from './model';
+import { authErrors, authErrorToFields, emailCopy, providerStep, signInPeekHeight, signInStep, signUpStep } from './model';
 
 const exists = { code: 'user_already_exists', status: 422, message: 'User already registered' };
 const wrongPassword = { code: 'invalid_credentials', status: 400, message: 'Invalid login credentials' };
@@ -73,5 +73,20 @@ describe('Apple and Google: may the sign in start?', () => {
     expect(providerStep({}, 'google')).toBe('unknown');
     expect(providerStep({ external: {} }, 'apple')).toBe('unknown');
     expect(providerStep({ external: { google: 'yes' } }, 'google')).toBe('unknown');
+  });
+});
+
+describe('signInPeekHeight', () => {
+  it.each([
+    [932, 210],
+    [844, 210],
+    [760, 210],
+    [759, 130],
+    [667, 130],
+    [568, 114],
+    [480, 96],
+    [300, 96],
+  ])('a %ipx window: peek %ipx', (height, peek) => {
+    expect(signInPeekHeight(height)).toBe(peek);
   });
 });

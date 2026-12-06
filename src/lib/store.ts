@@ -1,5 +1,5 @@
 // A tiny external store for app state that is not server data (drafts, the Connected popup,
-// the pending /c/<token>, local tip dismissals). Server data lives in TanStack Query only.
+// the pending /c/<token>, the guided tour's step). Server data lives in TanStack Query only.
 //
 // createStore(initial, { persistKey }) keeps the value in memory and, with persistKey, in
 // AsyncStorage (localStorage on web) so it survives an app restart. Every persisted store is

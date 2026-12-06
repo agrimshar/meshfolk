@@ -11,6 +11,8 @@ export const routes = {
   inboxChats: '/inbox?segment=chats',
   pastRequests: '/inbox/past-requests',
   profile: '/profile',
+  /** The people I blocked (fixes F7), from the "Blocked" row on Your profile. */
+  blocked: '/profile/blocked',
   signIn: '/sign-in',
   email: '/email',
   name: '/name',

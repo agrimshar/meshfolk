@@ -4,6 +4,7 @@ import { Button, Figure, LegalLine, Screen, Text, Wordmark } from '@/components'
 import { useTheme } from '@/theme';
 
 import { useSignInScreen } from './hooks';
+import { PEEK_STAGE_EXTRA, SHORT_SCREEN, signInPeekHeight } from './model';
 
 /**
  * Sign in (01-Main, 51-MainDark). Route: app/(auth)/sign-in.tsx. Buttons per signInMethods (src/lib/platform.ts); actions in ./signIn.ts; LegalLine at the foot (Terms and Privacy Policy open in the app).
@@ -12,28 +13,31 @@ import { useSignInScreen } from './hooks';
  * buttons pinned to the foot. Apple is the one filled button; when neither Apple nor Google
  * shows (Expo Go), email takes the filled look instead.
  *
- * The frame is 844 tall. On a shorter phone (iPhone SE, 667) the logo, the stage and the gap
- * above the headline get smaller, so all three buttons and the legal line stay on screen.
+ * The frame is 844 tall. On a shorter window the logo and the gaps get smaller and the peek
+ * scales with the height (signInPeekHeight: 130 on an iPhone SE, 96 at the least). When it
+ * still does not fit (320 by 568, a phone browser with its bars), the screen scrolls.
  */
 export function SignInScreen() {
   const theme = useTheme();
   const m = useSignInScreen();
   const onlyEmail = !m.methods.apple && !m.methods.google;
-  const short = useWindowDimensions().height < 760;
+  const height = useWindowDimensions().height;
+  const short = height < SHORT_SCREEN;
+  const peek = signInPeekHeight(height);
 
   return (
-    <Screen top={60} bottom={32} padX={24}>
+    <Screen top={60} bottom={32} padX={24} scroll>
       <Wordmark height={short ? 44 : 56} />
       <View
         style={{
-          height: short ? 150 : 230,
+          height: peek + PEEK_STAGE_EXTRA,
           marginTop: short ? theme.space[2] : theme.space[6],
           marginHorizontal: -theme.space[4],
           alignItems: 'center',
           justifyContent: 'center',
         }}
       >
-        <Figure scene="peek" height={short ? 130 : 210} />
+        <Figure scene="peek" height={peek} />
       </View>
       <View style={{ marginTop: short ? theme.space[6] : 40, marginHorizontal: theme.space[2] }}>
         <Text variant="display" accessibilityRole="header">
@@ -43,7 +47,7 @@ export function SignInScreen() {
           {m.copy.sub}
         </Text>
       </View>
-      <View style={{ marginTop: 'auto', gap: theme.space[3] }}>
+      <View style={{ marginTop: 'auto', paddingTop: theme.space[6], gap: theme.space[3] }}>
         {m.methods.apple ? (
           <Button
             variant="primary"

@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 
 import { useTheme } from '@/theme';
 
 import { focusRing } from './Button';
+import { clickOnSpace } from './focusVisible';
 import { Icon } from './Icon';
 import { icons } from './icons';
 import { Text } from './Text';
@@ -29,6 +30,7 @@ export function CheckRow({ label, checked, onToggle }: CheckRowProps): ReactNode
   return (
     <Pressable
       onPress={onToggle}
+      onKeyDown={Platform.OS === 'web' ? clickOnSpace : undefined}
       accessibilityRole="checkbox"
       accessibilityLabel={label}
       // aria-* (not accessibilityState): react-native-web ignores accessibilityState.

@@ -185,3 +185,20 @@ export function firstNameFrom(
   const found = candidates.find((c) => c.length > 0) ?? '';
   return found.slice(0, 40);
 }
+
+/** Sign in (Main.html): the peek monster is 210 tall on a 230 stage in the 844 frame. */
+const PEEK_FRAME = 210;
+/** Below this window height the logo, the stage and the gaps get smaller (iPhone SE is 667). */
+export const SHORT_SCREEN = 760;
+/** On a short screen the peek is a fifth of the window height, within these bounds. */
+const PEEK_SHARE = 0.2;
+const PEEK_MIN = 96;
+const PEEK_MAX = 130;
+/** The stage is this much taller than the monster (230 for 210, as drawn). */
+export const PEEK_STAGE_EXTRA = 20;
+
+/** The peek monster's height on Sign in for a window this tall. */
+export function signInPeekHeight(windowHeight: number): number {
+  if (windowHeight >= SHORT_SCREEN) return PEEK_FRAME;
+  return Math.min(PEEK_MAX, Math.max(PEEK_MIN, Math.round(windowHeight * PEEK_SHARE)));
+}

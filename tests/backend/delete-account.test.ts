@@ -2,7 +2,7 @@
 // supabase/migrations/20261205000700_delete_account.sql.
 //
 // One world, built through the API: Priya takes part in requests as requester, mutual and
-// target in every status, is in four group chats (requester, introducer, target, and one she
+// target in every status (a request she was only picked for stays, without her: fixes F26), is in four group chats (requester, introducer, target, and one she
 // left), has three direct chats, blocks and is blocked, reports and is reported, holds a code,
 // tips, notifications and the private rows. Then she deletes her account, and this file
 // checks: the rows go as the schema says, what every other person reads (nothing of her, no
@@ -38,7 +38,7 @@ async function request(
   let conversation: string | null = null;
   if (then?.pass) await mutual.api.passOnRequest(id);
   if (then?.vouch) {
-    await mutual.api.submitVouch({ request_id: id, target_id: then.vouch.id, note: 'Worth your time, I promise.' });
+    await mutual.api.submitVouch({ request_id: id, targets: [{ target_id: then.vouch.id, note: 'Worth your time, I promise.' }] });
     if (then.answer) conversation = (await then.vouch.api.respondToIntro(id, then.answer === 'accept')).conversation_id;
   }
   return { id, conversation };
@@ -180,7 +180,10 @@ beforeAll(async () => {
 
   // Safety rows both ways, and the small records.
   await priya.api.blockUser(bo.id);
-  await bo.api.sendMessage({ conversation_id: chat.boPriya, body: 'Bo after the block' }); // hidden from her
+  // A message Bo sent after the block, as builds before the fixes migration stored it (hidden
+  // from her). A block now refuses the send (blocks.test.ts), so the row is written as
+  // postgres: such rows exist from before, and deleting her account must still handle them.
+  await sql(`insert into public.messages (conversation_id, sender_id, body) values ($1, $2, 'Bo after the block')`, [chat.boPriya, bo.id]);
   await cy.api.blockUser(priya.id);
   await priya.api.reportUser({ user_id: bo.id, reason: 'spam' });
   await agrim.api.reportUser({ user_id: priya.id, reason: 'other', note: 'a note' });
@@ -230,7 +233,8 @@ describe('what goes', () => {
     for (const key of [
       'public.profiles.id', 'public.connections.user_a', 'public.connections.user_b', 'public.connections.introduced_by',
       'public.qr_tokens.user_id', 'public.intro_requests.requester_id', 'public.intro_requests.mutual_id',
-      'public.intro_requests.target_id', 'public.intro_requests.closed_by', 'public.conversations.direct_low',
+      'public.intro_requests.closed_by', 'public.intro_targets.target_id', 'public.intro_targets.closed_by',
+      'private.ask_limit_exempt.user_id', 'public.conversations.direct_low',
       'public.conversation_members.user_id', 'public.messages.sender_id', 'public.notifications.user_id',
       'public.notifications.actor_id', 'public.blocks.blocker_id', 'public.blocks.blocked_id',
       'public.reports.reporter_id', 'public.reports.reported_id', 'public.tip_dismissals.user_id',
@@ -251,11 +255,13 @@ describe('what goes', () => {
     expect(await sql('select id from auth.users where id = $1', [priya.id])).toEqual([]);
   });
 
-  it('every request she took part in is gone; the others stay', async () => {
-    const mine = Object.entries(req).filter(([k]) => k !== 'unrelated' && k !== 'candidates').map(([, id]) => id);
-    expect(await sql('select id from public.intro_requests where id = any($1)', [mine])).toEqual([]);
-    const kept = await sql<{ id: string }>('select id from public.intro_requests where id = any($1)', [[req.unrelated, req.candidates]]);
-    expect(kept.length).toBe(2);
+  it('every request she asked or was asked is gone; one she was only picked for stays without her', async () => {
+    const askedOrAsker = [req.pOpen, req.pPassed, req.pVouched, req.pAccepted, req.mOpen, req.mPassed, req.mVouched, req.mAccepted];
+    expect(await sql('select id from public.intro_requests where id = any($1)', [askedOrAsker])).toEqual([]);
+    const picked = [req.tOpen, req.tIgnored, req.tAccepted, req.left];
+    const kept = await sql<{ id: string }>('select id from public.intro_requests where id = any($1)', [[...picked, req.unrelated, req.candidates]]);
+    expect(kept.length).toBe(6);
+    expect(await sql('select request_id from public.intro_targets where target_id = $1', [priya.id])).toEqual([]);
   });
 
   it('her direct chats are gone with both sides\' messages; the group chats stay without her lines', async () => {
@@ -265,7 +271,10 @@ describe('what goes', () => {
     const groups = [chat.g1, chat.g2, chat.g3, chat.g4];
     const rows = await sql<{ id: string; request_id: string | null }>('select id, request_id from public.conversations where id = any($1)', [groups]);
     expect(rows.length).toBe(4);
-    expect(rows.every((r) => r.request_id === null)).toBe(true); // set null with the request
+    const requestOf = Object.fromEntries(rows.map((r) => [r.id, r.request_id]));
+    // Set null with the request she asked (g4) or introduced (g2); kept where she was picked.
+    expect([requestOf[chat.g2], requestOf[chat.g4]]).toEqual([null, null]);
+    expect([requestOf[chat.g1], requestOf[chat.g3]]).toEqual([req.tAccepted, req.left]);
     const named = await sql('select conversation_id, kind, body from public.messages where conversation_id = any($1) and body like $2', [groups, '%Priya%']);
     expect(named).toEqual([]);
   });
@@ -298,8 +307,8 @@ describe('what everyone else reads afterwards', () => {
     }
   });
 
-  it('Inbox and Past requests: every request she was in has gone for each person, in every status', async () => {
-    const hers = new Set(Object.entries(req).filter(([k]) => k !== 'unrelated' && k !== 'candidates').map(([, id]) => id));
+  it('Inbox and Past requests: every request she asked or was asked has gone for each person, in every status', async () => {
+    const hers = new Set([req.pOpen, req.pPassed, req.pVouched, req.pAccepted, req.mOpen, req.mPassed, req.mVouched, req.mAccepted]);
     for (const [name, u] of Object.entries(others)) {
       const ids = [...(await u.api.getInbox()), ...(await u.api.getPastRequests())].map((r) => r.id);
       expect(ids.filter((id) => hers.has(id)), name).toEqual([]);
@@ -311,6 +320,16 @@ describe('what everyone else reads afterwards', () => {
     expect(inboxIds('agrim')).toEqual(expect.arrayContaining([req.tOpen, req.tIgnored, req.tAccepted]));
     expect(inboxIds('omar')).toEqual(expect.arrayContaining([req.pVouched, req.left]));
     expect(inboxIds('nia')).toEqual(expect.arrayContaining([req.mVouched]));
+    // A request she was picked for stays. To the requester a waiting one reads exactly as
+    // before: her deletion does not tell Agrim she had been picked (README "Known limits").
+    const agrimNow = [...(await agrim.api.getInbox()), ...(await agrim.api.getPastRequests())];
+    const agrimThen = [...before.agrim!.inbox, ...before.agrim!.past];
+    expect(agrimNow.find((r) => r.id === req.tOpen)).toEqual(agrimThen.find((r) => r.id === req.tOpen));
+    expect(agrimNow.find((r) => r.id === req.tIgnored)).toEqual(agrimThen.find((r) => r.id === req.tIgnored));
+    expect(agrimNow.find((r) => r.id === req.tAccepted)).toMatchObject({ status: 'accepted', target: null, vouch_note: null, conversation_id: chat.g1 });
+    // To the mutual: still vouched, with nobody left in the list.
+    const samNow = [...(await sam.api.getInbox()), ...(await sam.api.getPastRequests())];
+    expect(samNow.find((r) => r.id === req.tOpen)).toMatchObject({ status: 'waiting', outcome: 'vouched', target: null, targets: [] });
     // The requests without her are untouched.
     expect((await agrim.api.getInbox()).map((r) => r.id)).toContain(req.unrelated);
     expect((await sam.api.getInbox()).map((r) => r.id)).toEqual(expect.arrayContaining([req.unrelated, req.candidates]));
@@ -411,10 +430,16 @@ describe('her old token and her other devices', () => {
     const id = chat.g1;
     const args: Record<string, Record<string, unknown>> = {
       block_user: { p_user: someone },
+      bump_connect: {},
+      bump_status: {},
+      cancel_intro_request: { p_request: req.candidates },
       create_intro_request: { p_mutual: someone, p_message: 'hi', p_tags: [] },
       create_qr_token: {},
       delete_account: {},
+      delete_conversation: { p_conversation: id },
       dismiss_tips: { p_tips: ['meet'] },
+      get_ask_status: {},
+      get_ask_topics: { p_mutual: someone },
       get_blocked: {},
       get_chat: { p_conversation: id },
       get_chats: {},
@@ -427,20 +452,22 @@ describe('her old token and her other devices', () => {
       get_vouch_candidates: { p_request: req.candidates },
       leave_conversation: { p_conversation: id },
       mark_read: { p_conversation: id },
+      mark_tour_done: {},
       open_direct_chat: { p_contact: someone },
       pass_on_request: { p_request: req.candidates },
       redeem_qr_token: { p_token: 'x'.repeat(43) },
+      remove_connection: { p_contact: someone, p_both: false },
       report_user: { p_user: someone, p_reason: 'spam' },
       respond_to_intro: { p_request: req.candidates, p_accept: true },
       search_network: { p_tags: ['fundraising'], p_text: '' },
       set_muted: { p_conversation: id, p_muted: true },
       set_typing: { p_conversation: id, p_typing: true },
-      submit_vouch: { p_request: req.candidates, p_target: someone, p_note: 'note' },
+      submit_vouch: { p_request: req.candidates, p_targets: [{ target: someone, note: 'note' }] },
       unblock_user: { p_user: someone },
       update_profile: { p_first_name: 'Priya' },
     };
     const api = await sql<{ proname: string }>(`
-      select p.proname from pg_proc p
+      select distinct p.proname from pg_proc p
       where p.pronamespace = 'public'::regnamespace and has_function_privilege('authenticated', p.oid, 'execute')
       order by 1`);
     expect(Object.keys(args).sort()).toEqual(api.map((r) => r.proname));
@@ -448,6 +475,9 @@ describe('her old token and her other devices', () => {
       const { error } = await priya.client.rpc(fn as never, a as never);
       expect(error?.message, fn).toBe('unauthenticated');
     }
+    // Build 1's form of submit_vouch too.
+    const old = await priya.client.rpc('submit_vouch' as never, { p_request: req.candidates, p_target: someone, p_note: 'note' } as never);
+    expect(old.error?.message).toBe('unauthenticated');
     // She cannot make a profile again with it.
     expect(await sql('select id from public.profiles where id = $1', [priya.id])).toEqual([]);
     await expectApiError(priya.api.getMyProfile(), 'unauthenticated');
@@ -561,19 +591,26 @@ describe('a group chat with nobody else left', () => {
 });
 
 describe('the deleting person learns nothing and leaves others working', () => {
-  it('deleting while a request waits for the deleter as target: the requester\'s other requests are untouched', async () => {
-    // (The request itself goes with her, by the schema. See the report: the requester sees
-    // it leave Inbox while the mutual stays, which tells them the mutual had vouched.)
+  it('deleting while a request waits for the deleter as target: the request stays, and the requester sees no change', async () => {
+    // Her part goes with her (intro_targets cascades); the request stays for the others
+    // (fixes F26). Before, the request left the requester's Inbox while the mutual stayed,
+    // which told the requester that the mutual had vouched.
     const a = await createUser('Asks');
     const m = await createUser('Mid');
     const t = await createUser('Tgt');
     await meet(m, a);
     await meet(m, t);
     const kept = (await request(a, m, ['kept'])).id;
-    const gone = (await request(a, m, ['gone'], { vouch: t })).id;
-    expect((await a.api.getInbox()).map((r) => r.id).sort()).toEqual([kept, gone].sort());
+    const stays = (await request(a, m, ['stays'], { vouch: t })).id;
+    const before = await a.api.getInbox();
+    expect(before.map((r) => r.id).sort()).toEqual([kept, stays].sort());
     await t.api.deleteAccount();
-    expect((await a.api.getInbox()).map((r) => r.id)).toEqual([kept]);
-    expect((await m.api.getInbox()).map((r) => r.id)).toEqual([kept]);
+    // The requester: the same two requests, each reading exactly as before.
+    expect(await a.api.getInbox()).toEqual(before);
+    // The mutual still has both, and the one they vouched on names nobody now.
+    const mid = await m.api.getInbox();
+    expect(mid.map((r) => r.id).sort()).toEqual([kept, stays].sort());
+    expect(JSON.stringify(mid)).not.toContain(t.id);
+    expect(JSON.stringify(mid)).not.toContain('Tgt');
   });
 });

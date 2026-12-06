@@ -3,19 +3,20 @@ import { ScrollView, View } from 'react-native';
 import {
   AddChip,
   Avatar,
-  Button,
   ChipRow,
   EditCard,
+  Icon,
   icons,
   LinkButton,
-  PersonRow,
   Screen,
   ScreenHeader,
+  SegmentedControl,
   SettingRow,
   TagChip,
   Text,
   usePopupSwitch,
 } from '@/components';
+import { useReplayTour } from '@/features/tour/hooks';
 import { useTheme } from '@/theme';
 
 import { useMyProfileScreen, useProfileAddTag, type MyProfileModel } from './hooks';
@@ -31,9 +32,11 @@ import { EditSentencePopup } from './popups/EditSentencePopup';
  * <Screen top 56, padX 16>: the top bar ("Your profile", plain Back), then a scrolling
  * column: avatar (xl) with "Change avatar", the serif name, "What people can come to you
  * for" and the sentence card, "Your tags" with removable chips and the dashed Add (gone
- * at 12 tags), the error line of a failed removal, the Blocked list (only when it has
- * rows), and at the foot the sign-in method, Sign out and Delete account (not drawn: one
- * more row of the same kind, its label lined up with "Sign out"), 32px above the bottom. When it
+ * at 12 tags), the error line of a failed removal, and at the foot, in this order (fixes F4,
+ * F7; every row has the 24px icon column, so the labels line up): Appearance (System, Light,
+ * Dark), the sign-in method with its mark (the Google G, the Apple mark, or icons.signInEmail),
+ * Blocked (icons.block, the count "2", a chevron; opens the Blocked screen; no row at 0),
+ * Replay tour (icons.replayTour: the guided tour from step 1), Sign out, Delete account (icons.deleteAccount, `error`), 32px above the bottom. When it
  * all fits, the foot rests at the bottom as drawn; on a small phone everything scrolls,
  * and the 32px sits inside the scroll so the list runs to the bottom edge.
  *
@@ -45,6 +48,7 @@ import { EditSentencePopup } from './popups/EditSentencePopup';
 export function MyProfileScreen() {
   const theme = useTheme();
   const m = useMyProfileScreen();
+  const replayTour = useReplayTour();
   const popup = usePopupSwitch(m.popup);
   const { space } = theme;
 
@@ -81,13 +85,20 @@ export function MyProfileScreen() {
           </Text>
         ) : null}
 
-        <BlockedSection blocked={m.blocked} />
-
         {/* The foot rests at the bottom when everything fits (margin-top: auto in the frame). */}
         <View style={{ marginTop: 'auto', paddingTop: space[6] }}>
-          <SettingRow label={m.signInMethod.label} caption={m.signInMethod.caption} />
+          <AppearanceRow appearance={m.appearance} />
+          <SettingRow
+            label={m.signInMethod.label}
+            caption={m.signInMethod.caption}
+            {...(m.signInMethod.mark === 'email' ? { icon: icons.signInEmail } : { glyph: m.signInMethod.mark })}
+          />
+          {m.blocked.count ? (
+            <SettingRow icon={icons.block} label={m.blocked.label} value={m.blocked.count} chevron onPress={m.blocked.open} />
+          ) : null}
+          <SettingRow icon={icons.replayTour} label={replayTour.label} onPress={replayTour.replay} />
           <SettingRow icon={icons.signOut} label={m.signOutLabel} onPress={m.signOut} />
-          <SettingRow inset label={m.deleteAccountLabel} onPress={m.openDeleteAccount} />
+          <SettingRow icon={icons.deleteAccount} danger label={m.deleteAccountLabel} onPress={m.openDeleteAccount} />
         </View>
       </ScrollView>
 
@@ -99,7 +110,7 @@ export function MyProfileScreen() {
   );
 }
 
-/** "What people can come to you for", "Your tags", "Blocked": body-strong, 24px above, 8px below. */
+/** "What people can come to you for", "Your tags": body-strong, 24px above, 8px below. */
 function SectionTitle({ text }: { text: string }) {
   const theme = useTheme();
   return (
@@ -110,41 +121,36 @@ function SectionTitle({ text }: { text: string }) {
 }
 
 /**
- * The people I blocked (not drawn; frame 40 says "You can unblock from Your profile.").
- * Shown only when it has rows: a list that failed to load shows nothing here. Each row:
- * face, name, "Blocked Nov 20", and an outlined "Unblock" pill that spins while it works.
- * An unblocked person leaves the list at once; with nobody left, the section goes.
+ * Appearance (not drawn; handoff F1): the first row of the foot, above the sign-in method.
+ * The SettingRow look (1px `outline` top border, 12px vertical padding, 12px gap, 24px
+ * icon, body text), then System / Light / Dark under the label, lined up with it. A tap
+ * changes the theme at once, with no confirm. The label row is hidden from screen
+ * readers: the control carries the same name.
  */
-function BlockedSection({ blocked }: { blocked: MyProfileModel['blocked'] }) {
+function AppearanceRow({ appearance }: { appearance: MyProfileModel['appearance'] }) {
   const theme = useTheme();
-  if (blocked.rows.length === 0) return null;
   return (
-    <View>
-      <SectionTitle text={blocked.label} />
-      {blocked.rows.map((row, i) => (
-        <PersonRow
-          key={row.id}
-          first={i === 0}
-          leading={<Avatar face={row.face} />}
-          title={row.firstName}
-          subtitle={row.subtitle}
-          trailing={
-            <Button
-              label={row.unblockLabel}
-              accessibilityLabel={row.accessibilityLabel}
-              variant="outline"
-              size="sm"
-              loading={row.pending}
-              onPress={row.unblock}
-            />
-          }
+    <View
+      style={{
+        paddingVertical: theme.space[3],
+        gap: theme.space[2],
+        borderTopWidth: 1,
+        borderTopColor: theme.colors.outline,
+      }}
+    >
+      <View aria-hidden style={{ flexDirection: 'row', alignItems: 'center', gap: theme.space[3] }}>
+        <Icon icon={icons.appearance} />
+        <Text variant="body">{appearance.label}</Text>
+      </View>
+      <View style={{ marginLeft: theme.icon.size.md + theme.space[3] }}>
+        <SegmentedControl
+          kind="choice"
+          accessibilityLabel={appearance.label}
+          segments={appearance.segments}
+          value={appearance.value}
+          onChange={appearance.select}
         />
-      ))}
-      {blocked.error ? (
-        <Text variant="caption" color="error" accessibilityRole="alert" style={{ marginTop: theme.space[2] }}>
-          {blocked.error}
-        </Text>
-      ) : null}
+      </View>
     </View>
   );
 }

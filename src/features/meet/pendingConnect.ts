@@ -8,7 +8,7 @@ import { CODE_EXPIRED, describeError } from '@/lib/errors';
 import { nav, routes } from '@/lib/nav';
 import { createStore } from '@/lib/store';
 
-import { linkProblemStore, showConnected } from './connected';
+import { linkProblemStore, showRedeemResult } from './connected';
 import { keptTokenStep } from './model';
 
 type Pending = { token: string; savedAt: number };
@@ -22,15 +22,13 @@ export function savePendingConnect(token: string) {
 let inFlight: string | null = null;
 
 /**
- * Redeem a code and land on Meet with the Connected popup, or with "That code has expired".
- * Only after the person pressed "Connect" on /c/<token> (useConnectLink).
+ * Redeem a code and land on Meet with the Connected popup (or Already connected), or with "That code has expired". Only after the person pressed "Connect" on /c/<token> (useConnectLink).
  */
 export async function redeemAndShow(token: string): Promise<'connected' | 'failed'> {
   if (inFlight === token) return 'failed';
   inFlight = token;
   try {
-    const contact = await api.redeemQrToken(token);
-    showConnected(contact);
+    showRedeemResult(await api.redeemQrToken(token));
     nav.replace(routes.meet);
     return 'connected';
   } catch (error) {

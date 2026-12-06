@@ -27,6 +27,8 @@ export type ChatThreadProps = {
   topLine: string | null;
   typing: ChatModel['typing'];
   retry: ChatModel['retry'];
+  /** A group chat sender line was pressed (F14): open that profile (useChat().openPerson). */
+  openPerson: ChatModel['openPerson'];
   loadOlder: () => void;
   loadingOlder: boolean;
   /** Space under the newest message: the composer's height + its distance from the bottom + 16. */
@@ -39,6 +41,7 @@ export function ChatThread({
   topLine,
   typing,
   retry,
+  openPerson,
   loadOlder,
   loadingOlder,
   bottomClearance,
@@ -48,8 +51,10 @@ export function ChatThread({
   // useChat() makes a new retry() on every render (every keystroke in the composer). Keep the
   // latest one in a ref so renderItem stays the same and the bubbles do not re-render.
   const latestRetry = useRef(retry);
+  const latestOpen = useRef(openPerson);
   useLayoutEffect(() => {
     latestRetry.current = retry;
+    latestOpen.current = openPerson;
   });
 
   const renderItem = useCallback(
@@ -63,6 +68,8 @@ export function ChatThread({
             senderName={item.senderName}
             senderFace={item.senderFace}
             failed={item.failed}
+            senderLabel={item.senderLabel}
+            onPressSender={item.senderHref ? () => latestOpen.current(item.senderHref!) : undefined}
           />
           {item.receipt ? <ReadReceipt text={item.receipt} /> : null}
           {item.failed ? <NotSentNotice onRetry={() => latestRetry.current(item.retryKey)} /> : null}

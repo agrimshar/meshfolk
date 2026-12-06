@@ -25,8 +25,8 @@ export const FRAME = { width: 390, height: 844, cx: 195, cy: 420 } as const;
 export const MAX_PETALS = 8;
 /** A pulled face follows the finger up to this far (README "Pull": soft limit at 110px). */
 export const PULL_LIMIT = 110;
-/** A touch that moves less than this is a tap; more is a pull. */
-export const TAP_SLOP = 6;
+/** A touch that moves less than this is a tap; more is a pull (fixes handoff F9: under 10px is a tap). */
+export const TAP_SLOP = 10;
 /** Ribbon: 12 hairlines with 8 people or fewer, 24 with more, never more than 300. */
 export const RIBBON_FEW = 12;
 export const RIBBON_MANY = 24;
@@ -121,11 +121,16 @@ const SLATE_AT = [264.7, 558] as const;
 const SLATE_BESIDE = 45;
 /** Typical petal length in the frames; each person gets 0.78 to 1.12 of it (the frames run 123 to 188). */
 const PETAL_REACH = 165;
-/** Bloom scale limits: smaller phones shrink the bloom, the 430 web column grows it a little. */
+/** Bloom scale limits: smaller phones shrink the bloom, the 480 web column grows it a little. */
 const MIN_SCALE = 0.72;
 const MAX_SCALE = 1.12;
 /** Frame band between the search bar (bottom 112) and the All people pill (top 688). */
-const FRAME_BAND = 688 - 112;
+const FRAME_TOP_CLEAR = 112;
+const FRAME_BAND = 688 - FRAME_TOP_CLEAR;
+/** Where You sit in that band on the frame: (420 - 112) / 576, a little below the middle. */
+const HEART_IN_BAND = (FRAME.cy - FRAME_TOP_CLEAR) / FRAME_BAND;
+/** Rounds of pushing clashing faces apart, after the radial moves (separateFaces). */
+const SEPARATE_ROUNDS = 200;
 /** Free space kept around faces: from the screen sides, from the chrome, between faces. */
 const MARGIN_X = 10;
 const MARGIN_Y = 12;
@@ -213,9 +218,12 @@ export type BloomMotion = {
   /** Petal indexes in the order the thread visits them. */
   loopOrder: number[];
   contourScales: number[];
-  /** The static thread's points on either side of You: the loop's end tangents. */
+  /** The static thread's last point before You and first point after You: the live thread starts and ends there. */
   threadPrev: [number, number];
   threadNext: [number, number];
+  /** The static thread's points one further out: the live thread's end tangents. */
+  threadPrev2: [number, number];
+  threadNext2: [number, number];
 };
 
 export type BloomLayout = BloomMotion & {
@@ -431,16 +439,28 @@ export function softLimitSlope(m: number, limit: number): number {
 // a (from You to the face, including sway, breathing and pull) and its width vector w
 // (the normal, scaled by the petal's width; thinner when stretched).
 
-/** Live frame of every petal at time t (seconds) with pulls [x0, y0, x1, y1, ...]. */
-export function livePetals(petals: readonly PetalSpec[], t: number, pull: readonly number[]): number[] {
+/**
+ * Live frame of every petal at time t (seconds) with pulls [x0, y0, x1, y1, ...] and You
+ * pulled by (meX, meY). Returns 4 numbers per petal, then You's offset: [..., meX, meY].
+ * Pulling You moves the heart and keeps every face where it is, so each petal's axis
+ * loses You's offset (it stretches toward the face, as a pulled petal does).
+ */
+export function livePetals(
+  petals: readonly PetalSpec[],
+  t: number,
+  pull: readonly number[],
+  meX = 0,
+  meY = 0,
+): number[] {
   'worklet';
-  const out = new Array<number>(petals.length * 4);
-  for (let p = 0; p < petals.length; p++) {
+  const n = petals.length;
+  const out = new Array<number>(n * 4 + 2);
+  for (let p = 0; p < n; p++) {
     const s = petals[p];
     const theta = s.angle + MOTION.sway * Math.sin(t * s.swayRate + s.swayPhase);
     const len = s.length * (1 + MOTION.breath * Math.sin(t * s.breathRate + s.breathPhase));
-    const ax = len * Math.cos(theta) + (pull[p * 2] || 0);
-    const ay = len * Math.sin(theta) + (pull[p * 2 + 1] || 0);
+    const ax = len * Math.cos(theta) + (pull[p * 2] || 0) - meX;
+    const ay = len * Math.sin(theta) + (pull[p * 2 + 1] || 0) - meY;
     const la = Math.max(1, Math.sqrt(ax * ax + ay * ay));
     // Stretching keeps the area roughly: width shrinks with the square root of the stretch.
     const w = s.length * Math.sqrt(Math.min(1.6, len / la));
@@ -449,7 +469,16 @@ export function livePetals(petals: readonly PetalSpec[], t: number, pull: readon
     out[p * 4 + 2] = (-ay / la) * w;
     out[p * 4 + 3] = (ax / la) * w;
   }
+  out[n * 4] = meX;
+  out[n * 4 + 1] = meY;
   return out;
+}
+
+/** Where You are in a live frame: the heart plus You's pull (the last two numbers). */
+export function liveHeart(m: BloomMotion, live: readonly number[]): [number, number] {
+  'worklet';
+  const k = m.petals.length * 4;
+  return [m.cx + (live[k] || 0), m.cy + (live[k + 1] || 0)];
 }
 
 /** All petal edges as one path. */
@@ -457,6 +486,7 @@ export function edgesPath(m: BloomMotion, live: readonly number[]): string {
   'worklet';
   let d = '';
   const pts = new Array<number>(16);
+  const [cx, cy] = liveHeart(m, live);
   for (let p = 0; p < m.petals.length; p++) {
     const v = m.petals[p].v;
     const ax = live[p * 4];
@@ -464,8 +494,8 @@ export function edgesPath(m: BloomMotion, live: readonly number[]): string {
     const wx = live[p * 4 + 2];
     const wy = live[p * 4 + 3];
     for (let i = 0; i < 8; i++) {
-      pts[i * 2] = m.cx + PETAL_U[i] * ax + v[i] * wx;
-      pts[i * 2 + 1] = m.cy + PETAL_U[i] * ay + v[i] * wy;
+      pts[i * 2] = cx + PETAL_U[i] * ax + v[i] * wx;
+      pts[i * 2 + 1] = cy + PETAL_U[i] * ay + v[i] * wy;
     }
     d += closedCurve(pts);
   }
@@ -479,6 +509,7 @@ export function contoursPath(m: BloomMotion, live: readonly number[], t: number)
   const edge = new Array<number>(16);
   const pts = new Array<number>(16);
   const scales = m.contourScales;
+  const [cx, cy] = liveHeart(m, live);
   for (let p = 0; p < m.petals.length; p++) {
     const s = m.petals[p];
     const ax = live[p * 4];
@@ -486,11 +517,11 @@ export function contoursPath(m: BloomMotion, live: readonly number[], t: number)
     const wx = live[p * 4 + 2];
     const wy = live[p * 4 + 3];
     for (let i = 0; i < 8; i++) {
-      edge[i * 2] = m.cx + PETAL_U[i] * ax + s.v[i] * wx;
-      edge[i * 2 + 1] = m.cy + PETAL_U[i] * ay + s.v[i] * wy;
+      edge[i * 2] = cx + PETAL_U[i] * ax + s.v[i] * wx;
+      edge[i * 2 + 1] = cy + PETAL_U[i] * ay + s.v[i] * wy;
     }
-    const px = m.cx + PINCH_U * ax + PINCH_V * s.side * wx;
-    const py = m.cy + PINCH_U * ay + PINCH_V * s.side * wy;
+    const px = cx + PINCH_U * ax + PINCH_V * s.side * wx;
+    const py = cy + PINCH_U * ay + PINCH_V * s.side * wy;
     const wave = (TAU / MOTION.shimmerPeriod) * t + s.shimmerPhase;
     for (let k = 0; k < scales.length; k++) {
       for (let i = 0; i < 8; i++) {
@@ -504,10 +535,15 @@ export function contoursPath(m: BloomMotion, live: readonly number[], t: number)
   return d;
 }
 
-/** Points of the thread's loop through every petal, starting and ending at You. */
+/**
+ * Points of the live thread: from the static thread's last point before You, through You,
+ * a loop through every petal, back through You, to the static thread's first point after
+ * You. With nobody, it just passes through You.
+ */
 export function threadLoopPoints(m: BloomMotion, live: readonly number[]): number[] {
   'worklet';
-  const out: number[] = [m.cx, m.cy];
+  const [cx, cy] = liveHeart(m, live);
+  const out: number[] = [m.threadPrev[0], m.threadPrev[1], cx, cy];
   for (let j = 0; j < m.loopOrder.length; j++) {
     const p = m.loopOrder[j];
     const side = m.petals[p].loopSide;
@@ -516,18 +552,18 @@ export function threadLoopPoints(m: BloomMotion, live: readonly number[]): numbe
     const wx = live[p * 4 + 2];
     const wy = live[p * 4 + 3];
     for (let i = 0; i < 3; i++) {
-      out.push(m.cx + LOOP_U[i] * ax + LOOP_V[i] * side * wx, m.cy + LOOP_U[i] * ay + LOOP_V[i] * side * wy);
+      out.push(cx + LOOP_U[i] * ax + LOOP_V[i] * side * wx, cy + LOOP_U[i] * ay + LOOP_V[i] * side * wy);
     }
   }
-  out.push(m.cx, m.cy);
+  if (m.loopOrder.length > 0) out.push(cx, cy);
+  out.push(m.threadNext[0], m.threadNext[1]);
   return out;
 }
 
-/** The thread's loop as a path; its ends meet the static thread under You. */
+/** The live part of the thread as a path; its ends meet the static thread's ends. */
 export function threadLoopPath(m: BloomMotion, live: readonly number[]): string {
   'worklet';
-  if (m.loopOrder.length === 0) return '';
-  return openCurve(threadLoopPoints(m, live), m.threadPrev[0], m.threadPrev[1], m.threadNext[0], m.threadNext[1]);
+  return openCurve(threadLoopPoints(m, live), m.threadPrev2[0], m.threadPrev2[1], m.threadNext2[0], m.threadNext2[1]);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -636,16 +672,86 @@ function turnToFit(
   return angles.map((a) => wrapAngle(a + best));
 }
 
-/** Where You sit: 420 of 844 down, moved up or down only if a face could not fit otherwise. */
+/**
+ * Where You sit: in the band between the search bar and the All people pill, as far down
+ * it as on the frame (420 of 844), moved up or down only if a face could not fit otherwise.
+ */
 function heartY(input: BloomInput): number {
   const { node } = input;
   const h = nodeHeight(node);
-  const want = (input.height * FRAME.cy) / FRAME.height;
+  const want = input.topClear + (input.bottomClear - input.topClear) * HEART_IN_BAND;
   const room = node.meRadius + FACE_GAP + h; // a face straight above or below You
   const lo = input.topClear + MARGIN_Y + room + node.halo;
   const hi = input.bottomClear - MARGIN_Y - room - node.halo;
   if (lo > hi) return (input.topClear + input.bottomClear) / 2;
   return Math.min(hi, Math.max(lo, want));
+}
+
+/**
+ * The last resort on small screens, where moving faces along their petals is not enough
+ * (8 people at 320 by 568): push every pair of faces that still touch apart along the line
+ * between them, by half the smaller overlap each, then put each face back inside the
+ * screen, inside the band and clear of You. Repeats until nothing touches (or
+ * SEPARATE_ROUNDS). Faces that never touched keep their angle and length exactly.
+ */
+function separateFaces(
+  angles: number[],
+  lengths: number[],
+  halfW: number[],
+  cx: number,
+  cy: number,
+  input: BloomInput,
+): void {
+  const { node } = input;
+  const n = angles.length;
+  const h = nodeHeight(node);
+  const xs = angles.map((a, i) => cx + Math.cos(a) * lengths[i]);
+  const ys = angles.map((a, i) => cy + Math.sin(a) * lengths[i]);
+  const yMin = input.topClear + MARGIN_Y + h / 2 + node.halo;
+  const yMax = input.bottomClear - MARGIN_Y - h / 2;
+  const touched = new Array<boolean>(n).fill(false);
+  for (let round = 0; round < SEPARATE_ROUNDS; round++) {
+    let clash = false;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const a = boxAt(xs[i], ys[i], halfW[i], node);
+        const b = boxAt(xs[j], ys[j], halfW[j], node);
+        const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left) + FACE_GAP;
+        const oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) + FACE_GAP;
+        if (ox <= 0 || oy <= 0) continue;
+        clash = true;
+        touched[i] = true;
+        touched[j] = true;
+        let vx = xs[j] - xs[i];
+        let vy = ys[j] - ys[i];
+        const m = Math.hypot(vx, vy) || 1;
+        vx /= m;
+        vy /= m;
+        const push = Math.min(ox, oy) / 2 + 0.5;
+        xs[i] -= vx * push;
+        ys[i] -= vy * push;
+        xs[j] += vx * push;
+        ys[j] += vy * push;
+      }
+    }
+    if (!clash) break;
+    for (let i = 0; i < n; i++) {
+      if (!touched[i]) continue;
+      xs[i] = Math.min(input.width - MARGIN_X - halfW[i], Math.max(MARGIN_X + halfW[i], xs[i]));
+      ys[i] = Math.min(yMax, Math.max(yMin, ys[i]));
+      const a = Math.atan2(ys[i] - cy, xs[i] - cx);
+      const min = reachFor(a, halfW[i], cx, cy, input).min;
+      if (Math.hypot(xs[i] - cx, ys[i] - cy) < min) {
+        xs[i] = cx + Math.cos(a) * min;
+        ys[i] = cy + Math.sin(a) * min;
+      }
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    if (!touched[i]) continue;
+    angles[i] = wrapAngle(Math.atan2(ys[i] - cy, xs[i] - cx));
+    lengths[i] = Math.hypot(xs[i] - cx, ys[i] - cy);
+  }
 }
 
 function mapFramePoint(p: FramePoint, cx: number, cy: number, sx: number, sy: number, k: number): [number, number] {
@@ -660,8 +766,10 @@ function computeLayout(input: BloomInput, key: string): BloomLayout {
   const cy = heartY(input);
   const sx = width / FRAME.width;
   const sy = height / FRAME.height;
+  // The bloom grows with the smaller of the width and the band (fixes handoff F10), so it
+  // fits both ways. 1 on the frame (390 wide, 576 band), where the typical petal is 165.
   const band = input.bottomClear - input.topClear;
-  const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.min(sx, band / FRAME_BAND)));
+  const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.min(width, band) / FRAME.width));
 
   // Unique ids only: a repeated id would draw two petals for one person.
   const seen = new Set<string>();
@@ -718,6 +826,9 @@ function computeLayout(input: BloomInput, key: string): BloomLayout {
     if (!clash) break;
   }
 
+  // Small screens: push faces that still touch apart, in screen space (separateFaces).
+  separateFaces(angles, lengths, halfW, cx, cy, input);
+
   // Pinch sides alternate around the bloom.
   const around = angles.map((a, i) => i).sort((a, b) => angles[a] - angles[b]);
   const side = new Array<number>(n);
@@ -770,15 +881,13 @@ function computeLayout(input: BloomInput, key: string): BloomLayout {
     contourScales,
     threadPrev: [leadIn[leadIn.length - 2], leadIn[leadIn.length - 1]],
     threadNext: [leadOut[0], leadOut[1]],
+    threadPrev2: [leadIn[leadIn.length - 4], leadIn[leadIn.length - 3]],
+    threadNext2: [leadOut[2], leadOut[3]],
   };
-  const rest = livePetals(petals, 0, []);
-  const loop = threadLoopPoints(motionBase, rest);
-  const firstLoop: [number, number] = n > 0 ? [loop[2], loop[3]] : [leadOut[0], leadOut[1]];
-  const lastLoop: [number, number] =
-    n > 0 ? [loop[loop.length - 4], loop[loop.length - 3]] : [leadIn[leadIn.length - 2], leadIn[leadIn.length - 1]];
-  const threadEndsPath =
-    openCurve([...leadIn, cx, cy], undefined, undefined, firstLoop[0], firstLoop[1]) +
-    openCurve([cx, cy, ...leadOut], lastLoop[0], lastLoop[1]);
+  // The static thread stops one point short of You on each side; the live thread
+  // (threadLoopPath) draws the rest, so it follows You when You are pulled. At rest the two
+  // together draw the same curve as one path through You.
+  const threadEndsPath = openCurve(leadIn, undefined, undefined, cx, cy) + openCurve(leadOut, cx, cy);
 
   // Ribbon: evenly spaced between the two boundary curves, scaled with the screen.
   const edges = ribbonLines > RIBBON_FEW ? RIBBON_EDGES.many : RIBBON_EDGES.few;

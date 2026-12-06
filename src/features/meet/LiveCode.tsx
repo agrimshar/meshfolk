@@ -4,6 +4,7 @@ import { AccessibilityInfo, Platform, View, type StyleProp, type ViewStyle } fro
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { Figure, QRFrame, Text } from '@/components';
+import { useTourTarget } from '@/features/tour/targets';
 import { useReducedMotion } from '@/lib/accessibility';
 import { useTheme } from '@/theme';
 
@@ -28,15 +29,19 @@ const TIMER_ROW = 20;
  * - A screen reader hears "Your code. New code in 60 seconds." once, when the first code
  *   appears after Meet comes into view (web: a polite live region; the native announce is a
  *   no-op there).
+ * - `size`: the code's side, 240 as drawn; less on a short window (meetLayout.ts), never
+ *   under layout.meetCodeMin. The peeker and the timer row keep their sizes.
  */
-export function LiveCode({ code, style }: { code: MyCodeModel; style?: StyleProp<ViewStyle> }) {
+export function LiveCode({ code, size = CODE, style }: { code: MyCodeModel; size?: number; style?: StyleProp<ViewStyle> }) {
   const theme = useTheme();
   const live = useAnnounceOnce(code.link !== null, code.announcement);
+  // The guided tour (F17) points at the code square, not the peeker or the timer.
+  const codeRef = useTourTarget('meetCode');
 
   return (
     <View style={[{ alignSelf: 'stretch', alignItems: 'center' }, style]}>
       <Figure scene="peeker-head" height={PEEKER} style={{ marginBottom: -PEEKER_OVERLAP }} />
-      <View style={{ width: CODE, height: CODE }} />
+      <View ref={codeRef} collapsable={false} testID="tour-meet-qr" style={{ width: size, height: size }} />
       <View style={{ marginTop: theme.space[4], minHeight: TIMER_ROW, justifyContent: 'center' }}>
         {code.error && !code.link ? (
           <Text variant="caption" color="error" align="center" accessibilityRole="alert">
@@ -46,7 +51,7 @@ export function LiveCode({ code, style }: { code: MyCodeModel; style?: StyleProp
       </View>
       {code.link ? (
         <FadeIn>
-          <QRFrame link={code.link} secondsLeft={code.secondsLeft} />
+          <QRFrame link={code.link} secondsLeft={code.secondsLeft} size={size} />
         </FadeIn>
       ) : null}
       {Platform.OS === 'web' ? (

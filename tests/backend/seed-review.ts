@@ -10,9 +10,9 @@
 // The hyphen keeps these apart from every world of seed-dev.ts (<world>.<key>@meshfolk.test),
 // also one named "review".
 // Names, sentences, tags and faces are the design's cast (CORE in seed-dev.ts). No chats, no
-// blocks, and tips as a new account has them. Every row comes from the app's own functions,
-// called as each person through createApi: no database connection, no retiming, no AI helper
-// (it works with the helper off). The request reads as waiting for 7 days
+// blocks, and the guided tour left as it is (a new account sees it once, at its first sign-in).
+// Every row comes from the app's own functions, called as each person through createApi: no
+// database connection, no retiming, no AI helper (it works with the helper off). The request reads as waiting for 7 days
 // (private.request_ttl), then as closed: run the script again before a review after that.
 //
 //   npm --prefix tests/backend run seed:review -- --local

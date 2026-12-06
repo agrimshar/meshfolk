@@ -1,47 +1,73 @@
-// Report, block and unblock. The popups live with the screen that opens them (Connection
-// profile, group chat); these hooks hold their state and do the work.
+// Report, block, unblock and Remove from network. The popups live with the screen that opens
+// them (Connection profile, chats); these hooks hold their state and do the work.
 //
 // ─── Reference for screen writers ───────────────────────────────────────────────────────
-// useReport(person, { onClose, onBlocked? })   Report popup (39), from the profile menu (38)
-//   and the group chat menu (41, 42). { title, body, reasons ({ key, label, selected,
-//   select() }[]: one ChoiceRow each, first={index 0}), noteLabel, note, setNote,
-//   alsoBlockLabel, alsoBlock, toggleAlsoBlock() (CheckRow), sendLabel, canSend, sending,
-//   error, send(), closeLabel }. send() reports, blocks when "Also block" is on, closes
-//   the popup, then calls onBlocked() if it blocked. One open popup stores at most one
-//   report: after a failed block, "Send report" again only blocks, and the error line
-//   starts "Report sent." (a block over the daily limit: "Too many blocks today. Try again
-//   later.", the same line as the Block confirm).
+// useReport(person, { onClose, onBlocked? })   Report popup (39), from the profile menu (38),
+//   the group chat menu (41, 42) and the direct chat menu (F14). Form: { title, body, reasons
+//   ({ key, label, selected, select() }[]: one ChoiceRow each, first={index 0}), noteLabel,
+//   note, setNote, alsoBlockLabel, alsoBlock, toggleAlsoBlock() (CheckRow), sendLabel ("Send
+//   report"; "Try again" after a failure), canSend, sending, error, send() }. After the
+//   report is stored the popup changes in place (F6): sent ({ title "Report sent", body,
+//   blocked ("You've also blocked Sam." or null), doneLabel "Done" }) and done(). close() is
+//   what a scrim tap, Escape or Android back does: Done once sent, else onClose. Done closes,
+//   then (when it blocked) calls onBlocked() and drops the person from every cached list.
+//   One open popup stores at most one report: after a failed block, "Try again" only blocks,
+//   and the error line starts "Report sent.".
 // useBlock(person, { onClose, onBlocked? })    Block confirm (40). { title, body,
 //   confirmLabel, cancelLabel, confirm(), pending, error } for <ConfirmPopup>.
 //   A block (here or "Also block") drops the person's cached profile, also from storage,
 //   and takes them out of every cached list (forgetBlocked): /person/<id> then shows
 //   "This person isn't in your network." with no extra work in the screen.
-// useBlockedList()                             The blocked list on Your profile (14). { rows
-//   (BlockedRowVM & { unblock(), pending })[], label 'Blocked', status, error }. Show the
-//   section only when rows is not empty.
+// useRemoveConnection(person, { onClose, onRemoved? })  Remove from network (F20). { title,
+//   modes ({ key, label, sub, selected, select() }[]: ChoiceRow with sub, first={index 0}),
+//   confirmLabel "Remove", cancelLabel, confirm(), pending, error }. On success: warning
+//   haptic, onClose(), onRemoved() (the caller's way out), the person leaves every cached
+//   list (forgetRemoved; direct chats stay), then the toast "Removed Sam.".
+// useBlockedCount()                            The "Blocked" row on Your profile (F7): "2",
+//   or null at 0 and before the list loads (no row).
+// useBlockedScreen()                           The Blocked screen (F7). { title, backLabel,
+//   back(), body, status ('loading' | 'ready' | 'error'), rows (BlockedRowVM & { unblock(),
+//   pending })[], emptyLine ("Nobody blocked." when ready with no rows, else null), error,
+//   retry() }. Unblock has no confirm: the row goes, then the toast "Unblocked. Scan in
+//   person to connect again.".
 // profileMenuCopy(name)                        The profile menu's words (38): see model.ts.
 // ────────────────────────────────────────────────────────────────────────────────────────
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
+import { useToast } from '@/components';
 import { useSession } from '@/features/auth/session';
-import type { ChatListItem, NetworkContact, ReportReason, SearchResult, VouchCandidate } from '@/lib/api.types';
+import type {
+  BlockedPerson,
+  ChatListItem,
+  NetworkContact,
+  ReportReason,
+  SearchResult,
+  VouchCandidate,
+} from '@/lib/api.types';
 import { api } from '@/lib/backend';
-import { errorText } from '@/lib/errors';
+import { errorCode, errorText } from '@/lib/errors';
+import { haptics } from '@/lib/haptics';
+import { nav, routes } from '@/lib/nav';
 import { queryKeys } from '@/lib/queryKeys';
-
-import { blockedRow, profileCopy, type BlockedRowVM } from '../profile/model';
 
 import {
   MAX_REPORT_NOTE,
   REPORT_REASONS,
+  REPORT_RETRY_LABEL,
   blockCopy,
+  blockedCopy,
+  blockedCount,
+  blockedRow,
   directChatsWith,
   networkWithout,
+  removeCopy,
   reportCopy,
-  reportErrorLine,
+  reportFailureLine,
+  reportSentCopy,
   reportSteps,
   searchWithout,
+  type BlockedRowVM,
 } from './model';
 
 export { profileMenuCopy } from './model';
@@ -49,10 +75,10 @@ export { profileMenuCopy } from './model';
 export type SafetyPerson = { id: string; firstName: string };
 
 /**
- * After a block (or unblock) every list that could show that person is stale. Their profile
- * is removed, not invalidated: a refetch that fails (blocked: not_allowed; offline) keeps the
- * old data, and the page would still draw it. Removing it also drops it from the persisted
- * cache, so a reload cannot bring it back.
+ * After a block, an unblock or a removal every list that could show that person is stale.
+ * Their profile is removed, not invalidated: a refetch that fails (blocked: not_allowed;
+ * offline) keeps the old data, and the page would still draw it. Removing it also drops it
+ * from the persisted cache, so a reload cannot bring it back.
  */
 export function refreshAfterBlock(client: QueryClient, personId: string) {
   client.removeQueries({ queryKey: queryKeys.profile(personId), exact: true });
@@ -63,23 +89,38 @@ export function refreshAfterBlock(client: QueryClient, personId: string) {
     queryKeys.pastRequests,
     queryKeys.chats,
     queryKeys.blocked,
-    ['vouch-candidates'],
-    ['conversation'],
+    queryKeys.vouchCandidatesAll,
+    queryKeys.conversationAll,
+    queryKeys.askStatus,
+    queryKeys.askTopicsAll,
   ]) {
     void client.invalidateQueries({ queryKey });
   }
 }
 
 /**
- * After a block: take the person out of every cached list at once (network and All people,
- * search results, vouch candidates, AI drafts to them, my direct chat with them), then
- * refresh. Nothing on screen or in storage shows them while the refetch runs or if it fails.
+ * After a removal (F20): take the person out of every cached list at once (network and All
+ * people, search results, vouch candidates, AI drafts and ask topics for them), then refresh.
+ * Direct chats stay: a one-way removal keeps the chat open, and a both-ways removal keeps its
+ * history readable (the refetched chat has can_send false).
  */
-export function forgetBlocked(client: QueryClient, personId: string) {
+export function forgetRemoved(client: QueryClient, personId: string) {
   client.setQueryData<NetworkContact[]>(queryKeys.network, (list) => networkWithout(list, personId));
   client.setQueriesData<SearchResult>({ queryKey: queryKeys.searchAll }, (r) => searchWithout(r, personId));
-  client.setQueriesData<VouchCandidate[]>({ queryKey: ['vouch-candidates'] }, (list) => networkWithout(list, personId));
-  client.removeQueries({ queryKey: ['draft', 'intro', personId] });
+  client.setQueriesData<VouchCandidate[]>({ queryKey: queryKeys.vouchCandidatesAll }, (list) =>
+    networkWithout(list, personId),
+  );
+  client.removeQueries({ queryKey: queryKeys.introDraftsFor(personId) });
+  client.removeQueries({ queryKey: queryKeys.askTopics(personId), exact: true });
+  client.removeQueries({ queryKey: queryKeys.suggestedAsksFor(personId) });
+  refreshAfterBlock(client, personId);
+}
+
+/**
+ * After a block: everything forgetRemoved does, and my direct chat with them goes too (the
+ * server hides it from my Chats).
+ */
+export function forgetBlocked(client: QueryClient, personId: string) {
   const chats = client.getQueryData<ChatListItem[]>(queryKeys.chats);
   const gone = directChatsWith(chats, personId);
   if (gone.length > 0) {
@@ -89,7 +130,7 @@ export function forgetBlocked(client: QueryClient, personId: string) {
       client.removeQueries({ queryKey: queryKeys.messages(id), exact: true });
     }
   }
-  refreshAfterBlock(client, personId);
+  forgetRemoved(client, personId);
 }
 
 /** The report is stored and the block after it failed (`cause` is the block's error). */
@@ -109,12 +150,18 @@ export type ReportModel = {
   alsoBlockLabel: string;
   alsoBlock: boolean;
   toggleAlsoBlock: () => void;
+  /** "Send report"; "Try again" after a failure (F6). */
   sendLabel: string;
   canSend: boolean;
   sending: boolean;
   error: string | null;
   send: () => void;
-  closeLabel: string;
+  /** The success state (F6), or null while the form shows. */
+  sent: { title: string; body: string; blocked: string | null; doneLabel: string } | null;
+  /** "Done": close; after a block, also leave the screen (onBlocked). */
+  done: () => void;
+  /** A scrim tap, Escape, Android back: Done once sent, else close. */
+  close: () => void;
 };
 
 export function useReport(
@@ -130,6 +177,19 @@ export function useReport(
   const [alsoBlock, setAlsoBlock] = useState(true);
   // This popup's report is stored: a retry after a failed block only blocks (reportSteps).
   const reported = useRef<string | null>(null);
+  // The person this popup blocked, still to be dropped from the cache. The screen underneath
+  // keeps showing them while "Report sent" is up; Done (or the popup going away) drops them.
+  const toForget = useRef<string | null>(null);
+  const [sent, setSent] = useState<{ blocked: boolean } | null>(null);
+
+  // The popup went away without Done (the screen closed under it): drop the person now.
+  useEffect(
+    () => () => {
+      if (toForget.current) forgetBlocked(client, toForget.current);
+      toForget.current = null;
+    },
+    [client],
+  );
 
   const mutation = useMutation({
     mutationFn: async (input: { id: string; reason: ReportReason; note: string; block: boolean }) => {
@@ -146,11 +206,24 @@ export function useReport(
       return input;
     },
     onSuccess: (input) => {
-      if (input.block) forgetBlocked(client, input.id);
-      options.onClose();
-      if (input.block) options.onBlocked?.();
+      haptics.success();
+      if (input.block) toForget.current = input.id;
+      setSent({ blocked: input.block });
     },
   });
+
+  const done = () => {
+    const blocked = Boolean(sent?.blocked);
+    const id = toForget.current;
+    toForget.current = null;
+    options.onClose();
+    if (blocked) options.onBlocked?.();
+    // After the way out, so the screen underneath does not change while it leaves.
+    if (id) forgetBlocked(client, id);
+  };
+
+  const sentCopy = sent ? reportSentCopy(name, sent.blocked) : null;
+  const failure = mutation.error;
 
   return {
     title: copy.title,
@@ -167,19 +240,23 @@ export function useReport(
     alsoBlockLabel: copy.alsoBlock,
     alsoBlock,
     toggleAlsoBlock: () => setAlsoBlock((v) => !v),
-    sendLabel: copy.send,
+    sendLabel: failure ? REPORT_RETRY_LABEL : copy.send,
     canSend: Boolean(person) && !mutation.isPending,
     sending: mutation.isPending,
-    error: mutation.error
-      ? mutation.error instanceof BlockStepError
-        ? reportErrorLine('block', errorText(mutation.error.cause, 'block'))
-        : reportErrorLine('report', errorText(mutation.error, 'report'))
+    error: failure
+      ? failure instanceof BlockStepError
+        ? reportFailureLine('block', errorCode(failure.cause), errorText(failure.cause, 'block'))
+        : reportFailureLine('report', errorCode(failure), errorText(failure, 'report'))
       : null,
     send: () => {
-      if (!person || mutation.isPending) return;
+      if (!person || mutation.isPending || sent) return;
       mutation.mutate({ id: person.id, reason, note: note.trim(), block: alsoBlock });
     },
-    closeLabel: copy.close,
+    sent: sentCopy
+      ? { title: sentCopy.title, body: sentCopy.body, blocked: sentCopy.blocked, doneLabel: sentCopy.done }
+      : null,
+    done,
+    close: () => (sent ? done() : options.onClose()),
   };
 }
 
@@ -199,9 +276,11 @@ export function useBlock(person: SafetyPerson | null, options: { onClose: () => 
   const mutation = useMutation({
     mutationFn: (id: string) => api.blockUser(id).then(() => id),
     onSuccess: (id) => {
-      forgetBlocked(client, id);
+      haptics.warning();
       options.onClose();
       options.onBlocked?.();
+      // After the way out, so the screen underneath does not change while it leaves.
+      forgetBlocked(client, id);
     },
   });
   return {
@@ -217,35 +296,115 @@ export function useBlock(person: SafetyPerson | null, options: { onClose: () => 
   };
 }
 
-export type BlockedListModel = {
-  label: string;
-  status: 'loading' | 'ready' | 'error';
-  rows: (BlockedRowVM & { unblock: () => void; pending: boolean })[];
+export type RemoveModel = {
+  title: string;
+  modes: { key: 'mine' | 'both'; label: string; sub: string; selected: boolean; select: () => void }[];
+  confirmLabel: string;
+  cancelLabel: string;
+  confirm: () => void;
+  pending: boolean;
   error: string | null;
 };
 
-export function useBlockedList(): BlockedListModel {
-  const { status: session } = useSession();
+/** Remove from network (F20): remove_connection(contact, both). Nobody is told. */
+export function useRemoveConnection(
+  person: SafetyPerson | null,
+  options: { onClose: () => void; onRemoved?: () => void },
+): RemoveModel {
   const client = useQueryClient();
-  const blocked = useQuery({
+  const toast = useToast();
+  const copy = removeCopy(person?.firstName ?? '');
+  // "Only from my network" is selected first (F20).
+  const [both, setBoth] = useState(false);
+  const mutation = useMutation({
+    mutationFn: (input: { id: string; both: boolean; done: string }) =>
+      api.removeConnection(input.id, input.both).then(() => input),
+    onSuccess: (input) => {
+      haptics.warning();
+      options.onClose();
+      options.onRemoved?.();
+      forgetRemoved(client, input.id);
+      toast.show(input.done);
+    },
+  });
+  return {
+    title: copy.title,
+    modes: copy.modes.map((mode) => ({
+      key: mode.both ? 'both' : 'mine',
+      label: mode.label,
+      sub: mode.sub,
+      selected: mode.both === both,
+      select: () => setBoth(mode.both),
+    })),
+    confirmLabel: copy.confirm,
+    cancelLabel: copy.cancel,
+    pending: mutation.isPending,
+    error: mutation.error ? errorText(mutation.error, 'person') : null,
+    confirm: () => {
+      if (person && !mutation.isPending) mutation.mutate({ id: person.id, both, done: copy.done });
+    },
+  };
+}
+
+/** get_blocked(), shared by the "Blocked" row and the Blocked screen. */
+function useBlockedQuery() {
+  const { status: session } = useSession();
+  return useQuery({
     queryKey: queryKeys.blocked,
     queryFn: () => api.getBlocked(),
     enabled: session === 'ready',
   });
+}
+
+/** The count on Your profile's "Blocked" row (F7): "2"; null hides the row. */
+export function useBlockedCount(): string | null {
+  return blockedCount(useBlockedQuery().data);
+}
+
+export type BlockedScreenModel = {
+  title: string;
+  backLabel: string;
+  back: () => void;
+  body: string;
+  status: 'loading' | 'ready' | 'error';
+  rows: (BlockedRowVM & { unblock: () => void; pending: boolean })[];
+  /** "Nobody blocked." once loaded with no rows; else null. */
+  emptyLine: string | null;
+  /** A failed unblock (the row stays), or the failed load. */
+  error: string | null;
+  retry: () => void;
+};
+
+export function useBlockedScreen(): BlockedScreenModel {
+  const client = useQueryClient();
+  const toast = useToast();
+  const blocked = useBlockedQuery();
   const unblock = useMutation({
     mutationFn: (id: string) => api.unblockUser(id).then(() => id),
-    onSuccess: (id) => refreshAfterBlock(client, id),
+    onSuccess: (id) => {
+      // The row goes at once (no confirm: an unblock can be undone by blocking again).
+      client.setQueryData<BlockedPerson[]>(queryKeys.blocked, (list) => list?.filter((p) => p.id !== id));
+      toast.show(blockedCopy.unblocked);
+      refreshAfterBlock(client, id);
+    },
   });
+  const rows = blocked.data ?? [];
+  const status: BlockedScreenModel['status'] = blocked.data ? 'ready' : blocked.isError ? 'error' : 'loading';
   return {
-    label: profileCopy.blockedLabel,
-    status: blocked.data ? 'ready' : blocked.isError ? 'error' : 'loading',
-    rows: (blocked.data ?? []).map((p) => ({
+    title: blockedCopy.title,
+    backLabel: blockedCopy.back,
+    back: () => nav.back(routes.profile),
+    body: blockedCopy.body,
+    status,
+    rows: rows.map((p) => ({
       ...blockedRow(p),
       pending: unblock.isPending && unblock.variables === p.id,
       unblock: () => {
         if (!unblock.isPending) unblock.mutate(p.id);
       },
     })),
+    emptyLine: status === 'ready' && rows.length === 0 ? blockedCopy.empty : null,
     error: unblock.error ? errorText(unblock.error, 'block') : blocked.isError ? errorText(blocked.error, 'load') : null,
+    retry: () => void blocked.refetch(),
   };
 }

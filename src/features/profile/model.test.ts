@@ -11,10 +11,9 @@ import {
   reportSteps,
   searchWithout,
 } from '../safety/model';
-import { closedTips, tipApplies, tipStep } from '../tips/model';
 
 import {
-  blockedRow,
+  appearanceSegments,
   capTagInput,
   checkNewTag,
   editableTags,
@@ -22,6 +21,7 @@ import {
   mergeTagEdit,
   monsterLabel,
   personVM,
+  profileCopy,
   sentenceCard,
   sentenceCounter,
   suggestionList,
@@ -65,13 +65,6 @@ describe('Your profile', () => {
     ]);
     expect(suggestionList(null, ['a', 'b'], [])).toEqual(['a', 'b']);
   });
-  it('writes a blocked row', () => {
-    expect(blockedRow({ id: 's', first_name: 'Sam', avatar: 1, blocked_at: '2026-11-20T10:00:00Z' }, NOW)).toMatchObject({
-      subtitle: 'Blocked Nov 20',
-      unblockLabel: 'Unblock',
-      accessibilityLabel: 'Unblock Sam',
-    });
-  });
 });
 
 describe('profiles of others', () => {
@@ -87,8 +80,21 @@ describe('profiles of others', () => {
       ['Branding', 'match'],
       ['Figma', 'outline'],
     ]);
-    expect(vm.note).toEqual({ title: 'Sam can introduce you', sub: 'Ask Sam and Sam picks who to introduce.' });
+    expect(vm.note).toEqual({ title: 'Sam can introduce you', sub: 'Say what you need. Sam picks the right person.' });
     expect(vm.askLabel).toBe('Ask Sam for help');
+    // No can_introduce yet (the network placeholder): the card shows.
+    expect(vm.canIntroduce).toBe(true);
+  });
+  it('hides the intro card and Ask when Sam cannot introduce me (F19, F20)', () => {
+    const base = { first_name: 'Sam', avatar: 1, tags: [], connected_at: '2026-11-12T18:00:00Z', bio: null };
+    expect(personVM({ ...base, can_introduce: false }, [], NOW).canIntroduce).toBe(false);
+    expect(personVM({ ...base, can_introduce: true }, [], NOW).canIntroduce).toBe(true);
+  });
+  it('names a person once per sentence on the Connection profile (F19)', () => {
+    const vm = personVM({ first_name: 'Sam', avatar: 1, tags: [], connected_at: '2026-11-12T18:00:00Z' }, [], NOW);
+    for (const line of [vm.note.title, vm.note.sub, vm.askLabel]) {
+      for (const sentence of line.split(/(?<=\.)\s+/)) expect(sentence.split('Sam').length - 1).toBeLessThanOrEqual(1);
+    }
   });
   it('builds the Introduced contact screen (frame 27)', () => {
     const vm = introducedVM(
@@ -131,27 +137,6 @@ describe('onboarding draft', () => {
     expect(draftTags(edited, s, ['fundraising'], []).tags).toEqual(['startups']);
     // A new sentence drafts again.
     expect(draftTags(edited, 'I design brands', null, ['branding']).tags).toEqual(['branding']);
-  });
-});
-
-describe('tips', () => {
-  it('numbers the tips by tab', () => {
-    expect(tipStep('network')).toBe('1 of 3');
-    expect(tipStep('meet')).toBe('2 of 3');
-    expect(tipStep('inbox')).toBe('3 of 3');
-  });
-  it('shows a tip only where its words are true', () => {
-    expect(tipApplies('network', { network: [] })).toBe(false);
-    expect(tipApplies('network', { network: [{ kind: 'met' }] })).toBe(true);
-    // The Inbox tip: only while a card that needs my answer is on screen (not on Chats).
-    expect(tipApplies('inbox', {})).toBe(false);
-    expect(tipApplies('inbox', { inboxCardOnScreen: false })).toBe(false);
-    expect(tipApplies('inbox', { inboxCardOnScreen: true })).toBe(true);
-    expect(tipApplies('meet', {})).toBe(true);
-  });
-  it('treats a tip closed on this device as closed before the server knows', () => {
-    expect(closedTips(['network'], ['meet'])).toEqual(new Set(['network', 'meet']));
-    expect(closedTips(undefined, [])).toEqual(new Set());
   });
 });
 
@@ -210,5 +195,16 @@ describe('after a block the person leaves every cached list', () => {
     ];
     expect(directChatsWith(chats, 's')).toEqual(['d1']);
     expect(directChatsWith(undefined, 's')).toEqual([]);
+  });
+});
+
+describe('appearanceSegments', () => {
+  it('offers System, Light and Dark in that order, under "Appearance"', () => {
+    expect(appearanceSegments.map((s) => [s.key, s.label])).toEqual([
+      ['system', 'System'],
+      ['light', 'Light'],
+      ['dark', 'Dark'],
+    ]);
+    expect(profileCopy.appearance).toBe('Appearance');
   });
 });

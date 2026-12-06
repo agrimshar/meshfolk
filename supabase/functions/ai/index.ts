@@ -1,4 +1,5 @@
-// Edge Function `ai`: tags_from_bio, tags_from_ask, draft_intro, draft_vouch.
+// Edge Function `ai`: tags_from_bio, tags_from_ask, draft_intro, draft_vouch, bio_from_speech
+// (fixes F5), suggest_asks (fixes F23).
 // See core.ts for the rules. This file only does HTTP, the caller check and the tag list.
 //
 // Secrets (supabase/functions/.env locally, `supabase secrets set` when hosted):
@@ -8,13 +9,15 @@
 //   OPENROUTER_BASE_URL  optional; defaults to OpenRouter. Tests point it at a local fake.
 //
 // Responses:
-//   200 {"status":"ok","tags":[...]} | {"status":"ok","text":"..."} | {"status":"unavailable"}
+//   200 {"status":"ok","tags":[...]} | {"status":"ok","text":"..."}
+//       | {"status":"ok","bio":"...","tags":[...]} | {"status":"ok","asks":[...]} | {"status":"unavailable"}
 //   400 {"error":"invalid_input"}   401 {"error":"unauthenticated"}   405 {"error":"method_not_allowed"}
 // "unavailable" also when the caller is over 60 calls an hour, or has no profile row yet
-// (except tags_from_bio, used during onboarding): public.ai_allow_call decides, before any
+// (except tags_from_bio and bio_from_speech, used during onboarding): public.ai_allow_call decides, before any
 // model call. A body over LIMITS.body bytes is refused from its Content-Length, and a body
 // without one is read only up to the limit.
-// Nothing logs the ask, the sentence, names or model output (security requirement 13).
+// Nothing logs the ask, the sentence, the transcript, names, tags or model output (security
+// requirement 13).
 
 import { DEFAULT_BASE_URL, handle, LIMITS, parseRequest, TIMEOUT_MS } from './core.ts';
 

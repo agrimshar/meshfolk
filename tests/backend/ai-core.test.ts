@@ -52,6 +52,8 @@ const bio: AiRequest = { action: 'tags_from_bio', sentence: 'I help founders wit
 const ask: AiRequest = { action: 'tags_from_ask', ask: 'I need help raising a seed round' };
 const intro: AiRequest = { action: 'draft_intro', ask: 'I need help raising a seed round', mutual_first_name: 'Sam' };
 const vouch: AiRequest = { action: 'draft_vouch', ask: 'I need help raising a seed round', requester_first_name: 'Agrim', target_first_name: 'Priya' };
+const speech: AiRequest = { action: 'bio_from_speech', transcript: 'um so I help founders with uh pitch decks and fundraising' };
+const asks: AiRequest = { action: 'suggest_asks', mutual_first_name: 'Sam', tags: ['fundraising', 'venture-capital'], sentence: 'I build data pipelines.' };
 
 describe('input limits', () => {
   it('accepts each action at its limits and collapses white space', () => {
@@ -80,8 +82,79 @@ describe('input limits', () => {
   });
 });
 
+describe('bio_from_speech and suggest_asks input (fixes F5, F23)', () => {
+  it('accepts each at its limits; the sentence is optional', () => {
+    expect(parseRequest({ action: 'bio_from_speech', transcript: 'x'.repeat(LIMITS.transcript) })).not.toBeNull();
+    expect(parseRequest({ action: 'bio_from_speech', transcript: ' a\n b ' })).toEqual({ action: 'bio_from_speech', transcript: 'a b' });
+    expect(parseRequest(asks)).toEqual(asks);
+    const tags = Array.from({ length: LIMITS.topicsMax }, (_, i) => `topic-${i}`);
+    expect(parseRequest({ action: 'suggest_asks', mutual_first_name: 'Sam', tags })).toEqual({ action: 'suggest_asks', mutual_first_name: 'Sam', tags, sentence: null });
+    for (const sentence of [null, '', '   ']) {
+      expect(parseRequest({ action: 'suggest_asks', mutual_first_name: 'Sam', tags: ['x'], sentence })).toMatchObject({ sentence: null });
+    }
+  });
+
+  it('rejects what is over a limit, empty, the wrong type, or not a stored tag', () => {
+    for (const body of [
+      { action: 'bio_from_speech', transcript: 'x'.repeat(LIMITS.transcript + 1) },
+      { action: 'bio_from_speech', transcript: '  ' },
+      { action: 'bio_from_speech' },
+      { action: 'suggest_asks', mutual_first_name: 'Sam', tags: [] },
+      { action: 'suggest_asks', mutual_first_name: 'Sam', tags: Array.from({ length: LIMITS.topicsMax + 1 }, (_, i) => `t-${i}`) },
+      { action: 'suggest_asks', mutual_first_name: 'Sam', tags: ['Fundraising'] },
+      { action: 'suggest_asks', mutual_first_name: 'Sam', tags: ['a', 'a'] },
+      { action: 'suggest_asks', mutual_first_name: 'Sam', tags: [42] },
+      { action: 'suggest_asks', mutual_first_name: 'Sam', tags: 'fundraising' },
+      { action: 'suggest_asks', mutual_first_name: '', tags: ['x'] },
+      { action: 'suggest_asks', mutual_first_name: 'Sam', tags: ['x'], sentence: 'x'.repeat(LIMITS.sentence + 1) },
+      { action: 'suggest_asks', mutual_first_name: 'Sam', tags: ['x'], sentence: 42 },
+    ]) {
+      expect(parseRequest(body), JSON.stringify(body)).toBeNull();
+    }
+  });
+
+  it('sends the transcript, or the first name, the tags and my sentence; nothing else', () => {
+    expect(promptFor(speech)[1].content).toBe('um so I help founders with uh pitch decks and fundraising');
+    const [system, user] = promptFor(asks);
+    expect(system.content).toContain('Sam');
+    expect(system.content).toContain('Topics: ["fundraising","venture-capital"]');
+    expect(user.content).toBe('I build data pipelines.');
+    expect(promptFor({ ...asks, sentence: null } as AiRequest)[1].content).toBe('No sentence.');
+    expect(Object.keys(asks).sort()).toEqual(['action', 'mutual_first_name', 'sentence', 'tags']);
+  });
+
+  it('bio_from_speech: a cleaned bio of at most 120 characters, with checked tags that may be empty', async () => {
+    const fake = stub(() => '{"bio":"  I help founders with pitch decks and fundraising.\\u0000 ","tags":["Pitch Decks","fundraising","x!y"]}');
+    expect(await handle(speech, deps(fake.fetch))).toEqual({
+      status: 'ok',
+      bio: 'I help founders with pitch decks and fundraising.',
+      tags: ['pitch-decks', 'fundraising'],
+    });
+    const noTags = stub(() => '{"bio":"I help founders."}');
+    expect(await handle(speech, deps(noTags.fetch))).toEqual({ status: 'ok', bio: 'I help founders.', tags: [] });
+    for (const reply of ['{"bio":""}', JSON.stringify({ bio: 'x'.repeat(LIMITS.sentence + 1), tags: ['a'] }), '{"text":"I help founders."}', '{"bio":42}']) {
+      const bad = stub(() => reply);
+      expect(await handle(speech, deps(bad.fetch)), reply).toEqual({ status: 'unavailable' });
+    }
+  });
+
+  it('suggest_asks: 1 to 3 cleaned asks of at most 60 characters, repeats dropped', async () => {
+    const fake = stub(() => JSON.stringify({
+      asks: ['Someone who has raised a seed round', 'someone who has raised a seed round', 'x'.repeat(LIMITS.suggestedAsk + 1), '', 42, 'A VC who reads pitch decks', 'Someone in fintech', 'A fourth one'],
+    }));
+    expect(await handle(asks, deps(fake.fetch))).toEqual({
+      status: 'ok',
+      asks: ['Someone who has raised a seed round', 'A VC who reads pitch decks', 'Someone in fintech'],
+    });
+    for (const reply of ['{"asks":[]}', '{"asks":["   "]}', '{"asks":"one"}', '{"text":"one"}']) {
+      const bad = stub(() => reply);
+      expect(await handle(asks, deps(bad.fetch)), reply).toEqual({ status: 'unavailable' });
+    }
+  });
+});
+
 describe('no key or no model: a clean "unavailable", and no call out', () => {
-  it.each([bio, ask, intro, vouch])('$action', async (request) => {
+  it.each([bio, ask, intro, vouch, speech, asks])('$action', async (request) => {
     const fake = stub(() => '{}');
     expect(await handle(request, deps(fake.fetch, { apiKey: undefined }))).toEqual({ status: 'unavailable' });
     expect(await handle(request, deps(fake.fetch, { model: undefined }))).toEqual({ status: 'unavailable' });
@@ -90,7 +163,7 @@ describe('no key or no model: a clean "unavailable", and no call out', () => {
 });
 
 describe('the per person limit (ai_allow_call), before any model call', () => {
-  it.each([bio, ask, intro, vouch])('$action: refused or failing gives "unavailable" and no call out', async (request) => {
+  it.each([bio, ask, intro, vouch, speech, asks])('$action: refused or failing gives "unavailable" and no call out', async (request) => {
     const fake = stub(() => '{"tags":["fundraising"],"text":"Hi Sam."}');
     let asked = 0;
     const refuse = async () => { asked += 1; return false; };

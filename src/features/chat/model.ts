@@ -12,6 +12,8 @@ import { NOT_SENT_LINE } from '@/lib/errors';
 import { calendarDaysAgo, clockTime, countPeople, joinNames, metInPersonLine, possessive, shortDate } from '@/lib/format';
 import { routes } from '@/lib/routes';
 
+import { profileMenuCopy } from '../safety/model';
+
 export const chatCopy = {
   composerLabel: 'Message',
   composerPlaceholder: 'Message',
@@ -40,7 +42,77 @@ export const chatCopy = {
     confirm: 'Leave chat',
     cancel: 'Cancel',
   },
+  /**
+   * In place of the composer in a direct chat where I may not send (fixes F20: a both-ways
+   * removal; brief 03 D15: a block, either side). Word for word from the handoff.
+   */
+  notConnected: "You're not connected. Scan each other's code in person to connect again.",
+  /** "People in this chat" (F14; not drawn). A row's second line. */
+  people: { title: 'People in this chat', met: 'Met in person' },
+  /** The direct chat menu's own item (F14). */
+  deleteChat: 'Delete chat',
 } as const;
+
+/** Delete chat confirm (F14), word for word from the handoff. */
+export function deleteChatCopy(name: string) {
+  return {
+    title: 'Delete this chat?',
+    body: `Messages are removed for you only. ${name} isn't told.`,
+    confirm: 'Delete',
+    cancel: 'Cancel',
+  } as const;
+}
+
+/**
+ * Where a member's face or name leads (F14): a met contact's Connection profile, an
+ * introduced contact's screen (name, face and tags, never the sentence). null when we are
+ * not connected now (a removal, a block, or never): nothing to open.
+ */
+export function memberHref(member: Pick<ChatMember, 'id' | 'kind'>): string | null {
+  if (member.kind === 'met') return routes.person(member.id);
+  if (member.kind === 'introduced') return routes.intro(member.id);
+  return null;
+}
+
+/** "View Sam's profile": the label of anything that opens a member's profile. */
+export function viewProfileLabel(name: string): string {
+  return `View ${possessive(name)} profile`;
+}
+
+/** One row of "People in this chat" (F14): PersonRow with Avatar (weakTie when introduced). */
+export type ChatPersonVM = {
+  id: string;
+  firstName: string;
+  face: number;
+  /** Introduced: the dashed ring of a weak tie, as in All people. */
+  weakTie: boolean;
+  /** "Met in person", "Introduced by Sam", or null (not connected, or the introducer is gone). */
+  subtitle: string | null;
+  /** memberHref; null: the row is not a button. */
+  href: string | null;
+  accessibilityLabel: string;
+};
+
+/** Everyone in the chat but me, in title order; members who left are not in it any more. */
+export function chatPeople(members: readonly ChatMember[]): ChatPersonVM[] {
+  return orderedOthers(members.filter((m) => !m.left_at)).map((m) => {
+    const subtitle =
+      m.kind === 'met'
+        ? chatCopy.people.met
+        : m.kind === 'introduced' && m.introduced_by_name
+          ? `Introduced by ${m.introduced_by_name}`
+          : null;
+    return {
+      id: m.id,
+      firstName: m.first_name,
+      face: m.avatar,
+      weakTie: m.kind === 'introduced',
+      subtitle,
+      href: memberHref(m),
+      accessibilityLabel: subtitle ? `${m.first_name}. ${subtitle}` : m.first_name,
+    };
+  });
+}
 
 const ROLE_ORDER: Record<MemberRole, number> = { requester: 0, target: 1, member: 2, introducer: 3 };
 
@@ -163,6 +235,10 @@ export type BubbleItemVM = {
   senderName?: string;
   /** The intro bubble only: the introducer's face next to the name. */
   senderFace?: number;
+  /** Group chats (F14): where the sender line leads (memberHref), when it leads anywhere. */
+  senderHref?: string;
+  /** With senderHref: "View Sam's profile". */
+  senderLabel?: string;
   /** Queued or sending: draw it normally (it is on its way). */
   pending: boolean;
   /** Draw dimmed with <NotSentNotice onRetry={retryKey}/> under it. */
@@ -217,6 +293,9 @@ export function threadItems(args: {
     }
     const sender = m.sender_id ? byId.get(m.sender_id) : undefined;
     const mine = Boolean(myId) && m.sender_id === myId;
+    // Others' sender lines in a group chat open their profile (F14).
+    const href = !mine && kind === 'intro' && sender ? memberHref(sender) : null;
+    const link = href && sender ? { senderHref: href, senderLabel: viewProfileLabel(sender.first_name) } : {};
     let bubble: BubbleItemVM;
     if (m.kind === 'intro') {
       bubble = {
@@ -226,6 +305,7 @@ export function threadItems(args: {
         text: m.body,
         senderName: mine ? undefined : sender?.first_name,
         senderFace: mine ? undefined : sender?.avatar,
+        ...(mine ? {} : link),
         pending: false,
         failed: false,
         receipt: null,
@@ -238,6 +318,7 @@ export function threadItems(args: {
         kind: mine ? 'mine' : kind === 'direct' ? 'theirs' : 'card',
         text: m.body,
         senderName: !mine && kind === 'intro' ? sender?.first_name : undefined,
+        ...(!mine && kind === 'intro' && sender ? link : {}),
         pending: false,
         failed: false,
         receipt: null,
@@ -337,13 +418,48 @@ export function groupMenu(focus: Pick<ChatMember, 'first_name'>, muted: boolean)
   const name = focus.first_name;
   return {
     title: chatCopy.menu.title,
-    viewProfileLabel: `View ${possessive(name)} profile`,
+    viewProfileLabel: viewProfileLabel(name),
     muteLabel: muted ? chatCopy.menu.unmute : chatCopy.menu.mute,
     muteSub: muted ? chatCopy.menu.unmuteSub : chatCopy.menu.muteSub,
     reportLabel: `Report ${name}`,
     reportSub: chatCopy.menu.reportSub,
     leaveLabel: chatCopy.menu.leave,
     leaveSub: chatCopy.menu.leaveSub,
+    cancelLabel: chatCopy.menu.cancel,
+  };
+}
+
+/**
+ * The direct chat menu (F14; not drawn), in the profile menu's style. Titled with their first
+ * name. In this order: "View Sam's profile", Mute or Unmute, "Remove from network", "Report
+ * Sam", "Block Sam" (danger), "Delete chat" (danger), then "Cancel". View profile and Remove
+ * only while Sam is in my network (null otherwise: there is no profile to open and nothing to
+ * remove).
+ */
+export type DirectMenuVM = {
+  title: string;
+  viewProfileLabel: string | null;
+  muteLabel: string;
+  muteSub: string;
+  remove: { label: string; sub: string } | null;
+  report: { label: string; sub: string };
+  block: { label: string; sub: string };
+  deleteLabel: string;
+  cancelLabel: string;
+};
+
+export function directMenu(person: Pick<ChatMember, 'first_name'>, muted: boolean, inNetwork: boolean): DirectMenuVM {
+  const name = person.first_name;
+  const safety = profileMenuCopy(name);
+  return {
+    title: name,
+    viewProfileLabel: inNetwork ? viewProfileLabel(name) : null,
+    muteLabel: muted ? chatCopy.menu.unmute : chatCopy.menu.mute,
+    muteSub: muted ? chatCopy.menu.unmuteSub : chatCopy.menu.muteSub,
+    remove: inNetwork ? safety.remove : null,
+    report: safety.report,
+    block: safety.block,
+    deleteLabel: chatCopy.deleteChat,
     cancelLabel: chatCopy.menu.cancel,
   };
 }

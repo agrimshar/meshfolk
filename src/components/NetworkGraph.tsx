@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import { Platform, StyleSheet, View, type AccessibilityActionEvent, type LayoutChangeEvent } from 'react-native';
 import {
   GestureDetector,
@@ -17,9 +17,11 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
+import { scheduleOnRN } from 'react-native-worklets';
 import { useIsFocused } from 'expo-router';
 
 import { useReducedMotion } from '@/lib/accessibility';
+import { haptics } from '@/lib/haptics';
 import { useTheme, type ColorToken, type Theme } from '@/theme';
 
 import { Avatar, avatarSizes } from './Avatar';
@@ -57,19 +59,29 @@ import { useFrameInsets } from './useFrameInsets';
  * Contract:
  * - Fills its parent (absolute, full bleed, under the glass search bar and tab bar).
  *   The Network screen renders it first, behind everything.
- * - You: <Avatar size="me" halo="me" face={myFace}/> at the heart, at x = 50%, y = 420
- *   of an 844 frame (scale with the parent height), label "You". On a very short screen
- *   You move up or down just enough for a face to fit above and below.
+ * - You: <Avatar size="me" halo="me" face={myFace}/> at the heart, x = 50%, in the band
+ *   between the search bar and the All people pill as far down it as on the frame (420 of
+ *   844). On a very short screen You move up or down just enough for a face to fit above
+ *   and below. A tap (under TAP_SLOP, 10px, of movement) plays a light haptic and calls
+ *   onPressMe (Your profile). A drag pulls the heart like a petal: You follow the finger
+ *   (soft limit 110px), every petal stretches from its face to You, and the heart springs
+ *   home with theme.motion.springs.petal. Role button, label "Your profile". `meRef` is
+ *   the outer view of the face at rest (the tour measures it).
  * - Petals for the first 8 of `people` (the caller orders them by closeness); everyone
  *   after that is the ribbon of hairlines (12 lines with 8 people or fewer, 24 with more,
  *   never more than 300). No names, no counts for the ribbon.
  * - Each petal tip: <Avatar size="md" halo="bloom" face={p.face}/> with the first name
  *   in <Text variant="bloomName"/> on a `surface` pill (padding 1px 8px) 4px under it.
+ *   Under 360px of width (COMPACT_WIDTH): size "bloomSm" (44px) and
+ *   <Text variant="captionStrong"/> (12/16), one type step down.
  *   A tap without movement calls onPressPerson(p.id) (opens the person popup); a drag
  *   stretches the petal (soft limit 110px) and springs back on release with
- *   theme.motion.springs.petal. Role button, label "{firstName}".
+ *   theme.motion.springs.petal. Releasing a pull (a petal or You) plays haptics.light().
+ *   Role button, label "{firstName}".
  * - Idle sway, shimmer and blob morph run on the UI thread (Reanimated worklets);
- *   Reduce Motion stops them, pulling still works.
+ *   Reduce Motion and `paused` stop them, pulling still works.
+ * - Web: the whole bloom has CSS touch-action none, so a pull never scrolls or refreshes
+ *   the page.
  * - Colours from the theme only (see the README's opacities); same drawing in dark.
  * - The art has role image, label "Your network: the people you met, and one line for
  *   each of everyone else".
@@ -80,13 +92,16 @@ import { useFrameInsets } from './useFrameInsets';
  * How it is built (geometry and its tests: src/components/network-graph/):
  * - Layout: each person's direction comes from a hash of their id; the petals are spread
  *   evenly in that order, so the same people always get the same picture, whatever the
- *   closeness order, and a newcomer shifts the others by less than a slot. Faces and
- *   names stay between the search bar and the All people pill and clear of each other.
- *   Cached per set of people and screen size.
+ *   closeness order, and a newcomer shifts the others by less than a slot. The bloom's
+ *   size follows the smaller of the width and the band between the search bar and the
+ *   All people pill. Faces and names stay inside that band, inside the screen and clear
+ *   of each other (small screens push touching faces apart). Cached per set of people
+ *   and screen size.
  * - Drawing: 3 layers. The soft shapes are static paths that morph with a transform. The
  *   hairlines and the thread's two ends are one static Svg that never redraws. Petal
- *   edges, contours and the thread's loop are 3 paths (all edges in one, all contours in
- *   one) whose `d` a worklet rebuilds each frame from one shared clock.
+ *   edges, contours and the thread near You (its loop through the petals) are 3 paths
+ *   (all edges in one, all contours in one) whose `d` a worklet rebuilds each frame from
+ *   one shared clock and the pulls.
  * - Idle motion pauses when the tab is not focused and with Reduce Motion.
  *
  * Used by: 06-Network, 07-NetworkMany, 35-TipNetwork, 52-NetworkDark.
@@ -103,9 +118,22 @@ export type NetworkGraphProps = {
   /** Everyone you met, closest first (latest chat or meeting). */
   people: NetworkPerson[];
   onPressPerson: (id: string) => void;
+  /** A tap on your own face at the heart (fixes handoff F9): Network opens Your profile. */
+  onPressMe: () => void;
+  /** Stop the idle motion (Network: while the search panel covers the bloom). Pulling still works. @default false */
+  paused?: boolean;
+  /** The outer view of your face at rest, for measureInWindow (the guided tour). */
+  meRef?: Ref<ViewRef>;
 };
 
+/** A ref to a native view, for measureInWindow. */
+export type ViewRef = ComponentRef<typeof View>;
+
 const ART_LABEL = 'Your network: the people you met, and one line for each of everyone else';
+/** Fixes handoff F9: the label of your face at the heart. */
+const ME_LABEL = 'Your profile';
+/** Fixes handoff F10: under this width faces are 44px and names one type step down. */
+const COMPACT_WIDTH = 360;
 
 /** Network.html: the screen's top padding; the search bar (space-14 tall) starts here. */
 const SEARCH_TOP = 56;
@@ -129,21 +157,23 @@ const MAX_STEP_MS = 64;
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 
-function nodeMetrics(theme: Theme): NodeMetrics {
+function nodeMetrics(theme: Theme, compact: boolean): NodeMetrics {
+  const name = compact ? theme.type.captionStrong : theme.type.bloomName;
   return {
-    avatar: avatarSizes.md,
+    avatar: compact ? avatarSizes.bloomSm : avatarSizes.md,
     // .mf-avatar--bloom: 3px surface, then 1px outline.
     halo: 4,
     gap: theme.space[1],
-    nameHeight: (theme.type.bloomName.lineHeight ?? 16) + 2,
+    nameHeight: (name.lineHeight ?? 16) + 2,
     namePadX: theme.space[2],
-    charWidth: 7.2,
+    // Layout estimate of one character: 7.2px at 13px, the same at 12px is 6.65px.
+    charWidth: compact ? 6.65 : 7.2,
     maxNameWidth: 96,
     meRadius: avatarSizes.me / 2 + 6,
   };
 }
 
-export function NetworkGraph({ myFace, people, onPressPerson }: NetworkGraphProps): ReactNode {
+export function NetworkGraph({ myFace, people, onPressPerson, onPressMe, paused = false, meRef }: NetworkGraphProps): ReactNode {
   const theme = useTheme();
   const frame = useFrameInsets();
   const reduceMotion = useReducedMotion();
@@ -156,7 +186,8 @@ export function NetworkGraph({ myFace, people, onPressPerson }: NetworkGraphProp
     setSize((s) => (s && s.width === width && s.height === height ? s : { width, height }));
   }, []);
 
-  const node = useMemo(() => nodeMetrics(theme), [theme]);
+  const compact = size !== null && size.width < COMPACT_WIDTH;
+  const node = useMemo(() => nodeMetrics(theme, compact), [theme, compact]);
   const topClear = frame.top(SEARCH_TOP) + theme.space[14];
   const bottomInset = frame.bottom(theme.layout.allPeopleBottom) + theme.space[12];
 
@@ -187,6 +218,8 @@ export function NetworkGraph({ myFace, people, onPressPerson }: NetworkGraphProp
             contourScales: layout.contourScales,
             threadPrev: layout.threadPrev,
             threadNext: layout.threadNext,
+            threadPrev2: layout.threadPrev2,
+            threadNext2: layout.threadNext2,
           }
         : null,
     [layout],
@@ -197,6 +230,8 @@ export function NetworkGraph({ myFace, people, onPressPerson }: NetworkGraphProp
     () => Array.from({ length: MAX_PETALS }, () => ({ x: makeMutable(0), y: makeMutable(0) })),
     [],
   );
+  // Your own pull: the heart.
+  const mePull = useMemo<Pull>(() => ({ x: makeMutable(0), y: makeMutable(0) }), []);
 
   // The idle clock, in seconds. Only this moves while nobody touches the bloom.
   const clock = useSharedValue(0);
@@ -208,7 +243,7 @@ export function NetworkGraph({ myFace, people, onPressPerson }: NetworkGraphProp
     if (prev < 0) return;
     clock.set(clock.get() + Math.min(info.timestamp - prev, MAX_STEP_MS) / 1000);
   }, false);
-  const animate = focused && !reduceMotion && motion !== null && motion.petals.length > 0;
+  const animate = focused && !paused && !reduceMotion && motion !== null && motion.petals.length > 0;
   useEffect(() => {
     lastFrame.set(-1);
     idle.setActive(animate);
@@ -218,7 +253,7 @@ export function NetworkGraph({ myFace, people, onPressPerson }: NetworkGraphProp
     if (!motion) return [];
     const pull: number[] = [];
     for (let i = 0; i < motion.petals.length; i++) pull.push(pulls[i].x.get(), pulls[i].y.get());
-    return livePetals(motion.petals, clock.get(), pull);
+    return livePetals(motion.petals, clock.get(), pull, mePull.x.get(), mePull.y.get());
   });
   // The pose at rest, for the frame where the petals changed but `live` has not caught up.
   const rest = useMemo(() => (motion ? livePetals(motion.petals, 0, []) : []), [motion]);
@@ -235,11 +270,16 @@ export function NetworkGraph({ myFace, people, onPressPerson }: NetworkGraphProp
     onPressRef.current = onPressPerson;
   });
   const press = useCallback((id: string) => onPressRef.current(id), []);
+  const onPressMeRef = useRef(onPressMe);
+  useLayoutEffect(() => {
+    onPressMeRef.current = onPressMe;
+  });
+  const pressMe = useCallback(() => onPressMeRef.current(), []);
 
   const lineColor = theme.colors.onSurfaceVariant;
 
   return (
-    <View style={StyleSheet.absoluteFill} onLayout={onLayout}>
+    <View style={[StyleSheet.absoluteFill, webNoPageGesture]} onLayout={onLayout}>
       {layout && motion ? (
         <>
           <View
@@ -258,26 +298,27 @@ export function NetworkGraph({ myFace, people, onPressPerson }: NetworkGraphProp
               threadPath={layout.threadEndsPath}
               color={lineColor}
             />
-            {motion.petals.length > 0 ? (
-              <LiveArt
-                motion={motion}
-                live={live}
-                rest={rest}
-                clock={clock}
-                width={layout.width}
-                height={layout.height}
-                color={lineColor}
-              />
-            ) : null}
+            <LiveArt
+              motion={motion}
+              live={live}
+              rest={rest}
+              clock={clock}
+              width={layout.width}
+              height={layout.height}
+              color={lineColor}
+            />
           </View>
-          <View
-            style={[
-              styles.me,
-              { left: layout.cx - avatarSizes.me / 2, top: layout.cy - avatarSizes.me / 2, width: avatarSizes.me, height: avatarSizes.me },
-            ]}
-          >
-            <Avatar face={myFace} size="me" halo="me" accessibilityLabel="You" />
-          </View>
+          <MeNode
+            meRef={meRef}
+            face={myFace}
+            cx={motion.cx}
+            cy={motion.cy}
+            live={live}
+            rest={rest}
+            pull={mePull}
+            reduceMotion={reduceMotion}
+            onPress={pressMe}
+          />
           {motion.petals.map((p, i) => {
             const person = people.find((q) => q.id === p.id);
             return person ? (
@@ -292,6 +333,7 @@ export function NetworkGraph({ myFace, people, onPressPerson }: NetworkGraphProp
                 pull={pulls[i]}
                 reduceMotion={reduceMotion}
                 node={node}
+                compact={compact}
                 theme={theme}
                 onPress={press}
               />
@@ -436,46 +478,12 @@ function Blob({
 
 const ACTIVATE = [{ name: 'activate' as const }];
 
-/** A face and first name at a petal tip: tap to open, drag to pull the petal. */
-const PetalNode = memo(function PetalNode({
-  index,
-  person,
-  cx,
-  cy,
-  live,
-  rest,
-  pull,
-  reduceMotion,
-  node,
-  theme,
-  onPress,
-}: {
-  index: number;
-  person: NetworkPerson;
-  cx: number;
-  cy: number;
-  live: SharedValue<number[]>;
-  rest: number[];
-  pull: Pull;
-  reduceMotion: boolean;
-  node: NodeMetrics;
-  theme: Theme;
-  onPress: (id: string) => void;
-}) {
-  const boxW = node.maxNameWidth + node.namePadX * 2 + theme.space[2];
-  const boxH = node.avatar + node.gap + node.nameHeight;
-  const { id, firstName } = person;
-
-  // The node is centred on the petal tip, as .mf-bloom-node (translate -50%, -50%).
-  const size = rest.length;
-  const position = useAnimatedStyle(() => {
-    const now = live.get();
-    const l = now.length === size ? now : rest;
-    return {
-      transform: [{ translateX: cx + l[index * 4] - boxW / 2 }, { translateY: cy + l[index * 4 + 1] - boxH / 2 }],
-    };
-  });
-
+/**
+ * The drag that pulls a petal or You: it follows the finger through the soft limit and,
+ * on release, springs home (pull.ts) with a light haptic. Starts after TAP_SLOP of
+ * movement; less than that is a tap.
+ */
+function usePullGesture(pull: Pull, reduceMotion: boolean) {
   const startX = useSharedValue(0);
   const startY = useSharedValue(0);
   const dragging = useSharedValue(false);
@@ -502,6 +510,8 @@ const PetalNode = memo(function PetalNode({
         'worklet';
         dragging.set(false);
         releasePull(pull, e.velocityX, e.velocityY, reduceMotion);
+        // Fixes handoff F16: "Petal or self face released after a pull".
+        scheduleOnRN(haptics.light);
       },
       onFinalize: () => {
         'worklet';
@@ -514,7 +524,57 @@ const PetalNode = memo(function PetalNode({
     }),
     [pull, reduceMotion, startX, startY, dragging],
   );
-  const pan = usePanGesture(panConfig);
+  return usePanGesture(panConfig);
+}
+
+/** A face and first name at a petal tip: tap to open, drag to pull the petal. */
+const PetalNode = memo(function PetalNode({
+  index,
+  person,
+  cx,
+  cy,
+  live,
+  rest,
+  pull,
+  reduceMotion,
+  node,
+  compact,
+  theme,
+  onPress,
+}: {
+  index: number;
+  person: NetworkPerson;
+  cx: number;
+  cy: number;
+  live: SharedValue<number[]>;
+  rest: number[];
+  pull: Pull;
+  reduceMotion: boolean;
+  node: NodeMetrics;
+  compact: boolean;
+  theme: Theme;
+  onPress: (id: string) => void;
+}) {
+  const boxW = node.maxNameWidth + node.namePadX * 2 + theme.space[2];
+  const boxH = node.avatar + node.gap + node.nameHeight;
+  const { id, firstName } = person;
+
+  // The node is centred on the petal tip, as .mf-bloom-node (translate -50%, -50%). The
+  // tip is the heart (with You's pull, the last two numbers of the frame) plus the axis.
+  const size = rest.length;
+  const position = useAnimatedStyle(() => {
+    const now = live.get();
+    const l = now.length === size ? now : rest;
+    const k = size - 2;
+    return {
+      transform: [
+        { translateX: cx + l[k] + l[index * 4] - boxW / 2 },
+        { translateY: cy + l[k + 1] + l[index * 4 + 1] - boxH / 2 },
+      ],
+    };
+  });
+
+  const pan = usePullGesture(pull, reduceMotion);
 
   const tapConfig = useMemo(
     () => ({
@@ -540,6 +600,8 @@ const PetalNode = memo(function PetalNode({
     () =>
       Platform.OS === 'web'
         ? {
+            // Safari's Tab skips a <button> without a tabindex.
+            tabIndex: 0,
             onClick: (e: { detail?: number }) => {
               if (e.detail === 0) onPress(id);
             },
@@ -560,7 +622,7 @@ const PetalNode = memo(function PetalNode({
           style={[styles.node, { gap: node.gap }, webCursor]}
           {...webProps}
         >
-          <Avatar face={person.face} size="md" halo="bloom" />
+          <Avatar face={person.face} size={compact ? 'bloomSm' : 'md'} halo="bloom" />
           <View
             style={{
               maxWidth: node.maxNameWidth + node.namePadX * 2,
@@ -570,7 +632,7 @@ const PetalNode = memo(function PetalNode({
               backgroundColor: theme.colors.surface,
             }}
           >
-            <Text variant="bloomName" numberOfLines={1}>
+            <Text variant={compact ? 'captionStrong' : 'bloomName'} numberOfLines={1}>
               {firstName}
             </Text>
           </View>
@@ -580,8 +642,107 @@ const PetalNode = memo(function PetalNode({
   );
 });
 
+/**
+ * You at the heart (.mf-net-me): tap for Your profile, drag to pull the heart. The outer
+ * view stays at rest (meRef measures it); the inner one follows You's pull.
+ */
+const MeNode = memo(function MeNode({
+  meRef,
+  face,
+  cx,
+  cy,
+  live,
+  rest,
+  pull,
+  reduceMotion,
+  onPress,
+}: {
+  meRef?: Ref<ViewRef>;
+  face: number;
+  cx: number;
+  cy: number;
+  live: SharedValue<number[]>;
+  rest: number[];
+  pull: Pull;
+  reduceMotion: boolean;
+  onPress: () => void;
+}) {
+  const half = avatarSizes.me / 2;
+  const size = rest.length;
+  const follow = useAnimatedStyle(() => {
+    const now = live.get();
+    const l = now.length === size ? now : rest;
+    return { transform: [{ translateX: l[size - 2] }, { translateY: l[size - 1] }] };
+  });
+
+  const pan = usePullGesture(pull, reduceMotion);
+  const tapConfig = useMemo(
+    () => ({
+      maxDistance: TAP_SLOP,
+      runOnJS: true,
+      onActivate: () => {
+        haptics.light();
+        onPress();
+      },
+    }),
+    [onPress],
+  );
+  const tap = useTapGesture(tapConfig);
+  const gesture = useCompetingGestures(pan, tap);
+
+  const onAccessibilityAction = useCallback(
+    (e: AccessibilityActionEvent) => {
+      if (e.nativeEvent.actionName === 'activate') onPress();
+    },
+    [onPress],
+  );
+  // Web: as on a petal, a click with detail 0 is the keyboard or a screen reader; a mouse
+  // or touch tap is the tap gesture, and the click after a pull (detail 1) is ignored.
+  const webProps = useMemo<object>(
+    () =>
+      Platform.OS === 'web'
+        ? {
+            // Safari's Tab skips a <button> without a tabindex.
+            tabIndex: 0,
+            onClick: (e: { detail?: number }) => {
+              if (e.detail === 0) onPress();
+            },
+          }
+        : {},
+    [onPress],
+  );
+
+  return (
+    <View
+      ref={meRef}
+      collapsable={false}
+      testID="network-me"
+      style={[styles.me, { left: cx - half, top: cy - half, width: avatarSizes.me, height: avatarSizes.me }]}
+    >
+      <Animated.View style={follow}>
+        <GestureDetector gesture={gesture} touchAction="none" userSelect="none">
+          <View
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel={ME_LABEL}
+            accessibilityActions={ACTIVATE}
+            onAccessibilityAction={onAccessibilityAction}
+            style={webCursor}
+            {...webProps}
+          >
+            <Avatar face={face} size="me" halo="me" />
+          </View>
+        </GestureDetector>
+      </Animated.View>
+    </View>
+  );
+});
+
 /** .mf-bloom-node: cursor grab (web only; React Native has no cursor). */
 const webCursor = Platform.OS === 'web' ? ({ cursor: 'grab' } as object) : null;
+
+/** Fixes handoff F10: on web a touch on the bloom never scrolls, zooms or refreshes the page. */
+const webNoPageGesture = Platform.OS === 'web' ? ({ touchAction: 'none' } as object) : null;
 
 const styles = StyleSheet.create({
   noTouch: { pointerEvents: 'none' },

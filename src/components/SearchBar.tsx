@@ -1,10 +1,13 @@
-import type { ReactNode } from 'react';
-import { Pressable, TextInput } from 'react-native';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Pressable, TextInput, View, type LayoutChangeEvent } from 'react-native';
+import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
 
+import { useReducedMotion } from '@/lib/accessibility';
 import { useTheme } from '@/theme';
 
 import { Avatar } from './Avatar';
-import { focusRing } from './Button';
+import { Button, focusRing } from './Button';
+import { useWebAutoGrow, type TextInputRef } from './Field';
 import { Glass } from './Glass';
 import { Icon } from './Icon';
 import { icons } from './icons';
@@ -23,8 +26,22 @@ import { icons } from './icons';
  *      pressed opacity 0.7) holding icons.close at 24px in on-surface-variant, "Clear search".
  *    - otherwise nothing (All people "Find by name" before typing).
  *
- * Placeholders and labels, word for word: Network: placeholder "What do you need help
- * with?", label "Search your network". All people: placeholder "Find by name", label
+ * `ask` set (Network, fixes handoff F8): the bar that opens on focus.
+ * - The field is multi-line: it wraps and grows to 3 lines (bar 56 to 104px tall), then
+ *   scrolls. The bar has 16px padding above and below and the field none, so scrolled
+ *   text is cut at the field's edge; the bar's full height still focuses the field.
+ *   Return (Enter on web, outside IME composition) submits and blurs; it never adds a
+ *   new line. While the field is one line the radius is pill; taller, `radius-lg`. The
+ *   icon and the trailing items sit in 56px slots centred on the first line.
+ * - Collapsed (`ask.expanded` false): after the field, icons.ai (Sparkles) 20px in
+ *   `accent`, then the avatar (as above). No clear button.
+ * - Expanded: the avatar and Sparkles go; a text Button "Cancel" (size sm) fades in over
+ *   theme.motion.durations.standard with easings.standard (Reduce Motion: a `reduced`
+ *   fade). It calls `ask.onCancel`.
+ * - Focusing the field calls `ask.onFocus`. `inputRef` lets the screen focus it.
+ *
+ * Placeholders and labels, word for word: Network: placeholder "Ask for help…" (fixes
+ * handoff F8), label "Search your network". All people: placeholder "Find by name", label
  * "Find someone by name".
  *
  * Used by: 06-Network, 07-NetworkMany, 08-People, 10-SearchDirect, 19-SearchIntro,
@@ -41,7 +58,24 @@ export type SearchBarProps = {
   myFace?: number;
   onPressAvatar?: () => void;
   autoFocus?: boolean;
+  /** Network: the bar that opens on focus (fixes handoff F8). See above. */
+  ask?: {
+    expanded: boolean;
+    onFocus: () => void;
+    onCancel: () => void;
+    /** "Cancel". */
+    cancelLabel: string;
+  };
+  /** The text field, so the screen can focus, blur or clear it. */
+  inputRef?: RefObject<TextInputRef | null>;
 };
+
+/** One line of body text (16/24). */
+const LINE = 24;
+/** The field grows to this many lines, then scrolls. */
+const MAX_LINES = 3;
+/** `ask`: the bar's padding above and below the field, so one line makes it 56px tall. */
+const INSET = (56 - LINE) / 2;
 
 export function SearchBar({
   value,
@@ -53,13 +87,21 @@ export function SearchBar({
   myFace,
   onPressAvatar,
   autoFocus,
+  ask,
+  inputRef,
 }: SearchBarProps): ReactNode {
   const theme = useTheme();
+  const reduceMotion = useReducedMotion();
+  const ownRef = useRef<TextInputRef>(null);
+  const ref = inputRef ?? ownRef;
+  const multiline = ask !== undefined;
+  const grow = useWebAutoGrow(ref, value, multiline);
+  const [wrapped, setWrapped] = useState(false);
   const empty = value.length === 0;
+  const barHeight = theme.space[14];
 
-  let trailing: ReactNode = null;
-  if (empty && myFace !== undefined) {
-    trailing = (
+  const avatar =
+    empty && myFace !== undefined ? (
       <Pressable
         onPress={onPressAvatar}
         accessibilityRole="button"
@@ -72,7 +114,33 @@ export function SearchBar({
       >
         <Avatar size="sm" face={myFace} />
       </Pressable>
+    ) : null;
+
+  // `ask`: a slot as tall as the one-line bar, centred on the field's first line. Its
+  // negative margins cancel the bar's padding, so the slot's own bounds hold the touches.
+  const slot = { height: barHeight, marginVertical: -INSET, justifyContent: 'center' as const };
+
+  let trailing: ReactNode = null;
+  if (ask) {
+    const fade = FadeIn.duration(reduceMotion ? theme.motion.durations.reduced : theme.motion.durations.standard)
+      .easing(theme.motion.easings.standard)
+      .reduceMotion(ReduceMotion.Never);
+    trailing = ask.expanded ? (
+      <Animated.View key="cancel" entering={fade} style={slot}>
+        <Button label={ask.cancelLabel} variant="text" size="sm" onPress={ask.onCancel} />
+      </Animated.View>
+    ) : (
+      <Animated.View
+        key="collapsed"
+        entering={fade}
+        style={[slot, { flexDirection: 'row', alignItems: 'center', gap: theme.space[3] }]}
+      >
+        <Icon icon={icons.ai} size="ai" color="accent" />
+        {avatar}
+      </Animated.View>
     );
+  } else if (avatar) {
+    trailing = avatar;
   } else if (!empty && onClear) {
     trailing = (
       <Pressable
@@ -97,20 +165,15 @@ export function SearchBar({
     );
   }
 
-  return (
-    <Glass
-      radius={theme.radius.pill}
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: theme.space[3],
-        minHeight: theme.space[14],
-        paddingLeft: theme.space[4],
-        paddingRight: theme.space[2],
-      }}
-    >
-      <Icon icon={icons.search} />
-      <TextInput
+  const onFieldLayout = (e: LayoutChangeEvent) => {
+    grow.onLayout(e);
+    // One line is LINE tall; any taller means the text wrapped.
+    setWrapped(e.nativeEvent.layout.height > LINE + 1);
+  };
+
+  const field = (
+    <TextInput
+        ref={ref}
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
@@ -118,12 +181,18 @@ export function SearchBar({
         accessibilityLabel={accessibilityLabel}
         returnKeyType="search"
         onSubmitEditing={onSubmit}
+        onFocus={ask?.onFocus}
         autoFocus={autoFocus}
         maxFontSizeMultiplier={theme.maxFontScale}
+        multiline={multiline}
+        // Return submits and blurs instead of adding a line: native reads submitBehavior,
+        // react-native-web reads blurOnSubmit (it skips Enter while an IME is composing).
+        submitBehavior={multiline ? 'blurAndSubmit' : undefined}
+        blurOnSubmit={multiline ? true : undefined}
+        onLayout={multiline ? onFieldLayout : undefined}
         style={[
           theme.type.body,
           {
-            flex: 1,
             minWidth: 0,
             padding: 0,
             color: theme.colors.onSurface,
@@ -131,9 +200,56 @@ export function SearchBar({
             outlineStyle: 'solid',
             outlineWidth: 0,
           },
+          multiline
+            ? {
+                // No padding inside the field: text that scrolls past 3 lines is cut at
+                // the field's edge, not in the bar's padding.
+                minHeight: LINE,
+                maxHeight: LINE * MAX_LINES,
+                height: grow.height,
+                // Android: the first line at the top, where a one-line field puts it.
+                textAlignVertical: 'top',
+              }
+            : { flex: 1 },
         ]}
       />
+  );
+
+  return (
+    <Glass
+      radius={multiline && wrapped ? theme.radius.lg : theme.radius.pill}
+      style={{
+        flexDirection: 'row',
+        alignItems: multiline ? 'flex-start' : 'center',
+        gap: theme.space[3],
+        minHeight: barHeight,
+        paddingLeft: theme.space[4],
+        paddingRight: theme.space[2],
+        paddingVertical: multiline ? INSET : 0,
+      }}
+    >
+      {multiline ? (
+        <View style={slot}>
+          <Icon icon={icons.search} />
+        </View>
+      ) : (
+        <Icon icon={icons.search} />
+      )}
+      {multiline ? (
+        // The whole height of the bar focuses the field, as a one-line field's padding would.
+        <Pressable
+          accessible={false}
+          focusable={false}
+          onPress={() => ref.current?.focus()}
+          style={{ flex: 1, minWidth: 0, marginVertical: -INSET, paddingVertical: INSET }}
+        >
+          {field}
+        </Pressable>
+      ) : (
+        field
+      )}
       {trailing}
     </Glass>
   );
 }
+

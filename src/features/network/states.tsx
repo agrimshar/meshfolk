@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 
 import { Button, Text } from '@/components';
+import { nativeScreenReaderHidden } from '@/lib/accessibility';
 import { useTheme } from '@/theme';
 
 /** The spinner waits this long, so a fast load shows nothing at all. */
@@ -22,11 +23,17 @@ export function DelayedSpinner() {
   return show ? <ActivityIndicator color={theme.colors.onSurfaceVariant} accessibilityLabel="Loading" /> : null;
 }
 
-/** Fills the space it is given: the delayed spinner, centred above the tab bar. */
-export function LoadingState() {
+/**
+ * Fills the space it is given: the delayed spinner, centred above the tab bar.
+ * `underScrim` (Network, the search bar open with no text): iOS and Android screen readers skip it.
+ */
+export function LoadingState({ underScrim = false }: { underScrim?: boolean } = {}) {
   const theme = useTheme();
   return (
-    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: theme.layout.tabBarClearance }}>
+    <View
+      style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: theme.layout.tabBarClearance }}
+      {...nativeScreenReaderHidden(underScrim)}
+    >
       <DelayedSpinner />
     </View>
   );
@@ -34,12 +41,13 @@ export function LoadingState() {
 
 /**
  * Fills the space it is given: what happened (the hook's line, announced), and "Try again"
- * when there is a retry.
+ * when there is a retry. `underScrim`: as LoadingState.
  */
-export function ErrorState({ text, onRetry }: { text: string; onRetry?: () => void }) {
+export function ErrorState({ text, onRetry, underScrim = false }: { text: string; onRetry?: () => void; underScrim?: boolean }) {
   const theme = useTheme();
   return (
     <View
+      {...nativeScreenReaderHidden(underScrim)}
       style={{
         flex: 1,
         alignItems: 'center',

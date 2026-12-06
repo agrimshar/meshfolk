@@ -10,15 +10,22 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  CircleCheck,
   CircleExclamationPoint,
+  CircleHelp,
   Clock,
   Ellipsis,
   Flag,
+  Flashlight,
+  FlashlightOff,
+  Handshake,
   Inbox,
   List,
   Lock,
   LogOut,
+  Mail,
   MessageCircle,
+  Mic,
   Pencil,
   Plus,
   QrCode,
@@ -27,7 +34,12 @@ import {
   Search,
   Send,
   Share2,
+  Sparkles,
+  Square,
+  SunMoon,
+  Trash2,
   User,
+  UserMinus,
   WifiOff,
   X,
 } from 'lucide-react-native';
@@ -61,6 +73,8 @@ export const icons = {
   edit: Pencil,
   /** Sign out. */
   signOut: LogOut,
+  /** Your profile: Appearance (System, Light, Dark). Not in the frames' icon set (handoff F1). */
+  appearance: SunMoon,
   /** Menu: Leave chat. */
   leaveChat: LogOut,
   /** Send a message; "Send to Sam". */
@@ -95,6 +109,30 @@ export const icons = {
   notSent: CircleExclamationPoint,
   /** "Camera access is off". */
   cameraOff: CameraOff,
+  /** AI behind the search: in the search bar, its panel and "Refining" (fixes handoff F8). */
+  ai: Sparkles,
+  /** Scan: the flashlight is off; a press turns it on (F11). */
+  torchOff: FlashlightOff,
+  /** Scan: the flashlight is on; a press turns it off. */
+  torchOn: Flashlight,
+  /** Voice input in a text field: MicButton at rest (fixes handoff F5). */
+  mic: Mic,
+  /** Stop voice input: MicButton while it listens. */
+  stop: Square,
+  /** Your profile: "Signed in with email" (fixes handoff F4; Google and Apple use their brand marks). */
+  signInEmail: Mail,
+  /** Your profile: "Delete account", in `error` (fixes handoff F4). */
+  deleteAccount: Trash2,
+  /** Direct chat menu: "Delete chat", in `error` (fixes handoff F14). */
+  deleteChat: Trash2,
+  /** Profile and direct chat menus: "Remove from network" (fixes handoff F20). */
+  removeConnection: UserMinus,
+  /** Report popup: "Report sent", in `accent` (fixes handoff F6). */
+  reportSent: CircleCheck,
+  /** Your profile: Replay tour (handoff F17). Not in the frames' icon set. */
+  replayTour: CircleHelp,
+  /** Meet: the Bump pill (bump handoff). Not in the frames' icon set. */
+  bump: Handshake,
 } as const;
 
 export type IconName = keyof typeof icons;

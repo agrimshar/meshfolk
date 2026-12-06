@@ -1,42 +1,68 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  codeTick,
+  alreadyVM,
+  BUMP_REPEAT_MS,
   connectLinkStep,
   connectedIsNew,
   connectedVM,
   countdownAnnouncement,
   countdownText,
+  isOwnRedeemEcho,
   keptTokenStep,
   localExpiry,
   meetCopy,
   parseConnectToken,
   secondsLeft,
+  shouldFetchCode,
+  visibleCode,
   type LastConnected,
 } from './model';
 
-describe('the code schedule', () => {
-  const idle = { hasNext: false, loading: false, retryDue: true };
-  it('loads a code when there is none, unless one is loading or a failure is backing off', () => {
-    expect(codeTick({ ...idle, left: null })).toBe('load');
-    expect(codeTick({ ...idle, left: null, loading: true })).toBe('wait');
-    expect(codeTick({ ...idle, left: null, retryDue: false })).toBe('wait');
+describe('my code: when to fetch (F21)', () => {
+  const now = 1_000_000;
+  const code = (leftMs: number) => ({ token: 't', expiresAt: now + leftMs });
+  const base = { active: true, code: code(40_000), fetching: false, failedAt: null, rateLimited: false, now };
+  it('fetches nothing while Meet is not active, even with no code', () => {
+    expect(shouldFetchCode({ ...base, active: false, code: null })).toBe(false);
+    expect(shouldFetchCode({ ...base, active: false, code: code(-5_000) })).toBe(false);
   });
-  it('waits while the code has time', () => {
-    expect(codeTick({ ...idle, left: 60 })).toBe('wait');
-    expect(codeTick({ ...idle, left: 5 })).toBe('wait');
+  it('fetches when there is no code, or 3 s or less are left', () => {
+    expect(shouldFetchCode({ ...base, code: null })).toBe(true);
+    expect(shouldFetchCode({ ...base, code: code(3_000) })).toBe(true);
+    expect(shouldFetchCode({ ...base, code: code(-60_000) })).toBe(true);
+    expect(shouldFetchCode({ ...base, code: code(3_001) })).toBe(false);
+    expect(shouldFetchCode(base)).toBe(false);
   });
-  it('loads the next code 3 s before the switch, once', () => {
-    expect(codeTick({ ...idle, left: 4 })).toBe('prefetch');
-    expect(codeTick({ ...idle, left: 2 })).toBe('prefetch');
-    expect(codeTick({ ...idle, left: 4, hasNext: true })).toBe('wait');
-    expect(codeTick({ ...idle, left: 3, loading: true })).toBe('wait');
-    expect(codeTick({ ...idle, left: 3, retryDue: false })).toBe('wait');
+  it('never starts a second fetch', () => {
+    expect(shouldFetchCode({ ...base, code: null, fetching: true })).toBe(false);
   });
-  it('switches with 1 s left, with or without the next code', () => {
-    expect(codeTick({ ...idle, left: 1, hasNext: true })).toBe('advance');
-    expect(codeTick({ ...idle, left: 1 })).toBe('advance');
-    expect(codeTick({ ...idle, left: 0, loading: true })).toBe('advance');
+  it('waits 5 s after a failure and 60 s after rate_limited, then tries once more', () => {
+    const failed = { ...base, code: null, failedAt: now };
+    expect(shouldFetchCode({ ...failed, now: now + 4_999 })).toBe(false);
+    expect(shouldFetchCode({ ...failed, now: now + 5_000 })).toBe(true);
+    expect(shouldFetchCode({ ...failed, rateLimited: true, now: now + 59_999 })).toBe(false);
+    expect(shouldFetchCode({ ...failed, rateLimited: true, now: now + 60_000 })).toBe(true);
+  });
+});
+
+describe('my code: what shows', () => {
+  const now = 1_000_000;
+  it('hides a code in its last second', () => {
+    const c = { token: 't', expiresAt: now + 1_001 };
+    expect(visibleCode(c, now)).toBe(c);
+    expect(visibleCode({ token: 't', expiresAt: now + 1_000 }, now)).toBeNull();
+    expect(visibleCode(null, now)).toBeNull();
+  });
+});
+
+describe('the echo of my own scan keeps my code', () => {
+  const now = 1_000_000;
+  it('is an echo only for the same person inside the window', () => {
+    expect(isOwnRedeemEcho({ contactId: 'p', at: now - 1_000 }, 'p', now, 120_000)).toBe(true);
+    expect(isOwnRedeemEcho({ contactId: 'p', at: now - 120_000 }, 'p', now, 120_000)).toBe(false);
+    expect(isOwnRedeemEcho({ contactId: 'p', at: now }, 's', now, 120_000)).toBe(false);
+    expect(isOwnRedeemEcho(null, 'p', now, 120_000)).toBe(false);
   });
 });
 
@@ -69,6 +95,25 @@ describe('the Connected popup opens once per connection', () => {
   });
   it('opens for a deliberate scan even of a person just closed', () => {
     expect(ask({ source: 'scan', last: shown({ closed: true }) })).toBe(true);
+    expect(ask({ source: 'scan', last: shown({ closed: true, at: now }) })).toBe(true);
+  });
+  it('opens for a first bump result, like a scan', () => {
+    expect(ask({ source: 'bump' })).toBe(true);
+    expect(ask({ source: 'bump', contactId: 'sam', last: shown({ closed: true, at: now }) })).toBe(true);
+  });
+  it('never opens a second bump popup for the person it shows', () => {
+    expect(ask({ source: 'bump', showingId: 'priya', last: shown() })).toBe(false);
+  });
+  it('ignores a second bump result for the same person inside 5 s, closed or not', () => {
+    expect(ask({ source: 'bump', last: shown({ closed: true, at: now - 1 }) })).toBe(false);
+    expect(ask({ source: 'bump', last: shown({ closed: false, at: now - (BUMP_REPEAT_MS - 1) }) })).toBe(false);
+  });
+  it('opens a bump for the same person again after 5 s', () => {
+    expect(ask({ source: 'bump', last: shown({ closed: true, at: now - BUMP_REPEAT_MS }) })).toBe(true);
+  });
+  it('ignores the notification that follows my own bump popup', () => {
+    expect(ask({ showingId: 'priya', last: shown({ at: now }) })).toBe(false);
+    expect(ask({ last: shown({ closed: true, at: now - BUMP_REPEAT_MS - 1 }) })).toBe(false);
   });
 });
 
@@ -154,5 +199,30 @@ describe('a code opened as a link never connects by itself', () => {
       confirm: 'Connect',
       cancel: 'Not now',
     });
+  });
+});
+
+describe('connectedVM after an upgrade (F22)', () => {
+  const priya = { id: 'p', first_name: 'Priya', avatar: 2, bio: 'I know angel investors.', tags: [] };
+  it('adds the met line only for upgraded', () => {
+    expect(connectedVM(priya, [], 'upgraded').metLine).toBe("You've met in person. You're fully connected now.");
+    expect(connectedVM(priya, [], 'connected').metLine).toBeNull();
+    expect(connectedVM(priya, [], 'reconnected').metLine).toBeNull();
+    expect(connectedVM(priya).title).toBe("You're connected with Priya");
+  });
+});
+
+describe('alreadyVM (F22)', () => {
+  it('has the words of the popup and the toast', () => {
+    const vm = alreadyVM({ id: 'p', first_name: 'Priya', avatar: 2 });
+    expect(vm).toEqual({
+      contactId: 'p',
+      face: 2,
+      title: "You're already connected with Priya",
+      messageLabel: 'Message',
+      viewProfileLabel: 'View profile',
+      viewProfileAccessibilityLabel: "View Priya's profile",
+    });
+    expect(meetCopy.already.toast('Agrim')).toBe('Already connected with Agrim.');
   });
 });

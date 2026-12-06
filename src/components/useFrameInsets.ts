@@ -10,7 +10,7 @@ import { useTheme } from '@/theme';
  *   top(56)    -> 56 on web, 71 on an iPhone 17 Pro (62px inset)
  *   bottom(28) -> 28 on web and on iPhones with a 34px home indicator
  * Use it for anything pinned to the top or bottom edge: Screen padding, the tab bar,
- * the composer, the All people pill, tips.
+ * the composer, the All people pill, the tour card.
  */
 export function useFrameInsets() {
   const insets = useSafeAreaInsets();

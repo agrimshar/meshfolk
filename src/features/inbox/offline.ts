@@ -1,12 +1,13 @@
 // Queued answers: Vouch, Pass, Accept, Ignore (handoff: "Answers and messages queue and send
 // on reconnect"). Imported once by src/lib/offline.ts.
-import type { Uuid } from '@/lib/api.types';
+import type { SubmitVouchInput, Uuid } from '@/lib/api.types';
 import { api } from '@/lib/backend';
 import { offlineKeys, registerOfflineMutation } from '@/lib/offlineQueue';
 import { queryClient } from '@/lib/query';
 import { queryKeys } from '@/lib/queryKeys';
 
-export type VouchVariables = { request_id: Uuid; target_id: Uuid; note: string };
+/** 1 to 3 people, each with a note (fixes F26). */
+export type VouchVariables = SubmitVouchInput;
 export type PassVariables = { request_id: Uuid };
 export type RespondVariables = { request_id: Uuid; accept: boolean };
 

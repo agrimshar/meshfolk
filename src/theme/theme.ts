@@ -4,6 +4,7 @@
 //
 // Read it with useTheme() from @/theme. Components never contain a hex value or a font
 // name: everything comes from here.
+import { glassFills } from './glassFill';
 import { durations, easings, springs } from './motion';
 import { blurTokens, colorTokens, radiusTokens, shadowTokens, spaceTokens } from './tokens.generated';
 import { MAX_FONT_SCALE, textVariants } from './type';
@@ -17,10 +18,18 @@ const extraColors = {
     cameraGround: '#14170d',
     /** Icon on the solid accent send button: meshfolk.css .mf-iconbtn--solid. */
     onAccent: '#f3f7f7',
+    /** Scan: the dark veil around the viewfinder hole (F11). Flat, no gradient. The same in both themes. */
+    cameraOverlay: 'rgba(0, 0, 0, 0.55)',
+    /** Scan: Cream, for the viewfinder brackets and the words over the camera (F11). */
+    onCamera: colorTokens.light.surface,
   },
   dark: {
     cameraGround: '#14170d',
     onAccent: '#f3f7f7',
+    /** Scan: the dark veil around the viewfinder hole (F11). Flat, no gradient. The same in both themes. */
+    cameraOverlay: 'rgba(0, 0, 0, 0.55)',
+    /** Scan: Cream, for the viewfinder brackets and the words over the camera (F11). */
+    onCamera: colorTokens.light.surface,
   },
 } as const;
 
@@ -46,8 +55,29 @@ export const layout = {
    * is kept exactly on web and grows only where a device inset is taller.
    */
   designInsets: { top: 47, bottom: 34 },
-  /** Web and tablets: the phone layout in a column this wide, centred on `surface`. */
-  phoneColumn: 430,
+  /** Web and tablets: the phone layout in a column this wide, centred on `surface` (handoff F10: 480). */
+  phoneColumn: 480,
+  /**
+   * Handoff F10's narrow screen: under this window width faces get smaller and gaps tighter.
+   * Users: ChatHeader, IntroChain. NetworkGraph's COMPACT_WIDTH is the same rule.
+   */
+  compactWidth: 360,
+  /**
+   * Under this window width a request row puts its time and status under the text (PersonRow
+   * `stackOnNarrow`, fixes F25 at 320). Beside the status, "You asked Priya" (115px) next to
+   * "Accepted" (102px) needs a 370px window; 375 keeps the frame's row on an iPhone SE.
+   */
+  rowStackWidth: 375,
+  /**
+   * Meet on a short window: the code (240 in the frame) may shrink to this, and no further,
+   * so Scan opens above the tab bar (src/features/meet/meetLayout.ts). 80% of the frame's code:
+   * a link of up to 84 characters (EXPO_PUBLIC_WEB_URL up to 38, https://meshfolk.expo.app is
+   * 25) is 49 modules, 3.7px a module here (4.6 at 240); the 1.2-module quiet zone and the
+   * centre disc scale with it. tests/e2e/qrcode-scan.mjs reads those codes at this size; a
+   * longer origin makes a denser code that it reads at 240 only.
+   * Users: src/features/meet/useMeetLayout.ts, the QRCode and QRFrame gallery sections.
+   */
+  meetCodeMin: 192,
   /** Minimum touch target (space-12). */
   minTouch: spaceTokens['12'],
   tabBar: {
@@ -67,11 +97,17 @@ export const layout = {
   /** Composer floats this far from the bottom (chat HTML: bottom 28px) and the thread ends this far above (padding-bottom 108px). */
   composerBottom: 28,
   composerClearance: 108,
+  /**
+   * decided: toasts float this far from the bottom of the frame: 12px (space-3) above the
+   * All people pill (bottom 108, Button sm 48px). That clears the tab bar and the chat
+   * composer too. If a later brief moves the pill, move this with it.
+   */
+  toastBottom: 168,
 } as const;
 
 /** Lucide icons: 24px, 1.75 stroke, round caps (README, Icons). */
 export const icon = {
-  size: { md: 24, sm: 18, close: 20, empty: 36 },
+  size: { md: 24, sm: 18, close: 20, empty: 36, ai: 20 },
   strokeWidth: 1.75,
 } as const;
 
@@ -96,10 +132,12 @@ function buildTheme(scheme: ColorScheme) {
      */
     glass: {
       blurRadius: blurTokens.glass,
-      /** Backdrop filter on web, exactly as meshfolk.css. */
-      webBackdropFilter: `blur(${blurTokens.glass}px) saturate(160%)`,
+      /** Backdrop filter on web: 24px blur, 140% saturation (handoff F2; meshfolk.css has 160%). Same in both schemes. */
+      webBackdropFilter: `blur(${blurTokens.glass}px) saturate(140%)`,
       /** expo-blur tint on iOS. */
       blurTint: scheme === 'dark' ? ('dark' as const) : ('light' as const),
+      /** Fill where glass blurs (iOS, web with backdrop-filter): 0.86 or more opaque (glassFill.ts). */
+      fill: glassFills(scheme),
       edge: shadow.edge,
       ring,
       ringAndFloat: `${ring}, ${shadow.float}`,

@@ -3,17 +3,19 @@ import { View, type StyleProp, type ViewStyle } from 'react-native';
 import { avatarFaces, type AvatarIndex } from '@/assets/monsters';
 import { useTheme, type ColorToken } from '@/theme';
 
-export type AvatarSize = 'by' | 'xs' | 'sm' | 'md' | 'chain' | 'lg' | 'me' | 'xl';
+export type AvatarSize = 'by' | 'xs' | 'sm' | 'bloomSm' | 'md' | 'chain' | 'lg' | 'me' | 'xl';
 
 /** Pixel sizes, from meshfolk.css. */
 export const avatarSizes: Record<AvatarSize, number> = {
   /** 16: next to a sender name above a bubble (.mf-bubble__by .mf-avatar). */
   by: 16,
-  /** 30 (.mf-avatar--xs). */
+  /** 30 (.mf-avatar--xs): the group chat header's stack under 360px wide (fixes F14). */
   xs: 30,
   /** 32: in stacks, the search bar, the Network header (.mf-avatar--sm). */
   sm: 32,
-  /** 48: rows, request cards, chat headers, bloom petals (.mf-avatar, --md, --bloom). */
+  /** 44: bloom petals, and the direct chat header's face (F14), on a screen under 360px wide (fixes handoff F10). */
+  bloomSm: 44,
+  /** 48: rows, request cards, chat headers, bloom petals (.mf-avatar, --md, --bloom); the Ask popup chain under 360px wide (IntroChain). */
   md: 48,
   /** 64: the Ask popup chain and the avatar picker (.mf-chain--lg, .mf-avatar-pick). */
   chain: 64,

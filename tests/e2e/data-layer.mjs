@@ -177,22 +177,6 @@ try {
     };
   });
 
-  await check('tips: shown once, "Got it" and "Skip all" close them, closed after a reload', async () => {
-    const before = await until(A, 'tip-network', (t) => t.visible, 'network tip visible');
-    await A.getByTestId('tip-gotit-network').click();
-    await until(A, 'tip-network', (t) => !t.visible, 'network tip closed');
-    const meet = await read(A, 'tip-meet');
-    await A.getByTestId('tip-skipall-meet').click();
-    await until(A, 'tip-meet', (t) => !t.visible, 'meet tip closed');
-    await A.reload({ waitUntil: 'domcontentloaded' });
-    await until(A, 'session', (s) => s.status === 'ready', 'ready after reload');
-    await A.waitForTimeout(1500);
-    const after = await Promise.all(['network', 'meet', 'inbox'].map((id) => read(A, `tip-${id}`)));
-    if (after.some((t) => t.visible)) throw new Error(`a tip shows again: ${JSON.stringify(after)}`);
-    await until(A, 'realtime', live, 'realtime live after reload', 45000);
-    return { before: `${before.value.title} (${before.value.step})`, meetBefore: meet.visible, afterReload: after.map((t) => t.visible) };
-  });
-
   await check('search: keyword results at once, AI refine ends quietly (AI unavailable locally)', async () => {
     const typedAt = Date.now();
     await A.getByTestId('search-input').fill('fundraising');
@@ -231,8 +215,11 @@ try {
 
   await check('vouch: Sam vouches for Priya, Priya sees "Sam vouches for Agrim" live', async () => {
     await until(S, 'inbox', (i) => i.requests.needsAnswer?.cardProps?.candidates?.some((c) => c.firstName === 'Priya'), 'candidate Priya');
-    await S.getByTestId('card-vouch-Priya').click();
-    const vouch = await until(S, 'vouch', (v) => v.note.length > 0, 'vouch note');
+    // Fixes F26: the Vouch toggle picks Priya, then "Vouch for Agrim" opens the confirm.
+    await S.getByTestId('card-pick-Priya').click();
+    await until(S, 'inbox', (i) => i.requests.needsAnswer?.cardProps?.picked?.length === 1, 'Priya picked');
+    await S.getByTestId('card-vouch').click();
+    const vouch = await until(S, 'vouch', (v) => v.notes?.[0]?.note.length > 0, 'vouch note');
     const at = Date.now();
     await S.getByTestId('vouch-confirm').click();
     await until(S, 'inbox', (i) => !i.requests.needsAnswer, 'card leaves Sam inbox');
@@ -240,7 +227,7 @@ try {
     await shot(pages(), '2-vouched');
     const card = priya.value.requests.needsAnswer.cardProps;
     return {
-      confirm: { title: vouch.value.title, note: vouch.value.note, label: vouch.value.confirmLabel },
+      confirm: { title: vouch.value.title, note: vouch.value.notes[0].note, label: vouch.value.confirmLabel },
       priyaSawCardAfterMs: Date.now() - at,
       card: { mutual: card.mutual.firstName, requester: card.requester.firstName, note: card.note, sentAgo: card.sentAgo },
     };
@@ -339,7 +326,10 @@ try {
     await A.getByTestId('person-open-Sam').click();
     await until(A, 'person', (p) => p.status === 'ready' && p.askTarget, 'Sam\'s profile');
     await A.getByTestId('person-ask').click();
-    await until(A, 'ask', (x) => x.message.length > 0, 'ask draft');
+    // Fixes F23: from a profile the ask is typed first; the draft and Send follow it.
+    await until(A, 'ask', (x) => x.fromProfile && !x.showDraft, 'the ask field, no draft yet');
+    await A.getByTestId('ask-input').fill('Someone who knows ML hiring');
+    await until(A, 'ask', (x) => x.showDraft && x.canSend && x.message.length > 0, 'ask draft');
     await A.getByTestId('ask-send').click();
     await until(S, 'inbox', (i) => i.requests.needsAnswer?.cardProps?.role === 'mutual', 'Sam gets the second request', 40000);
     await ctxS.setOffline(true);
@@ -351,7 +341,7 @@ try {
     await S.screenshot({ path: `${out}/6-offline-sam.png`, fullPage: true });
     await ctxS.setOffline(false);
     const sent = await until(S, 'queue', (q) => q.filter((m) => m.key === 'pass_on_request').every((m) => m.status === 'success'), 'pass sent', 30000);
-    const past = await until(S, 'past', (p) => JSON.stringify(p.sections).includes('You passed.'), 'past shows the pass', 30000);
+    const past = await until(S, 'past', (p) => JSON.stringify(p.sections).includes('"You passed"'), 'past shows the pass', 30000);
     const inbox = await read(S, 'inbox');
     return {
       banner: offlineInbox.value.offline,
@@ -415,8 +405,10 @@ try {
     await P.getByTestId('meet-close-connected').click();
     await A.getByTestId('meet-close-connected').click();
     // The scanner is notified too; that notification must not open a second popup.
-    const isConnected = (l) => l.includes('notification connected');
-    await until(P, 'realtime', (r) => r.log.some(isConnected), 'Priya hears her own connected notification', 20000);
+    // Agrim and Priya were introduced earlier in this script, so Priya's scan is an upgrade
+    // (fixes F22): the notification is `upgraded`, not `connected`.
+    const isUpgraded = (l) => l.includes('notification upgraded');
+    await until(P, 'realtime', (r) => r.log.some(isUpgraded), 'Priya hears her own upgraded notification', 20000);
     await P.waitForTimeout(2000);
     const [pm, am] = await Promise.all([read(P, 'meet'), read(A, 'meet')]);
     if (pm.connected || am.connected) throw new Error(`reopened after close: priya ${Boolean(pm.connected)}, agrim ${Boolean(am.connected)}`);
@@ -426,7 +418,7 @@ try {
       await page.goto(harness(), { waitUntil: 'domcontentloaded' });
       await until(page, 'session', (s) => s.status === 'ready', `${who} ready after reload`);
       const r = await until(page, 'realtime', (x) => live(x) && x.log.some((l) => l.includes(' catch-up (')), `${who} caught up`, 30000);
-      replayed[who] = r.value.log.some((l) => l.endsWith('notification connected (catch-up)'));
+      replayed[who] = r.value.log.some((l) => l.endsWith('notification upgraded (catch-up)'));
       await page.getByTestId('meet-toggle').click();
       await page.waitForTimeout(2500);
       const m = await read(page, 'meet');
@@ -514,7 +506,7 @@ try {
     await A.getByTestId('person-open-Sam').click();
     await until(A, 'person', (p) => p.status === 'ready' && p.person?.firstName === 'Sam', 'Sam profile');
     await A.getByTestId('person-block-confirm').click();
-    await until(A, 'nav-log', (l) => l[0] === 'replace /network/people', 'onBlocked goes to All people');
+    await until(A, 'nav-log', (l) => l[0] === 'back /network', 'onBlocked goes back (Network when nothing is underneath)');
     // In-app navigation back to his page, as a fresh screen (another page first, so it remounts).
     await A.getByTestId('open-href').fill('/person/not-a-uuid');
     await A.getByTestId('open-href-go').click();

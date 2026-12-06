@@ -10,6 +10,7 @@
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
+import { forgetTourDoneHere } from '@/features/tour/tourDone';
 import type { MyProfile } from '@/lib/api.types';
 import { supabase } from '@/lib/backend';
 import { env } from '@/lib/env';
@@ -60,10 +61,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       claimCache(next?.user.id ?? null);
       setSession(next);
       // Signing out forgets everything cached on this device, including queued actions and
-      // local drafts (onboarding, a kept /c/<token>, tip dismissals).
+      // local drafts (onboarding, a kept /c/<token>) and whose tour is finished here.
       if (event === 'SIGNED_OUT') {
         void clearQueryCache();
         clearLocalStores();
+        forgetTourDoneHere();
       }
     });
     return () => {

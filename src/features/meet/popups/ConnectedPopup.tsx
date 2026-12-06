@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Button, ChipRow, Popup, TagChip, Text } from '@/components';
+import { Button, ChipRow, Confetti, Popup, TagChip, Text } from '@/components';
 import { useTheme } from '@/theme';
 
 import type { ConnectedVM } from '../hooks';
@@ -11,7 +11,10 @@ import { HighFive } from './HighFive';
 /**
  * Connected (17, 55): over Meet, on both phones. The highfive scene, "You're connected with
  * Priya", her sentence, her tags (the ones I share filled), and "Say hello", which opens our
- * chat (the hook closes the popup first).
+ * chat (the hook closes the popup first). Fix F12: the card springs in, the highfive drops in
+ * 80ms later with confetti behind it (none with Reduce Motion). Fix F22: after an introduced
+ * connection became met, the line "You've met in person. You're fully connected now." takes
+ * the place of her sentence.
  */
 export type ConnectedPopupProps = {
   /** useMeet().connected; null closes the popup. */
@@ -20,7 +23,7 @@ export type ConnectedPopupProps = {
   onSayHello: () => void;
   sayHelloPending: boolean;
   sayHelloError: string | null;
-  /** False while Meet is not the screen on top: the popup waits for it. @default true */
+  /** False while Meet is not the screen on top, or while another popup leaves (MeetScreen's usePopupSwitch). @default true */
   showing?: boolean;
 };
 
@@ -43,6 +46,7 @@ export function ConnectedPopup({
   if (connected && connected !== shown) setShown(connected);
   const vm = connected ?? shown;
   if (!vm) return null;
+  const sentence = vm.metLine ?? vm.bio;
 
   return (
     <Popup
@@ -51,7 +55,14 @@ export function ConnectedPopup({
       dismissable={!sayHelloPending}
       title={vm.title}
       titleSize="lg"
-      header={<HighFive key={vm.contactId} style={{ marginTop: SCENE_TOP, marginBottom: theme.space[4] }} />}
+      entrance="celebrate"
+      header={
+        // The confetti bursts from behind the highfive (it is first; the highfive draws over it).
+        <View style={{ marginTop: SCENE_TOP, marginBottom: theme.space[4] }}>
+          <Confetti key={`confetti-${vm.contactId}`} startDelay={theme.motion.durations.connectedDropDelay} />
+          <HighFive key={vm.contactId} delay={theme.motion.durations.connectedDropDelay} style={{ zIndex: 1 }} />
+        </View>
+      }
       actions={
         <>
           <Button label={vm.sayHelloLabel} block loading={sayHelloPending} onPress={onSayHello} />
@@ -64,9 +75,9 @@ export function ConnectedPopup({
       }
     >
       <View style={{ marginBottom: BEFORE_ACTIONS }}>
-        {vm.bio ? (
+        {sentence ? (
           <Text variant="body" color="onSurfaceVariant" style={{ marginTop: SENTENCE_TOP }}>
-            {vm.bio}
+            {sentence}
           </Text>
         ) : null}
         {vm.tags.length > 0 ? (

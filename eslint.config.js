@@ -61,4 +61,24 @@ module.exports = defineConfig([
       ],
     },
   },
+  {
+    // expo-speech-recognition is native code that Expo Go does not have: importing its
+    // JavaScript crashes there. src/lib/speech/engine.ts loads the module with
+    // requireOptionalNativeModule; everything else imports its types only.
+    files: ['app/**/*.{ts,tsx}', 'src/**/*.{ts,tsx}'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'expo-speech-recognition',
+              allowTypeImports: true,
+              message: 'Use useSpeechInput from @/lib/speech. Only `import type` from this package (it crashes Expo Go).',
+            },
+          ],
+        },
+      ],
+    },
+  },
 ]);

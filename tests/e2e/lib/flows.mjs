@@ -19,10 +19,11 @@ export async function inboxDot(p) {
 }
 
 /**
- * Sign up through the email screen and finish onboarding. Ends on Meet.
+ * Sign up through the email screen and finish onboarding. Ends on Meet, the guided tour
+ * skipped (keepTour: left on screen).
  * want: stored tags that must be on the profile; drop: tags that must not be.
  */
-export async function signUpAndOnboard(p, { sentence, want = [], drop = [] }, R) {
+export async function signUpAndOnboard(p, { sentence, want = [], drop = [] }, R, { keepTour = false } = {}) {
   await p.goto('/', { ready: () => p.seen('Continue with email') });
   await R.shot(p.page, `${p.label}-sign-in`);
   await p.tap(p.button('Continue with email'), 'Continue with email');
@@ -32,11 +33,44 @@ export async function signUpAndOnboard(p, { sentence, want = [], drop = [] }, R)
   await p.fill('Email', p.email);
   await p.fill('Password', p.password);
   await p.tap(p.button('Create account'), 'Create account');
-  return onboard(p, { sentence, want, drop }, R);
+  return onboard(p, { sentence, want, drop }, R, { keepTour });
 }
 
-/** The three onboarding steps, from the name step. Ends on Meet. */
-export async function onboard(p, { sentence, want = [], drop = [] }, R) {
+/**
+ * The guided tour (fixes F17): wait for its card, press "Skip tour", wait until it is gone.
+ * Returns the step it showed ("1 of 6 Your code"), or null when no tour came before the
+ * timeout or before the person left the tab roots (a kept code link goes on to /c/<token>).
+ */
+export async function skipTour(p, { timeout = 10000 } = {}) {
+  const onTabRoot = () => ['/meet', '/network', '/inbox'].includes(p.path());
+  let shown = null;
+  await waitFor(async () => !onTabRoot() || Boolean((shown = await p.tourStep())), { timeout });
+  if (!shown || !onTabRoot()) return shown;
+  await p.page.locator('[data-testid="tour-card"]').getByRole('button', { name: 'Skip tour', exact: true }).click();
+  if (!(await waitFor(async () => !(await p.tourStep()), { timeout: 5000 }))) throw new Error('the tour did not close after Skip tour');
+  // The profile cache reaches storage at most 1 s later; a reload before that shows onboarding.
+  await sleep(1500);
+  return shown;
+}
+
+/** profiles.tour_done_at of the signed-in person (get_my_profile), or null. */
+export async function tourDoneAt(p) {
+  const s = await p.session();
+  const res = await fetch(`${p.env.supabaseUrl}/rest/v1/rpc/get_my_profile`, {
+    method: 'POST',
+    headers: { apikey: p.env.anonKey, Authorization: `Bearer ${s.accessToken}`, 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  const body = await res.json();
+  return body?.tour_done_at ?? null;
+}
+
+/**
+ * The three onboarding steps, from the name step. Ends on Meet, where the guided tour starts:
+ * it is skipped here (p.firstTour keeps the step it showed first). A kept code link ends on
+ * /c/<token> instead, with no tour yet: call skipTour once the person reaches Meet.
+ */
+export async function onboard(p, { sentence, want = [], drop = [] }, R, { keepTour = false } = {}) {
   if (!(await waitFor(async () => p.path() === '/name', { timeout: 30000 }))) {
     throw new Error(`after Create account: expected /name, at ${p.path()}`);
   }
@@ -74,6 +108,7 @@ export async function onboard(p, { sentence, want = [], drop = [] }, R) {
   if (!(await waitFor(async () => p.path() === '/meet' || p.path().startsWith('/c/'), { timeout: 30000 }))) {
     throw new Error(`after Looks right: expected /meet, at ${p.path()}`);
   }
+  if (!keepTour) p.firstTour = p.path() === '/meet' ? await skipTour(p) : null;
   return have;
 }
 
@@ -147,6 +182,11 @@ export async function scanCode(scanner, owner, camFile, { expect = 'connected', 
     ms = Date.now() - t0;
     writeY4m(camFile, null);
     if (!ok) throw new Error(`${scanner.name} never saw "You're connected with ${owner.name}" (path ${scanner.path()})`);
+  } else if (expect === 'already') {
+    const ok = await waitFor(() => scanner.seen(`You're already connected with ${owner.name}`), { timeout: 20000, step: 50 });
+    ms = Date.now() - t0;
+    writeY4m(camFile, null);
+    if (!ok) throw new Error(`${scanner.name} never saw "You're already connected with ${owner.name}" (path ${scanner.path()})`);
   } else {
     const ok = await waitFor(() => scanner.seen('That code has expired'), { timeout: 20000, step: 100 });
     ms = Date.now() - t0;
@@ -156,12 +196,13 @@ export async function scanCode(scanner, owner, camFile, { expect = 'connected', 
   return { ...code, ms, taps };
 }
 
-/** Type into the network search bar (one tap on it, then typing). */
+/** Type into the network search bar (one tap on it, then typing). An earlier ask is cancelled first. */
 export async function search(p, text, { clearFirst = true } = {}) {
   const box = p.role('textbox', 'Search your network');
   if (clearFirst && (await box.count()) > 0 && (await box.first().inputValue()) !== '') {
-    const clear = p.button('Clear search');
-    if ((await clear.count()) > 0) await clear.first().click();
+    // The open Network bar has Cancel (clears the text and closes the bar), not a clear button.
+    const cancel = p.button('Cancel');
+    if ((await cancel.count()) > 0) await cancel.first().click();
     await sleep(300);
   }
   await p.tap(box, 'Search bar');

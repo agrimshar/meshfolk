@@ -17,12 +17,6 @@ import type { PendingAnswer } from './model';
  */
 export const closedNoticeStore = createStore<string | null>(null);
 
-/**
- * True while Inbox is focused on Requests with a card that needs my answer on screen. Set by
- * useInbox(); the Inbox tip ("Answer on the card") shows only then (src/features/tips).
- */
-export const inboxCardOnScreenStore = createStore<boolean>(false);
-
 export function useInboxQuery() {
   const { status } = useSession();
   return useQuery({ queryKey: queryKeys.inbox, queryFn: () => api.getInbox(), enabled: status === 'ready' });

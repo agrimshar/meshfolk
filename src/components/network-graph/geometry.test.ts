@@ -34,18 +34,23 @@ const node: NodeMetrics = {
   meRadius: 46,
 };
 
+// What NetworkGraph passes on a screen under 360px wide: 44px faces, names one type step down (12px).
+const compactNode: NodeMetrics = { ...node, avatar: 44, charWidth: 6.65 };
+const nodeFor = (width: number) => (width < 360 ? compactNode : node);
+
 const NAMES = ['Sam', 'Dev', 'Noor', 'Kai', 'Priya', 'Maya', 'Leo', 'Ana', 'Alexandria', 'Jo', 'Bartholomew', 'Lena'];
 function people(n: number, prefix = 'p'): BloomPerson[] {
   return Array.from({ length: n }, (_, i) => ({ id: `${prefix}-${i}`, firstName: NAMES[i % NAMES.length] }));
 }
 
-/** Screens: small phone, iPhone SE, the 390 frame, iPhone 17 Pro, the 430 web column. */
+/** Screens: small phone, iPhone SE, the 390 frame, iPhone 17 Pro, a 430 Pro Max, the 480 web column (layout.phoneColumn). */
 const SCREENS = [
   { name: 'SE 1st gen', width: 320, height: 568, top: 0, bottom: 0 },
   { name: 'SE', width: 375, height: 667, top: 0, bottom: 0 },
   { name: 'frame', width: 390, height: 844, top: 0, bottom: 0 },
   { name: 'iPhone 17 Pro', width: 402, height: 874, top: 15, bottom: 0 },
-  { name: 'web column', width: 430, height: 932, top: 0, bottom: 0 },
+  { name: 'Pro Max', width: 430, height: 932, top: 0, bottom: 0 },
+  { name: 'web column', width: 480, height: 932, top: 0, bottom: 0 },
 ];
 
 function input(width: number, height: number, list: BloomPerson[], extraTop = 0, extraBottom = 0): BloomInput {
@@ -206,6 +211,47 @@ describe('layout fits the screen', () => {
   });
 });
 
+describe('small screens (fixes handoff F10)', () => {
+  const LONG = ['Christopher', 'Bartholomew', 'Alexandria', 'Sam', 'Priya', 'Jo', 'Maya', 'Wei', 'Noor', 'Lena', 'Kai', 'Ana', 'Leo', 'Dev'];
+  for (const [width, height] of [
+    [320, 568],
+    [375, 667],
+    [390, 844],
+  ] as const) {
+    it(`${width} by ${height}: 7 or 8 people, any ids and long names, never touch and stay in the band`, () => {
+      for (let trial = 0; trial < 150; trial++) {
+        for (const n of [7, 8]) {
+          const list = Array.from({ length: n }, (_, i) => ({ id: `small-${trial}-${n}-${i}`, firstName: LONG[(trial + i * 3) % LONG.length] }));
+          const l = getBloomLayout({ ...input(width, height, list), node: nodeFor(width) });
+          l.nodeBoxes.forEach((b) => {
+            expect(b.left).toBeGreaterThanOrEqual(0);
+            expect(b.right).toBeLessThanOrEqual(width);
+            expect(b.top).toBeGreaterThanOrEqual(112);
+            expect(b.bottom).toBeLessThanOrEqual(height - 156);
+          });
+          for (let i = 0; i < n; i++) {
+            for (let j = i + 1; j < n; j++) expect(overlaps(l.nodeBoxes[i], l.nodeBoxes[j])).toBe(false);
+          }
+        }
+      }
+    });
+  }
+
+  it('grows the bloom with the smaller of the width and the band between the chrome', () => {
+    // 390 by 844: band 576, width 390 -> 1. 375 by 667: band 399, width 375 -> 375 / 390.
+    // 320 by 568: band 300 -> 300 / 390.
+    expect(getBloomLayout(input(390, 844, people(4))).scale).toBeCloseTo(1, 9);
+    expect(getBloomLayout(input(375, 667, people(4))).scale).toBeCloseTo(375 / 390, 9);
+    expect(getBloomLayout({ ...input(320, 568, people(4)), node: compactNode }).scale).toBeCloseTo(300 / 390, 9);
+  });
+
+  it('puts You in the band between the chrome, as far down it as on the frame', () => {
+    const l = getBloomLayout(input(375, 667, people(4)));
+    expect(l.cy).toBeCloseTo(112 + (667 - 156 - 112) * ((420 - 112) / 576), 6);
+    expect(l.cx).toBe(375 / 2);
+  });
+});
+
 describe('line budget', () => {
   it('counts edges, contours, hairlines and the thread', () => {
     expect(lineCountFor(0)).toBe(13);
@@ -280,6 +326,40 @@ describe('pull', () => {
   });
 });
 
+describe('pulling You (fixes handoff F9)', () => {
+  it('moves the heart and keeps every face where it is', () => {
+    const l = getBloomLayout(input(390, 844, people(5)));
+    const rest = livePetals(l.petals, 0, []);
+    const pulled = livePetals(l.petals, 0, [], 40, -25);
+    const k = l.petals.length * 4;
+    expect(pulled[k]).toBe(40);
+    expect(pulled[k + 1]).toBe(-25);
+    expect(rest[k]).toBe(0);
+    for (let p = 0; p < l.petals.length; p++) {
+      // Face = heart + axis: the same before and after.
+      expect(l.cx + pulled[k] + pulled[p * 4]).toBeCloseTo(l.cx + rest[p * 4], 9);
+      expect(l.cy + pulled[k + 1] + pulled[p * 4 + 1]).toBeCloseTo(l.cy + rest[p * 4 + 1], 9);
+    }
+    // The petals start from the moved heart.
+    const [bx, by] = numbers(edgesPath(l, pulled));
+    expect(Math.hypot(bx - (l.cx + 40), by - (l.cy - 25))).toBeLessThan(40);
+  });
+
+  it('keeps the thread in one piece: the live part starts and ends where the static part stops', () => {
+    for (const n of [0, 1, 4, 8]) {
+      const l = getBloomLayout(input(390, 844, people(n, `thread${n}`)));
+      const pts = threadLoopPoints(l, livePetals(l.petals, 0, [], 30, 30));
+      expect(pts.slice(0, 2)).toEqual(l.threadPrev);
+      expect(pts.slice(-2)).toEqual(l.threadNext);
+      const ends = numbers(l.threadEndsPath);
+      // The lead-in stops at threadPrev; the lead-out starts at threadNext.
+      expect(l.threadEndsPath.split('M').length - 1).toBe(2);
+      expect(ends).toContain(Math.round(l.threadPrev[0] * 10) / 10);
+      expect(ends).toContain(Math.round(l.threadNext[1] * 10) / 10);
+    }
+  });
+});
+
 describe('edge cases', () => {
   it('draws nothing for nobody, without crashing', () => {
     const l = getBloomLayout(input(390, 844, []));
@@ -292,7 +372,8 @@ describe('edge cases', () => {
   it('draws one petal for one person, and the thread loops through it', () => {
     const l = getBloomLayout(input(390, 844, people(1)));
     expect(l.petals).toHaveLength(1);
-    expect(threadLoopPoints(l, livePetals(l.petals, 0, []))).toHaveLength(2 + 6 + 2);
+    // From the static thread's end, through You, 3 points in the petal, back through You, to the other end.
+    expect(threadLoopPoints(l, livePetals(l.petals, 0, []))).toHaveLength(2 + 2 + 6 + 2 + 2);
   });
 
   it('ignores a repeated id', () => {

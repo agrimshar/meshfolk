@@ -7,19 +7,23 @@ const FUNCTIONS_ONLY_OWNER: Record<string, string> = {
   connections: 'user_a',
   qr_tokens: 'user_id',
   intro_requests: 'requester_id',
+  intro_targets: 'target_id',
   blocks: 'blocker_id',
   reports: 'reporter_id',
   tip_dismissals: 'user_id',
+  bumps: 'user_id',
 };
 const FUNCTIONS_ONLY = Object.keys(FUNCTIONS_ONLY_OWNER);
 
 // The app's API. A function added to `public` later must be added here on purpose.
+// submit_vouch has two forms (1 to 3 people, and build 1's one person); both are listed below.
 const AUTHENTICATED_API = [
-  'block_user', 'create_intro_request', 'create_qr_token', 'delete_account', 'dismiss_tips', 'get_blocked',
+  'block_user', 'bump_connect', 'bump_status', 'cancel_intro_request', 'create_intro_request', 'create_qr_token', 'delete_account',
+  'delete_conversation', 'dismiss_tips', 'get_ask_status', 'get_ask_topics', 'get_blocked',
   'get_chat', 'get_chats', 'get_inbox', 'get_my_profile', 'get_network', 'get_past_requests', 'get_profile',
-  'get_tips', 'get_vouch_candidates', 'leave_conversation', 'mark_read', 'open_direct_chat', 'pass_on_request',
-  'redeem_qr_token', 'report_user', 'respond_to_intro', 'search_network', 'set_muted', 'set_typing',
-  'submit_vouch', 'unblock_user', 'update_profile',
+  'get_tips', 'get_vouch_candidates', 'leave_conversation', 'mark_read', 'mark_tour_done', 'open_direct_chat',
+  'pass_on_request', 'redeem_qr_token', 'remove_connection', 'report_user', 'respond_to_intro',
+  'search_network', 'set_muted', 'set_typing', 'submit_vouch', 'unblock_user', 'update_profile',
 ];
 
 describe('Catalog', () => {
@@ -27,7 +31,7 @@ describe('Catalog', () => {
     const rows = await sql<{ relname: string; relrowsecurity: boolean }>(`
       select c.relname, c.relrowsecurity from pg_class c
       where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') order by 1`);
-    expect(rows.length).toBe(11);
+    expect(rows.length).toBe(13);
     expect(rows.filter((r) => !r.relrowsecurity)).toEqual([]);
   });
 
@@ -60,10 +64,15 @@ describe('Catalog', () => {
 
   it('authenticated may execute exactly the API functions; the two ai_ functions are service_role only', async () => {
     const rows = await sql<{ proname: string }>(`
-      select p.proname from pg_proc p
+      select distinct p.proname from pg_proc p
       where p.pronamespace = 'public'::regnamespace
         and has_function_privilege('authenticated', p.oid, 'execute') order by 1`);
     expect(rows.map((r) => r.proname)).toEqual(AUTHENTICATED_API);
+    const vouch = await sql<{ fn: string }>(`
+      select p.oid::regprocedure::text as fn from pg_proc p
+      where p.pronamespace = 'public'::regnamespace and p.proname = 'submit_vouch'
+        and has_function_privilege('authenticated', p.oid, 'execute') order by 1`);
+    expect(vouch.map((r) => r.fn)).toEqual(['submit_vouch(uuid,jsonb)', 'submit_vouch(uuid,uuid,text)']);
     for (const fn of ['public.ai_network_tags(uuid)', 'public.ai_allow_call(uuid, text)']) {
       const [ai] = await sql<{ service: boolean; auth: boolean }>(`
         select has_function_privilege('service_role', $1, 'execute') as service,
@@ -82,6 +91,7 @@ describe('Catalog', () => {
       where c.relnamespace = 'private'::regnamespace and c.relkind = 'r' order by 1`);
     expect(rows).toEqual([
       { relname: 'ai_calls', rls: true, grants: [] },
+      { relname: 'ask_limit_exempt', rls: true, grants: [] },
       { relname: 'block_calls', rls: true, grants: [] },
       { relname: 'hidden_messages', rls: true, grants: [] },
     ]);
@@ -89,10 +99,12 @@ describe('Catalog', () => {
       select table_name, column_name, grantee from information_schema.column_privileges
       where table_schema = 'private' and grantee in ('anon', 'authenticated', 'service_role', 'PUBLIC')`);
     expect(columns).toEqual([]);
-    // removed_at (conversation_members) and requester_closed_at (intro_requests) are never granted.
+    // removed_at and hidden_before (conversation_members), requester_closed_at (intro_targets)
+    // and tour_done_at (profiles) are never granted.
     const added = await sql(`
       select table_name, column_name, grantee from information_schema.column_privileges
-      where table_schema = 'public' and column_name in ('removed_at', 'requester_closed_at')
+      where table_schema = 'public'
+        and column_name in ('removed_at', 'hidden_before', 'requester_closed_at', 'tour_done_at')
         and grantee in ('anon', 'authenticated')`);
     expect(added).toEqual([]);
   });
@@ -131,7 +143,7 @@ describe('Catalog', () => {
     const names = rows.map((r) => r.conname);
     for (const name of [
       'profiles_first_name_check', 'profiles_bio_check', 'profiles_tags_check', 'messages_body_check',
-      'reports_note_check', 'intro_requests_message_check', 'intro_requests_note_check',
+      'reports_note_check', 'intro_requests_message_check', 'intro_targets_note_check',
     ]) expect(names).toContain(name);
   });
 });

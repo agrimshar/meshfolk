@@ -3,7 +3,7 @@
     "name": "meshfolk",
     "slug": "meshfolk",
     "owner": "meshfolk",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -64,12 +64,32 @@
         "expo-camera",
         {
           "cameraPermission": "Meshfolk uses the camera to scan a code when you meet someone in person.",
-          "microphonePermission": false,
+          "microphonePermission": "Meshfolk uses the microphone so you can say your sentence or your ask instead of typing it.",
           "recordAudioAndroid": false
         }
       ],
       "expo-apple-authentication",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-audio",
+        {
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Meshfolk uses the microphone so you can say your sentence or your ask instead of typing it.",
+          "speechRecognitionPermission": "Meshfolk turns your voice into text for your sentence or your ask."
+        }
+      ],
+      [
+        "expo-sensors",
+        {
+          "motionPermission": "Meshfolk uses motion to feel a bump when you connect with someone."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

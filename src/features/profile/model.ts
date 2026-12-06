@@ -2,8 +2,9 @@
 // the Introduced contact screen (27, 34). Copy is word for word from the frames; lines marked
 // "decided" are not drawn anywhere and were chosen here.
 import type { ContactProfile, MyProfile, NetworkContact } from '@/lib/api.types';
-import { charCount, metInPersonLine, shortDate } from '@/lib/format';
+import { charCount, metInPersonLine } from '@/lib/format';
 import { MAX_TAG_LENGTH, MAX_TAGS, formatTag, normalizeTag } from '@/lib/tags';
+import type { ThemePreference } from '@/theme/schemePreference';
 
 /** The one sentence: 120 characters (profiles_bio_check). */
 export const MAX_SENTENCE = 120;
@@ -21,21 +22,25 @@ export const profileCopy = {
   sentenceEmpty: 'Add one sentence.',
   tagsLabel: 'Your tags',
   signOut: 'Sign out',
-  /** decided: the blocked list ("You can unblock from Your profile.", frame 40). */
+  /** The row that opens the Blocked screen (fixes F7; frame 40: "You can unblock from Your profile."). */
   blockedLabel: 'Blocked',
-  unblock: 'Unblock',
   /** decided: the row under Sign out (not drawn; App Review 5.1.1(v)). */
   deleteAccount: 'Delete account',
+  /** decided (handoff F1): the row above the sign-in method. */
+  appearance: 'Appearance',
 } as const;
 
-/**
- * decided: the Delete account confirm, in the pattern of the Block confirm (40): the
- * question, what goes and that it cannot be undone, the verb again, and the Block confirm's
- * "Cancel".
- */
+/** decided (handoff F1): the Appearance choices, in this order. System is the default. */
+export const appearanceSegments = [
+  { key: 'system', label: 'System' },
+  { key: 'light', label: 'Light' },
+  { key: 'dark', label: 'Dark' },
+] as const satisfies readonly { key: ThemePreference; label: string }[];
+
+/** The Delete account confirm, word for word from the fixes handoff (F4). */
 export const deleteAccountCopy = {
   title: 'Delete your account?',
-  body: 'This deletes your first name, picture, sentence and tags, your connections and requests, and your messages. This cannot be undone.',
+  body: "Your profile, connections and chats are removed. This can't be undone.",
   confirm: 'Delete account',
   cancel: 'Cancel',
 } as const;
@@ -170,27 +175,6 @@ export function sentenceCard(profile: Pick<MyProfile, 'bio'> | null): { text: st
   return bio ? { text: bio, empty: false } : { text: profileCopy.sentenceEmpty, empty: true };
 }
 
-/** One row in the blocked list: "Sam", "Blocked Nov 20" (decided), button "Unblock". */
-export type BlockedRowVM = {
-  id: string;
-  firstName: string;
-  face: number;
-  subtitle: string;
-  unblockLabel: string;
-  accessibilityLabel: string;
-};
-
-export function blockedRow(p: { id: string; first_name: string; avatar: number; blocked_at: string }, now: Date = new Date()): BlockedRowVM {
-  return {
-    id: p.id,
-    firstName: p.first_name,
-    face: p.avatar,
-    subtitle: `Blocked ${shortDate(p.blocked_at, now)}`,
-    unblockLabel: profileCopy.unblock,
-    accessibilityLabel: `Unblock ${p.first_name}`,
-  };
-}
-
 /** The Connection profile of a met contact (11, 12). */
 export type PersonVM = {
   firstName: string;
@@ -200,14 +184,22 @@ export type PersonVM = {
   /** Their one sentence. Frames 11 and 12 draw a Sam without one; when set, show it under metLine. */
   bio: string | null;
   tags: ProfileTagVM[];
-  /** The NoteCard: "Sam can introduce you" / "Ask Sam and Sam picks who to introduce." */
+  /** The NoteCard: "Sam can introduce you" / "Say what you need. Sam picks the right person." (F19). */
   note: { title: string; sub: string };
+  /**
+   * get_profile's can_introduce (F20): both connection rows exist. False after Sam removed me
+   * from his network: show neither the NoteCard nor "Ask Sam for help".
+   */
+  canIntroduce: boolean;
   askLabel: string;
   messageLabel: string;
 };
 
 export function personVM(
-  p: Pick<ContactProfile, 'first_name' | 'avatar' | 'tags' | 'connected_at'> & { bio?: string | null },
+  p: Pick<ContactProfile, 'first_name' | 'avatar' | 'tags' | 'connected_at'> & {
+    bio?: string | null;
+    can_introduce?: boolean;
+  },
   myTags: readonly string[],
   now: Date = new Date(),
 ): PersonVM {
@@ -218,9 +210,10 @@ export function personVM(
     metLine: metInPersonLine(p.connected_at, now),
     bio: p.bio?.trim() ? p.bio.trim() : null,
     tags: profileTags(p.tags, myTags),
-    // Every met contact can be asked (create_intro_request takes any met contact), so the
-    // note is true for each of them; an introduced contact never gets this screen.
-    note: { title: `${name} can introduce you`, sub: `Ask ${name} and ${name} picks who to introduce.` },
+    // A met contact can be asked while both connection rows exist (can_introduce, F20); an
+    // introduced contact never gets this screen. The name once per sentence (F19).
+    note: { title: `${name} can introduce you`, sub: `Say what you need. ${name} picks the right person.` },
+    canIntroduce: p.can_introduce ?? true,
     askLabel: `Ask ${name} for help`,
     messageLabel: personCopy.message,
   };
@@ -268,6 +261,8 @@ export function profileFromNetwork(c: NetworkContact): ContactProfile {
         bio: null,
         introduced_by_name: null,
         intro_conversation_id: null,
+        // Until get_profile answers: true for almost every met contact (both rows exist).
+        can_introduce: true,
       }
     : {
         id: c.id,
@@ -279,5 +274,6 @@ export function profileFromNetwork(c: NetworkContact): ContactProfile {
         bio: null,
         introduced_by_name: c.introduced_by_name,
         intro_conversation_id: null,
+        can_introduce: false,
       };
 }

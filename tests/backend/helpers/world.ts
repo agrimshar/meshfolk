@@ -57,6 +57,11 @@ export interface NewUserOptions {
   tags?: string[];
   /** false: signed up but onboarding not finished (no profile row). */
   onboard?: boolean;
+  /**
+   * true: the asking limits apply (fixes F24). By default a test user skips them
+   * (private.ask_limit_exempt), so the older tests can ask one person many times.
+   */
+  askLimits?: boolean;
 }
 
 export async function createUser(name: string, options: NewUserOptions = {}): Promise<TestUser> {
@@ -71,6 +76,9 @@ export async function createUser(name: string, options: NewUserOptions = {}): Pr
   const { client, api } = await signIn(email, password);
   if (options.onboard !== false) {
     await api.updateProfile({ first_name: name, bio: options.bio, tags: options.tags ?? [] });
+    if (!options.askLimits) {
+      await sql('insert into private.ask_limit_exempt (user_id) values ($1)', [data.user.id]);
+    }
   }
   return { id: data.user.id, name, email, password, client, api };
 }
@@ -105,11 +113,7 @@ export async function introduce(requester: TestUser, mutual: TestUser, target: T
     message: `Hi ${mutual.name}, would you introduce me to someone you trust?`,
     tags,
   });
-  await mutual.api.submitVouch({
-    request_id: requestId,
-    target_id: target.id,
-    note: `${requester.name} is sharp and easy to work with.`,
-  });
+  await mutual.api.submitVouch({ request_id: requestId, targets: [{ target_id: target.id, note: `${requester.name} is sharp and easy to work with.` }] });
   const { conversation_id } = await target.api.respondToIntro(requestId, true);
   return { requestId, conversationId: conversation_id as string };
 }
@@ -157,16 +161,23 @@ export async function sqlNoTriggers(text: string, params: unknown[] = []) {
   }
 }
 
-/** Make a request look `days` older (expiry tests). */
+/** Make a request and its introductions look `days` older (expiry tests). */
 export async function ageRequest(requestId: string, days: number) {
   await sqlNoTriggers(
     `update public.intro_requests
         set created_at = created_at - $2::float8 * interval '1 day',
             vouched_at = vouched_at - $2::float8 * interval '1 day',
+            closed_at = closed_at - $2::float8 * interval '1 day'
+      where id = $1`,
+    [requestId, days],
+  );
+  await sqlNoTriggers(
+    `update public.intro_targets
+        set created_at = created_at - $2::float8 * interval '1 day',
             answered_at = answered_at - $2::float8 * interval '1 day',
             closed_at = closed_at - $2::float8 * interval '1 day',
             requester_closed_at = requester_closed_at - $2::float8 * interval '1 day'
-      where id = $1`,
+      where request_id = $1`,
     [requestId, days],
   );
 }

@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { ScrollView, View, type ScrollViewInstance } from 'react-native';
+import { Platform, ScrollView, View, type ScrollViewInstance } from 'react-native';
 
 import {
   Button,
@@ -19,8 +19,9 @@ import { useSentenceStep } from './hooks';
  * Onboarding step 2 (03-OnbBio). Route: app/(onboarding)/sentence.tsx.
  *
  * Back and "Step 2 of 3", the bubble figure, the headline, a four-line sentence field with
- * its hint, then Continue pinned to the foot. The content scrolls above the keyboard; the
- * button stays visible.
+ * its hint and the mic (voice input, fixes handoff F5; hidden in Expo Go and Firefox), then
+ * Continue pinned to the foot. The content scrolls above the keyboard; the button stays
+ * visible.
  */
 export function SentenceScreen() {
   const theme = useTheme();
@@ -36,7 +37,8 @@ export function SentenceScreen() {
         style={{ flex: 1 }}
         contentContainerStyle={{ flexGrow: 1 }}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        /* Web: see Screen (on-drag would blur the field on any scroll). */
+        keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}
         showsVerticalScrollIndicator={false}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -61,6 +63,7 @@ export function SentenceScreen() {
             hint={m.hint}
             maxLength={m.maxLength}
             autoCapitalize="sentences"
+            speech={m.speech}
           />
         </View>
       </ScrollView>

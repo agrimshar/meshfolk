@@ -12,6 +12,13 @@
 // modules wider in radius than the component leaves it, and both decoders must still
 // read the code.
 //
+// Every case runs at the design's 240px. The links Meshfolk makes (an origin of up to 38
+// characters, so version 8 at level H: 49 modules) run again at 192px, the smallest Meet
+// draws on a short window (theme layout.meetCodeMin; the gallery's ?qrSize=min): 3.66px a
+// module (4.59 at 240), with the same 1.2-module quiet zone and disc. The 114-character
+// links (version 10) are 3.16px a module at 192; jsQR misses some of them in dark at 1x and
+// 2x (measured 2026-12-06: 2 of 3 at 192, 1 of 3 at 1x at 208), so they run at 240 only.
+//
 // Why the finder eyes are solid (QRCode.tsx eye()), measured 2026-12-05 on these 10 links,
 // each image decoded at 64 crop offsets:
 //   eyes from separate rounded modules, as Meet.html draws them:
@@ -71,15 +78,20 @@ const CODES = [
 ];
 
 // Geometry of the drawing at 240px (QRCode.tsx): 2px border, 1.2-module quiet zone,
-// 46px disc, clear circle = disc radius + 1 module.
+// 46px disc, clear circle = disc radius + 1 module. The disc scales with the code.
 const SIZE = 240;
+/** theme layout.meetCodeMin: Meet's smallest code (src/features/meet/meetLayout.ts). */
+const MIN_SIZE = 192;
 const BORDER = 2;
 const DISC = 46;
 const PAD = 24;
 
-function pitchFor(link) {
+/** The codes each size must read: every link at 240; at Meet's smallest, version 8 and under. */
+const codesAt = (size) => (size === SIZE ? CODES : CODES.filter((c) => createQR(c.link, { errorCorrectionLevel: 'H' }).version <= 8));
+
+function pitchFor(link, size = SIZE) {
   const n = createQR(link, { errorCorrectionLevel: 'H' }).modules.size;
-  return (SIZE - 2 * BORDER) / (n + 2.4);
+  return (size - 2 * BORDER) / (n + 2.4);
 }
 
 async function decode(png) {
@@ -102,14 +114,14 @@ after(async () => {
   await browser?.close();
 });
 
-async function openGallery(scheme, scale) {
-  // 480 wide: the phone column (430) sits 25px in, so the 24px margin around a code is
+async function openGallery(scheme, scale, size = SIZE) {
+  // 700 wide: the phone column (480) sits 110px in, so the 24px margin around a code is
   // never cut by the viewport edge.
-  const ctx = await browser.newContext({ viewport: { width: 480, height: 900 }, deviceScaleFactor: scale, colorScheme: scheme });
+  const ctx = await browser.newContext({ viewport: { width: 700, height: 900 }, deviceScaleFactor: scale, colorScheme: scheme });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  const query = new URLSearchParams({ only: 'QRCode', scheme });
+  const query = new URLSearchParams({ only: 'QRCode', scheme, ...(size === SIZE ? {} : { qrSize: 'min' }) });
   for (const link of EXTRA) query.append('qr', link);
   await page.goto(`${BASE}/dev/gallery?${query}`, { waitUntil: 'networkidle', timeout: 120000 });
   await page.locator(`[data-testid="${CODES.at(-1).id}"]`).waitFor({ timeout: 90000 });
@@ -117,13 +129,13 @@ async function openGallery(scheme, scale) {
 }
 
 /** Screenshot of one code plus PAD px of the screen around it. */
-async function shoot(page, id, file) {
+async function shoot(page, id, file, size = SIZE) {
   const el = page.locator(`[data-testid="${id}"]`);
   await el.evaluate((node) => node.scrollIntoView({ block: 'center', inline: 'center' }));
   await page.waitForTimeout(50);
   const box = await el.boundingBox();
   assert.ok(box, `${id} not on the page`);
-  assert.equal(Math.round(box.width), SIZE, `${id} width`);
+  assert.equal(Math.round(box.width), size, `${id} width`);
   const clip = { x: box.x - PAD, y: box.y - PAD, width: box.width + 2 * PAD, height: box.height + 2 * PAD };
   const viewport = page.viewportSize();
   assert.ok(clip.x >= 0 && clip.y >= 0 && clip.x + clip.width <= viewport.width && clip.y + clip.height <= viewport.height, `${id} clip inside the viewport`);
@@ -132,20 +144,20 @@ async function shoot(page, id, file) {
   return { png, box };
 }
 
-for (const scheme of ['light', 'dark']) {
+for (const size of [SIZE, MIN_SIZE]) for (const scheme of ['light', 'dark']) {
   for (const scale of [1, 2]) {
-    describe(`${scheme} ${scale}x`, () => {
+    describe(`${size}px ${scheme} ${scale}x`, () => {
       let session;
       before(async () => {
-        session = await openGallery(scheme, scale);
+        session = await openGallery(scheme, scale, size);
       });
       after(async () => {
         await session?.ctx.close();
       });
 
-      for (const code of CODES) {
+      for (const code of codesAt(size)) {
         test(`${code.name} (${code.link.length} chars) decodes with jsQR and zxing`, async () => {
-          const { png } = await shoot(session.page, code.id, `${code.name}-${scheme}-${scale}x`);
+          const { png } = await shoot(session.page, code.id, `${code.name}-${size}-${scheme}-${scale}x`, size);
           const got = await decode(png);
           assert.equal(got.jsqr, code.link, `jsQR: ${code.link}`);
           assert.equal(got.zxing, code.link, `zxing: ${code.link}`);
@@ -154,8 +166,9 @@ for (const scheme of ['light', 'dark']) {
 
       test('production link still decodes with the clear circle 2 modules wider', async () => {
         const { page } = session;
-        const pitch = pitchFor(PRODUCTION);
-        const radius = DISC / 2 + (1 + 2) * pitch;
+        const pitch = pitchFor(PRODUCTION, size);
+        const disc = (DISC * size) / SIZE;
+        const radius = disc / 2 + (1 + 2) * pitch;
         // A plate-coloured ring from the disc edge out to `radius`; the disc stays.
         await page.evaluate(
           ({ id, radius, disc }) => {
@@ -177,10 +190,10 @@ for (const scheme of ['light', 'dark']) {
             host.style.position = 'relative';
             host.appendChild(cover);
           },
-          { id: 'qr-production', radius, disc: DISC },
+          { id: 'qr-production', radius, disc },
         );
         try {
-          const { png } = await shoot(page, 'qr-production', `production-margin2-${scheme}-${scale}x`);
+          const { png } = await shoot(page, 'qr-production', `production-margin2-${size}-${scheme}-${scale}x`, size);
           const got = await decode(png);
           assert.equal(got.jsqr, PRODUCTION, 'jsQR');
           assert.equal(got.zxing, PRODUCTION, 'zxing');

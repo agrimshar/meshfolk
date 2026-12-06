@@ -7,9 +7,9 @@ import { useSession } from '@/features/auth/session';
 import { useBindNavigation } from '@/lib/nav';
 import { AppProviders } from '@/shell/AppProviders';
 import { GateError } from '@/shell/GateError';
-import { useAppFonts, useTheme } from '@/theme';
+import { useAppFonts, useTheme, useThemePreferenceReady } from '@/theme';
 
-// Hold the splash until fonts are loaded and the session is known (no unstyled first paint).
+// Hold the splash until fonts are loaded, the session is known and the Appearance choice is read (no unstyled or wrong-scheme first paint).
 void SplashScreen.preventAutoHideAsync();
 SplashScreen.setOptions({ duration: 240, fade: true });
 
@@ -36,7 +36,8 @@ function Gate({ fontsReady }: { fontsReady: boolean }) {
   const theme = useTheme();
   const returnTo = useReturnAfterSignIn(status, usePathname());
   const launchLinkRead = useLaunchLinkRead();
-  const ready = fontsReady && status !== 'loading' && launchLinkRead;
+  const themeReady = useThemePreferenceReady();
+  const ready = fontsReady && status !== 'loading' && launchLinkRead && themeReady;
 
   useEffect(() => {
     if (ready) void SplashScreen.hideAsync();
@@ -61,6 +62,7 @@ function Gate({ fontsReady }: { fontsReady: boolean }) {
         <Stack.Screen name="intro/[id]" />
         <Stack.Screen name="chat/[id]" />
         <Stack.Screen name="profile" />
+        <Stack.Screen name="profile/blocked" />
       </Stack.Protected>
       {/* Outside the gate: the start redirect, scanned-code links, the dev gallery. */}
       <Stack.Screen name="index" />

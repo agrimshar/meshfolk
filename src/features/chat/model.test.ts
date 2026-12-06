@@ -3,12 +3,17 @@ import { describe, expect, it } from 'vitest';
 import type { ChatDetail, ChatListItem, ChatMember, Message } from '@/lib/api.types';
 
 import {
+  chatCopy,
   chatHeader,
+  chatPeople,
   chatTitle,
   chatRow,
+  deleteChatCopy,
+  directMenu,
   firstHelloLine,
   focusMember,
   groupMenu,
+  memberHref,
   introSubtitle,
   previewLine,
   readReceipt,
@@ -24,6 +29,8 @@ const member = (over: Partial<ChatMember> & Pick<ChatMember, 'id' | 'first_name'
   joined_at: '2026-12-05T12:00:00Z',
   left_at: null,
   read_at: null,
+  kind: null,
+  introduced_by_name: null,
   ...over,
 });
 
@@ -171,6 +178,7 @@ describe('chat words', () => {
       id: 'c',
       kind: 'intro',
       created_at: '2026-12-05T12:00:00Z',
+      can_send: true,
       me: { role: 'target', read_at: null, muted: false, left_at: null },
       members: [sam, agrim],
     };
@@ -211,6 +219,7 @@ describe('chat words', () => {
       id: 'c',
       kind: 'intro',
       created_at: '2026-12-05T12:00:00Z',
+      can_send: true,
       me: { role: 'requester', read_at: null, muted: false, left_at: null },
       members: [member({ id: 'p', first_name: 'Priya', role: 'target', avatar: 2 })],
     };
@@ -234,6 +243,7 @@ describe('chat words', () => {
       id: 'c',
       kind: 'intro',
       created_at: '2026-12-05T12:00:00Z',
+      can_send: false,
       me: { role: 'requester', read_at: null, muted: false, left_at: '2026-12-05T13:00:00Z' },
       members: [
         member({ id: 's', first_name: 'Sam', role: 'introducer' }),
@@ -248,6 +258,7 @@ describe('chat words', () => {
       id: 'c',
       kind: 'direct',
       created_at: '2026-12-05T14:59:00Z',
+      can_send: true,
       me: { role: 'member', read_at: null, muted: false, left_at: null },
       members: [member({ id: 'p', first_name: 'Priya', role: 'member', avatar: 2 })],
     };
@@ -293,5 +304,101 @@ describe('chat words', () => {
   it('names who is typing', () => {
     expect(typingName(['s'], [priya, sam])).toBe('Sam');
     expect(typingName([], [priya, sam])).toBeNull();
+  });
+});
+
+describe('fixes F14 and F20: chat menus, people, links', () => {
+  const sam = member({ id: 's', first_name: 'Sam', role: 'introducer', avatar: 1, kind: 'met' });
+  const priya = member({ id: 'p', first_name: 'Priya', role: 'target', avatar: 2, kind: 'introduced', introduced_by_name: 'Sam' });
+
+  it('links a member to the right profile, or nowhere when not connected', () => {
+    expect(memberHref({ id: 's', kind: 'met' })).toBe('/person/s');
+    expect(memberHref({ id: 'p', kind: 'introduced' })).toBe('/intro/p');
+    expect(memberHref({ id: 'x', kind: null })).toBeNull();
+  });
+
+  it('lists the people in a group chat in header order, without members who left', () => {
+    const gone = member({ id: 'g', first_name: 'Gil', role: 'member', left_at: '2026-12-05T13:00:00Z', kind: 'met' });
+    const removed = member({ id: 'r', first_name: 'Rae', role: 'member', kind: null });
+    expect(chatPeople([sam, priya, gone, removed])).toEqual([
+      {
+        id: 'p',
+        firstName: 'Priya',
+        face: 2,
+        weakTie: true,
+        subtitle: 'Introduced by Sam',
+        href: '/intro/p',
+        accessibilityLabel: 'Priya. Introduced by Sam',
+      },
+      { id: 'r', firstName: 'Rae', face: 1, weakTie: false, subtitle: null, href: null, accessibilityLabel: 'Rae' },
+      { id: 's', firstName: 'Sam', face: 1, weakTie: false, subtitle: 'Met in person', href: '/person/s', accessibilityLabel: 'Sam. Met in person' },
+    ]);
+    expect(chatCopy.people.title).toBe('People in this chat');
+  });
+
+  it('shows no "Introduced by" line when the introducer deleted their account', () => {
+    const orphan = member({ id: 'p', first_name: 'Priya', role: 'target', kind: 'introduced', introduced_by_name: null });
+    expect(chatPeople([orphan])[0]).toMatchObject({ subtitle: null, href: '/intro/p', weakTie: true });
+  });
+
+  it('links others\' sender lines in a group chat, never mine, never in a direct chat', () => {
+    const agrim = member({ id: 'a', first_name: 'Agrim', role: 'requester', kind: 'introduced' });
+    const group = threadItems({
+      kind: 'intro',
+      messages: [msg(2, { sender_id: 's', kind: 'intro', body: 'Priya, meet Agrim.' }), msg(3, { sender_id: 'a', body: 'Hi' }), msg(4)],
+      local: [],
+      myId: ME,
+      members: [sam, agrim],
+      now: NOW,
+    });
+    expect(group[0]).not.toHaveProperty('senderHref');
+    expect(group[1]).toMatchObject({ senderName: 'Agrim', senderHref: '/intro/a', senderLabel: "View Agrim's profile" });
+    expect(group[2]).toMatchObject({ senderName: 'Sam', senderHref: '/person/s', senderLabel: "View Sam's profile" });
+    const direct = threadItems({ kind: 'direct', messages: [msg(5, { sender_id: 's' })], local: [], myId: ME, members: [sam], now: NOW });
+    expect(direct[0]).not.toHaveProperty('senderHref');
+  });
+
+  it('does not link a sender we are not connected to', () => {
+    const stranger = member({ id: 'x', first_name: 'Xan', role: 'requester', kind: null });
+    const items = threadItems({ kind: 'intro', messages: [msg(6, { sender_id: 'x' })], local: [], myId: ME, members: [stranger], now: NOW });
+    expect(items[0]).toMatchObject({ senderName: 'Xan' });
+    expect(items[0]).not.toHaveProperty('senderHref');
+  });
+
+  it('builds the direct chat menu in the handoff order', () => {
+    const m = directMenu({ first_name: 'Sam' }, false, true);
+    expect(m).toEqual({
+      title: 'Sam',
+      viewProfileLabel: "View Sam's profile",
+      muteLabel: 'Mute',
+      muteSub: 'No notifications from this chat.',
+      remove: { label: 'Remove from network', sub: 'Quietly, without blocking.' },
+      report: { label: 'Report Sam', sub: 'Only the meshfolk team sees a report.' },
+      block: { label: 'Block Sam', sub: "Sam leaves your network and can't reach you." },
+      deleteLabel: 'Delete chat',
+      cancelLabel: 'Cancel',
+    });
+    expect(directMenu({ first_name: 'Sam' }, true, true).muteLabel).toBe('Unmute');
+  });
+
+  it('offers no View profile and no Remove when they are not in my network', () => {
+    const m = directMenu({ first_name: 'Sam' }, false, false);
+    expect(m.viewProfileLabel).toBeNull();
+    expect(m.remove).toBeNull();
+    expect(m.block.label).toBe('Block Sam');
+  });
+
+  it('keeps the group menu, its View profile label from the frames', () => {
+    expect(groupMenu({ first_name: 'Agrim' }, false).viewProfileLabel).toBe("View Agrim's profile");
+  });
+
+  it('has the Delete chat confirm and the not-connected line word for word', () => {
+    expect(deleteChatCopy('Sam')).toEqual({
+      title: 'Delete this chat?',
+      body: "Messages are removed for you only. Sam isn't told.",
+      confirm: 'Delete',
+      cancel: 'Cancel',
+    });
+    expect(chatCopy.notConnected).toBe("You're not connected. Scan each other's code in person to connect again.");
   });
 });

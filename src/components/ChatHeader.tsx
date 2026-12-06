@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
 
 import { useTheme } from '@/theme';
 
@@ -20,11 +20,14 @@ import { Text } from './Text';
  * 2. Direct chat (one face): <Avatar size="md" face={faces[0]} />, then a column:
  *    `title` as <Text variant="bodyStrong">, `subtitle` (if any) as
  *    <Text variant="caption" color="onSurfaceVariant"> ("Met in person, just now").
- *    Not pressable. No More button (the design has none on a direct chat).
+ *    With `onPressTitle` (fixes F14) the avatar and names are one pressable area (flex 1,
+ *    12px gap) that opens their Connection profile; label "{title}" or "{title},
+ *    {subtitle}". Without it, not pressable. With `onMore` (F14: the direct chat menu), a
+ *    plain IconButton icons.more "More" at the right, as in a group chat; the frames draw
+ *    none, so a direct chat I cannot act on passes no `onMore`.
  * 3. Group chat (two faces): one pressable area (.mf-chat-head, flex 1, 12px gap) holding
- *    <AvatarStack faces={faces} /> and the same title/subtitle column, `onPressTitle`
- *    opens the Introduced contact screen ("Tapping the chat header opens the other
- *    person's Introduced contact screen"). Accessibility: role button, label
+ *    <AvatarStack faces={faces} /> and the same title/subtitle column; `onPressTitle`
+ *    opens "People in this chat" (F14). Accessibility: role button, label
  *    "{title}, {subtitle}". Then a plain IconButton icons.more "More" calling `onMore`.
  *    `group` picks this layout; it defaults to two faces or more. A group chat whose other
  *    members deleted their accounts but one passes `group` with one face (not drawn): the
@@ -32,6 +35,13 @@ import { Text } from './Text';
  *
  * Titles from the frames: "Sam" (direct), "Agrim and Sam" with "Intro by Sam, 3 people"
  * (group, seen by Priya), "Priya and Sam" (group, seen by Agrim).
+ *
+ * Narrow screen (window under `layout.compactWidth`, 360; fixes F14 at 320, the F10 rule):
+ * gaps 8px (space-2) instead of 12, the direct chat face 44px (size "bloomSm"), the group
+ * stack size "xs" (30px), and More pulled 8px left (its icon keeps 12px of its own box
+ * beside the names). At 320 the names get 132px (direct) and 126px (group), so "Met in
+ * person, just now" and "Intro by Sam, 3 people" show whole. Longer titles still end in an
+ * ellipsis.
  *
  * Used by: 13-DirectChat, 18-HelloChat, 26-GroupChat, 33-GroupChatAgrim, 41-ChatMenu,
  * 42-ChatMenuAgrim, 49-MessageFailed, 57-GroupChatDark.
@@ -43,9 +53,9 @@ export type ChatHeaderProps = {
   faces: number[];
   /** The group chat layout (pressable title, More). Default: two faces or more. */
   group?: boolean;
-  /** Group chat only: opens the Introduced contact screen. */
+  /** Direct chat: opens their profile. Group chat: opens "People in this chat" (F14). */
   onPressTitle?: () => void;
-  /** Group chat only: opens the chat menu popup. */
+  /** Opens the chat menu popup. A direct chat shows More only when this is set. */
   onMore?: () => void;
   onBack?: () => void;
 };
@@ -55,7 +65,11 @@ export function ChatHeader({ title, subtitle, faces, group, onPressTitle, onMore
   const router = useRouter();
   const back = onBack ?? (() => router.back());
   const isGroup = group ?? faces.length > 1;
-  const gap = theme.space[3];
+  const { width: windowWidth } = useWindowDimensions();
+  const compact = windowWidth < theme.layout.compactWidth;
+  const gap = compact ? theme.space[2] : theme.space[3];
+  // Narrow screen: More's 48px box starts where the names end (its 24px icon is centred).
+  const moreStyle = compact ? { marginLeft: -gap } : undefined;
 
   const names = (
     <View style={{ flexShrink: 1, minWidth: 0 }}>
@@ -70,6 +84,24 @@ export function ChatHeader({ title, subtitle, faces, group, onPressTitle, onMore
     </View>
   );
 
+  const label = subtitle ? `${title}, ${subtitle}` : title;
+  const pressable = (lead: ReactNode) => (
+    <Pressable
+      onPress={onPressTitle}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={(state) => [
+        { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap },
+        focusRing(theme, (state as { focused?: boolean }).focused),
+        { opacity: state.pressed ? 0.7 : 1 },
+      ]}
+    >
+      {lead}
+      {names}
+    </Pressable>
+  );
+  const face = faces.length > 0 ? <Avatar size={compact ? 'bloomSm' : 'md'} face={faces[0]} /> : null;
+
   return (
     <View
       style={{
@@ -83,25 +115,22 @@ export function ChatHeader({ title, subtitle, faces, group, onPressTitle, onMore
       <IconButton icon={icons.back} accessibilityLabel="Back" onPress={back} />
       {isGroup ? (
         <>
-          <Pressable
-            onPress={onPressTitle}
-            accessibilityRole="button"
-            accessibilityLabel={subtitle ? `${title}, ${subtitle}` : title}
-            style={(state) => [
-              { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap },
-              focusRing(theme, (state as { focused?: boolean }).focused),
-              { opacity: state.pressed ? 0.7 : 1 },
-            ]}
-          >
-            <AvatarStack faces={faces} />
-            {names}
-          </Pressable>
-          <IconButton icon={icons.more} variant="plain" accessibilityLabel="More" onPress={onMore ?? noop} />
+          {pressable(<AvatarStack faces={faces} size={compact ? 'xs' : 'sm'} />)}
+          <IconButton icon={icons.more} variant="plain" accessibilityLabel="More" onPress={onMore ?? noop} style={moreStyle} />
         </>
       ) : (
         <>
-          {faces.length > 0 ? <Avatar size="md" face={faces[0]} /> : null}
-          {names}
+          {onPressTitle ? (
+            pressable(face)
+          ) : (
+            <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap }}>
+              {face}
+              {names}
+            </View>
+          )}
+          {onMore ? (
+            <IconButton icon={icons.more} variant="plain" accessibilityLabel="More" onPress={onMore} style={moreStyle} />
+          ) : null}
         </>
       )}
     </View>

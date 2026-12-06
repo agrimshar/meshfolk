@@ -32,11 +32,24 @@ describe('errors', () => {
     expect(errorText(new ApiError('network'), 'ask')).toBe(OFFLINE_LINE);
   });
 
+  it('says when the next code comes after rate_limited (F21)', () => {
+    expect(errorText(new ApiError('rate_limited'), 'code')).toBe('Too many new codes. Your next one is ready in a minute.');
+  });
+
   it('has its own line for a block over the daily limit, about my own blocks only', () => {
     const line = errorText(new ApiError('rate_limited'), 'block');
     expect(line).toBe('Too many blocks today. Try again later.');
     expect(line).not.toMatch(/already|exist|told|they|them|his|her/i);
     expect(errorText(new ApiError('rate_limited'), 'report')).toBe("You've sent a lot of reports this hour. Try again later.");
+  });
+
+  it('names each ask limit (fixes F24), about my own asks only', () => {
+    expect(errorCode({ code: 'ask_daily_limit' })).toBe('ask_daily_limit');
+    expect(errorText(new ApiError('ask_open'), 'ask')).toBe('You already asked. Your request is still waiting.');
+    expect(errorText(new ApiError('ask_cooldown'), 'ask')).toBe('You can ask again 12 hours after your last request.');
+    expect(errorText(new ApiError('ask_open_limit'), 'ask')).toBe('You have 5 open requests. Cancel one to ask again.');
+    expect(errorText(new ApiError('ask_daily_limit'), 'ask')).toBe("You've reached today's limit. Try again tomorrow.");
+    expect(isRetryable(new ApiError('ask_cooldown'))).toBe(false);
   });
 
   it('never tells whether a person or a request exists', () => {

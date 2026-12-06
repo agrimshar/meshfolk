@@ -36,6 +36,13 @@ function ButtonSection() {
           <Button label="Vouch" size="sm" onPress={noop} />
         </Row>
       </Sample>
+      <Sample label="dangerText, then its ink confirm (the request popup, fixes F25)">
+        <View style={{ gap: 8 }}>
+          <Button label="Cancel request" variant="dangerText" block onPress={noop} />
+          <Button label="Cancel request" variant="ink" block onPress={noop} />
+          <Button label="Cancel request" variant="ink" block loading onPress={noop} />
+        </View>
+      </Sample>
       <Sample label="disabled, loading">
         <Row gap={8}>
           <Button label="Continue" disabled onPress={noop} />

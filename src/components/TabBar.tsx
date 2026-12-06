@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { Pressable, StyleSheet, View, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, Pressable, StyleSheet, View, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -8,14 +8,17 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { haptics } from '@/lib/haptics';
 import { useTheme } from '@/theme';
 
 import { focusRing } from './Button';
+import { clickOnSpace } from './focusVisible';
 import { Dot } from './Dot';
 import { Glass } from './Glass';
 import { Icon } from './Icon';
 import { icons } from './icons';
 import { useFrameInsets } from './useFrameInsets';
+import { useWebKeyboardInset } from './useWebKeyboardInset';
 
 /** Exactly three tabs. Never add a fourth, never a floating action button. */
 export type TabName = 'network' | 'meet' | 'inbox';
@@ -43,13 +46,17 @@ export type TabBarProps = {
 /**
  * The tab bar (.mf-tabbar): a glass pill, 64px tall, 8px padding, 4px between tabs,
  * floating over content. On every top-level screen; hidden in chats, popups, the camera
- * and onboarding (those routes live outside app/(tabs) or set `hidden`).
+ * and onboarding (those routes live outside app/(tabs) or set `hidden`). Web: also hidden
+ * while iOS Safari's keyboard is up (useWebKeyboardInset), as the keyboard covers it on
+ * iOS: the page is then only as tall as what shows above the keyboard, and the bar would
+ * sit over the search results.
  *
  * Content scrolls under it: lists end with theme.layout.tabBarClearance (132px).
  */
 export function TabBar({ children, floating = true, hidden = false, style }: TabBarProps) {
   const theme = useTheme();
   const frame = useFrameInsets();
+  const webKeyboard = useWebKeyboardInset();
   const position: ViewStyle | null = floating
     ? {
         position: 'absolute',
@@ -62,7 +69,7 @@ export function TabBar({ children, floating = true, hidden = false, style }: Tab
     // expo-router's <TabList asChild> passes a row style; the outer view stays a column so
     // the glass pill keeps its full width.
     <View
-      style={[position, style, styles.outer, hidden ? { display: 'none' } : null]}
+      style={[position, style, styles.outer, hidden || webKeyboard > 0 ? { display: 'none' } : null]}
       role="tablist"
       aria-label="Tabs"
     >
@@ -101,8 +108,9 @@ export type TabBarItemProps = Omit<PressableProps, 'children' | 'style'> & {
  * cubic-bezier(0.2, 0, 0, 1), fades 200ms, icon colour 240ms. The tab being left plays it
  * backwards. A tab that is selected when the bar mounts plays the glide once after 80ms.
  * Reduce Motion: jumps to the end state. Transforms and opacity only (UI thread).
+ * Keyboard (web): Enter and Space switch tabs. A press on a tab that is not selected plays the select haptic.
  */
-export function TabBarItem({ tab, isFocused = false, dot = false, href: _href, ...pressable }: TabBarItemProps) {
+export function TabBarItem({ tab, isFocused = false, dot = false, href: _href, onPress, ...pressable }: TabBarItemProps) {
   const theme = useTheme();
   const reduceMotion = useReducedMotion();
   const { durations, easings } = theme.motion;
@@ -146,6 +154,18 @@ export function TabBarItem({ tab, isFocused = false, dot = false, href: _href, .
   return (
     <Pressable
       {...pressable}
+      onPress={(e) => {
+        // Web, Enter: react-native-web passes the raw DOM keyup event here, and expo-router's
+        // TabTrigger, which takes only a mouse click, throws on it and does not switch. Click
+        // the tab instead; that click comes back here as a normal press.
+        if (Platform.OS === 'web' && typeof KeyboardEvent !== 'undefined' && (e as unknown) instanceof KeyboardEvent) {
+          ((e as unknown as KeyboardEvent).target as HTMLElement).click();
+          return;
+        }
+        if (!isFocused) haptics.select();
+        onPress?.(e);
+      }}
+      onKeyDown={Platform.OS === 'web' ? clickOnSpace : undefined}
       accessibilityRole="tab"
       accessibilityState={{ selected: isFocused }}
       accessibilityLabel={dot ? `${meta.label}, new` : meta.label}

@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Platform, TextInput, type LayoutChangeEvent, type TextInputKeyPressEvent } from 'react-native';
 
+import { isSendEnter } from '@/lib/keys';
 import { useTheme } from '@/theme';
 
 import { useWebAutoGrow, type TextInputRef } from './Field';
@@ -26,8 +27,10 @@ import { useFrameInsets } from './useFrameInsets';
  *    frames draw an empty "Message" field (13, 18, 26, 33, 49). On press calls
  *    onSend(trimmed text). The parent clears `value`. Web: the input keeps focus after Send,
  *    so the next message can be typed at once; native leaves the keyboard alone.
- * Web with a hardware keyboard (a fine pointer): Enter sends, Shift+Enter makes a new line.
- * With a touch keyboard, and on native, Enter makes a new line; the Send button sends.
+ * Web: Enter sends and Shift+Enter makes a new line, also with a phone's on-screen keyboard
+ * (its Return key reads "send"; a new line cannot be typed there). The Enter that confirms
+ * IME characters (Japanese, Chinese, Korean) never sends (src/lib/keys.ts). Native: Return
+ * makes a new line; the Send button sends.
  *
  * `onTyping` fires on every change; the chat hook throttles presence events to one per
  * 2s (Bubble README). The composer never shows AI starters.
@@ -84,8 +87,7 @@ export function Composer({ value, onChangeText, onSend, onTyping, autoFocus, onH
 
   const onKeyPress = (e: TextInputKeyPressEvent) => {
     // On web the native event is the browser's KeyboardEvent.
-    const key = e.nativeEvent as unknown as KeyboardEvent;
-    if (key.key !== 'Enter' || key.shiftKey || key.isComposing || !hasHardwareKeyboard()) return;
+    if (!isSendEnter(e.nativeEvent as unknown as KeyboardEvent)) return;
     // No new line: an empty draft stays empty, a written one is sent.
     e.preventDefault();
     send();
@@ -121,6 +123,7 @@ export function Composer({ value, onChangeText, onSend, onTyping, autoFocus, onH
         maxLength={2000}
         autoFocus={autoFocus}
         onKeyPress={Platform.OS === 'web' ? onKeyPress : undefined}
+        enterKeyHint={Platform.OS === 'web' ? 'send' : undefined}
         maxFontSizeMultiplier={theme.maxFontScale}
         onLayout={onLayout}
         style={[
@@ -150,9 +153,4 @@ export function Composer({ value, onChangeText, onSend, onTyping, autoFocus, onH
       />
     </Glass>
   );
-}
-
-/** Web: a mouse or trackpad is the main pointer, so a hardware keyboard is the likely way to type. */
-function hasHardwareKeyboard(): boolean {
-  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: fine)').matches;
 }

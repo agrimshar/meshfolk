@@ -34,7 +34,7 @@ describe('weak ties', () => {
     // Kai asks Agrim; Agrim may not pass Kai on to Priya, his weak tie.
     const id = await kai.api.createIntroRequest({ mutual_id: agrim.id, message: 'Anyone for fundraising?', tags: ['fundraising'] });
     expect((await agrim.api.getVouchCandidates(id)).map((c) => c.id)).not.toContain(priya.id);
-    await expectApiError(agrim.api.submitVouch({ request_id: id, target_id: priya.id, note: 'x' }), 'not_allowed');
+    await expectApiError(agrim.api.submitVouch({ request_id: id, targets: [{ target_id: priya.id, note: 'x' }] }), 'not_allowed');
   });
 
   it('never a second hop path: not through the weak tie, not to the weak tie\'s contacts', async () => {
@@ -63,7 +63,8 @@ describe('weak ties', () => {
       const { token } = await priya.api.createQrToken();
       return agrim.api.redeemQrToken(token);
     })();
-    expect(connected.bio).toBeNull(); // Priya never wrote one in this test
+    expect(connected.outcome).toBe('upgraded');
+    expect(connected.contact.bio).toBeNull(); // Priya never wrote one in this test
     const profile = await agrim.api.getProfile(priya.id);
     expect(profile).toMatchObject({ kind: 'met', introduced_by_name: null, intro_conversation_id: null });
     expect((await agrim.api.getNetwork()).find((c) => c.id === priya.id)?.closeness_rank).not.toBeNull();

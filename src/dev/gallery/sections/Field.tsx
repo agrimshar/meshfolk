@@ -2,9 +2,40 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { Field } from '@/components';
+import { cutAtWord, speechCopy, useSpeechInput, type SpeechInput, type SpeechPhase } from '@/lib/speech';
 
 import { defineSection } from '../types';
 import { Sample } from '../ui';
+
+const noop = () => {};
+
+/** A still SpeechInput for one state of the mic (no recognizer runs). */
+function still(phase: SpeechPhase, transcript: string | null = null, blocked = false): SpeechInput {
+  const busy = phase === 'starting' || phase === 'listening' || phase === 'stopping' || phase === 'tidying';
+  return { available: phase !== 'off', phase, transcript, blocked, busy, toggle: noop, openSettings: noop, copy: speechCopy };
+}
+
+/** The tidy step without the server: waits 1.5 s, then cuts to 120 characters. */
+const fakeTidy = (words: string) => new Promise<string>((resolve) => setTimeout(() => resolve(cutAtWord(words, 120)), 1500));
+
+/** The real hook: the browser's recognizer on the web (tests replace it), none in Expo Go. */
+function LiveSpeechSample() {
+  const [text, setText] = useState('');
+  const speech = useSpeechInput({ onResult: setText, tidy: fakeTidy });
+  return (
+    <Field
+      value={text}
+      onChangeText={setText}
+      multiline
+      rows={4}
+      maxLength={120}
+      showCount
+      hint="One sentence is enough."
+      accessibilityLabel="Live voice sample"
+      speech={speech}
+    />
+  );
+}
 
 function FieldSection() {
   const [name, setName] = useState('Priya');
@@ -44,6 +75,59 @@ function FieldSection() {
       </Sample>
       <Sample label="line (Add tag)">
         <Field value={tag} onChangeText={setTag} variant="line" accessibilityLabel="Tag" />
+      </Sample>
+      <Sample label="filled, mic idle (Onboarding sentence)">
+        <Field
+          value={sentence}
+          onChangeText={setSentence}
+          multiline
+          rows={4}
+          hint="One sentence is enough."
+          accessibilityLabel="What can people come to you for"
+          speech={still('idle')}
+        />
+      </Sample>
+      <Sample label="filled, mic listening (words stream in)">
+        <Field
+          value=""
+          onChangeText={noop}
+          multiline
+          rows={4}
+          hint="One sentence is enough."
+          accessibilityLabel="Listening sample"
+          speech={still('listening', "I've raised two seed rounds and I'm good at pitch")}
+        />
+      </Sample>
+      <Sample label="line, mic tidying (Edit sentence)">
+        <Field
+          value={sentence}
+          onChangeText={noop}
+          variant="line"
+          multiline
+          rows={3}
+          maxLength={120}
+          showCount
+          hint="One sentence. Your tags follow it."
+          accessibilityLabel="Tidying sample"
+          speech={still('tidying', "I've raised two seed rounds and I'm good at pitch decks and talking to investors")}
+        />
+      </Sample>
+      <Sample label="line, microphone access off (iOS, Android)">
+        <Field
+          value={sentence}
+          onChangeText={noop}
+          variant="line"
+          multiline
+          rows={3}
+          maxLength={120}
+          showCount
+          hint="One sentence. Your tags follow it."
+          accessibilityLabel="Blocked sample"
+          speech={still('off', null, true)}
+        />
+      </Sample>
+      <Sample label="live: useSpeechInput with a 1.5 s stand-in tidy">
+        <LiveSpeechSample />
       </Sample>
       <Sample label="line, drafted (Ask message)">
         <Field

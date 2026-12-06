@@ -1,14 +1,20 @@
-// Pure copy and view models for the profile menu (38), Report (39) and Block (40). Word for
-// word from the frames, with the person's first name in place of "Sam".
-import type { ReportReason } from '@/lib/api.types';
+// Pure copy and view models for the profile menu (38), Report (39), Block (40), Remove from
+// network (fixes F20) and the Blocked screen (F7). Word for word from the frames and the fixes
+// handoff, with the person's first name in place of "Sam"; lines marked "decided" are not
+// drawn and not in the handoff.
+import type { ApiErrorCode, ReportReason } from '@/lib/api.types';
 
 /** Report note: at most 500 characters (reports.note). */
 export const MAX_REPORT_NOTE = 500;
 
-/** The menu behind "More" on a Connection profile (38). */
+/**
+ * The menu behind "More" on a Connection profile (38), and the person items of the direct chat
+ * menu (F14). F20 puts "Remove from network" first, in the normal text colour.
+ */
 export function profileMenuCopy(name: string) {
   return {
     title: name,
+    remove: { label: 'Remove from network', sub: 'Quietly, without blocking.' },
     report: { label: `Report ${name}`, sub: 'Only the meshfolk team sees a report.' },
     block: { label: `Block ${name}`, sub: `${name} leaves your network and can't reach you.` },
     cancel: 'Cancel',
@@ -41,6 +47,91 @@ export function blockCopy(name: string) {
     confirm: 'Block',
     cancel: 'Cancel',
   } as const;
+}
+
+/** The Report popup after report_user succeeded (F6). `alsoBlocked` adds the second line. */
+export function reportSentCopy(name: string, alsoBlocked: boolean) {
+  return {
+    title: 'Report sent',
+    body: `Thanks. Only the meshfolk team sees it. ${name} isn't told.`,
+    blocked: alsoBlocked ? `You've also blocked ${name}.` : null,
+    done: 'Done',
+  } as const;
+}
+
+/** F6: the report failed and a new try can work. The button then reads "Try again". */
+export const REPORT_FAILED_LINE = "Couldn't send the report. Try again.";
+export const REPORT_RETRY_LABEL = 'Try again';
+
+/**
+ * The line under a failed report (F6). The report step: "Couldn't send the report. Try
+ * again." (handoff), except where errors.ts has a line that says why and what to do: network
+ * ("You're offline. Try again when you're back."), rate_limited ("You've sent a lot of
+ * reports this hour. Try again later.") and invalid_input ("Keep the note under 500
+ * characters."). The block step (the
+ * report is stored, the block failed): "Report sent. " and the block's line.
+ */
+export function reportFailureLine(step: 'report' | 'block', code: ApiErrorCode, line: string): string {
+  if (step === 'block') return reportErrorLine('block', line);
+  return code === 'network' || code === 'rate_limited' || code === 'invalid_input' ? line : REPORT_FAILED_LINE;
+}
+
+/** Remove from network (F20). The popup is the confirm: two radio rows, the first selected. */
+export function removeCopy(name: string) {
+  return {
+    title: `Remove ${name}?`,
+    modes: [
+      {
+        both: false,
+        label: 'Only from my network',
+        sub: `You stop seeing ${name}. ${name} still sees you and can message you.`,
+      },
+      {
+        both: true,
+        label: 'For both of us',
+        sub: `You leave each other's networks. ${name} isn't told, but you'll be gone from theirs. Scan in person to reconnect.`,
+      },
+    ],
+    confirm: 'Remove',
+    cancel: 'Cancel',
+    /** The toast after a removal. */
+    done: `Removed ${name}.`,
+  } as const;
+}
+
+/** The Blocked screen (F7), from the "Blocked" row on Your profile. */
+export const blockedCopy = {
+  title: 'Blocked',
+  back: 'Back',
+  body: "They can't find, message or ask you. They aren't told.",
+  empty: 'Nobody blocked.',
+  unblock: 'Unblock',
+  /** The toast after an unblock. */
+  unblocked: 'Unblocked. Scan in person to connect again.',
+} as const;
+
+/** One row on the Blocked screen: avatar, first name, an outlined "Unblock" pill ("Unblock Sam"). */
+export type BlockedRowVM = {
+  id: string;
+  firstName: string;
+  face: number;
+  unblockLabel: string;
+  accessibilityLabel: string;
+};
+
+export function blockedRow(p: { id: string; first_name: string; avatar: number }): BlockedRowVM {
+  return {
+    id: p.id,
+    firstName: p.first_name,
+    face: p.avatar,
+    unblockLabel: blockedCopy.unblock,
+    accessibilityLabel: `${blockedCopy.unblock} ${p.first_name}`,
+  };
+}
+
+/** The "Blocked" row on Your profile: the count as "2"; null (no row) at 0 or before the list loads. */
+export function blockedCount(list: readonly unknown[] | undefined): string | null {
+  return list && list.length > 0 ? String(list.length) : null;
 }
 
 /**

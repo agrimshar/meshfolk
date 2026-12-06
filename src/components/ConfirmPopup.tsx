@@ -23,7 +23,7 @@ export type ConfirmPopupProps = {
   cancelLabel: string;
   /** Between the body and the buttons: the Vouch note draft field. */
   children?: ReactNode;
-  /** Light haptic on confirm. Vouch only. */
+  /** Light haptic on confirm. Default: the Button rule (on for primary, off for ink). */
   confirmHaptic?: boolean;
   /** The confirm is in flight: spinner on the confirm button, scrim and Android back stop closing. */
   loading?: boolean;
@@ -52,7 +52,7 @@ export function ConfirmPopup({
   confirmVariant = 'ink',
   cancelLabel,
   children,
-  confirmHaptic = false,
+  confirmHaptic,
   loading = false,
 }: ConfirmPopupProps) {
   return (

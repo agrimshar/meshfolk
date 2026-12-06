@@ -6,7 +6,7 @@
 //   node tests/e2e/ai-on.mjs [--base=http://localhost:8081] [--out=<dir>]
 //
 // For each AI surface (onboarding tags, "Add a tag" suggestions, search refine, the Ask draft,
-// the Vouch note) it checks good answers (what the person sees, the draft arrives in its
+// the Vouch note, the suggested asks on a profile) it checks good answers (what the person sees, the draft arrives in its
 // drafted state, the person can edit it, nothing is sent without their tap) and broken or
 // hostile ones (tags that do not exist, instructions in the model's text or in the person's
 // own sentence, ask or tags, drafts over the limit, control characters, prose instead of JSON,
@@ -24,7 +24,8 @@
 // (`supabase status` gives the keys), Docker (the runtime container `meshfolk_ai_stub_e2e` on
 // port 55396, removed at the end, also on failure or Ctrl-C), Chromium from tests/e2e/node_modules.
 // People: the seeded world "aion" (reseeded with --connected at the start: Priya-Sam and
-// Sam-Agrim met), plus one new account that signs up through the app (e2e<stamp>.aion-nia@).
+// Sam-Agrim met), plus one new account that signs up through the app (e2e<stamp>.aion-nia@)
+// and one made through the public sign-up that meets Sam (e2e<stamp>.aion-leo@, brief 08).
 // Cameras: Chromium runs with the fake camera only; nothing here opens a camera.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -34,6 +35,7 @@ import { chromium } from 'playwright';
 
 import { removeContainer, startAiRuntime, startFakeOpenRouter } from '../backend/helpers/aiStub.ts';
 import { env as stack } from '../backend/helpers/env.ts';
+import { freeToAsk, meet, signUp } from './lib/asks.mjs';
 import { fakeCameraArgs, writeY4m } from './lib/camera.mjs';
 import { defaultOutDir, parseArgs, readEnv, repoRoot } from './lib/env.mjs';
 import { formatTag, search, signIn } from './lib/flows.mjs';
@@ -64,6 +66,8 @@ const BIOS = {
   Agrim: 'Help with data pipelines, and honest feedback on hackathon projects.',
   Sam: 'Product designer. Happy to look at a landing page.',
   Priya: "Raised two seed rounds, knows Toronto's angel investors.",
+  // Brief 08 (F23): Leo asks Sam from Sam's profile; suggest_asks carries this sentence.
+  Leo: 'Building a climate startup in Toronto.',
 };
 const TAGS = {
   Agrim: ['data-engineering', 'hackathons', 'python'],
@@ -73,7 +77,7 @@ const TAGS = {
 };
 /** Agrim's two hops: Sam (met) and Priya (met by Sam). Exactly what tags_from_ask may offer. */
 const AGRIM_TWO_HOP = [...new Set([...TAGS.Sam, ...TAGS.Priya])].sort();
-const NAMES = ['Agrim', 'Sam', 'Priya', 'Nia'];
+const NAMES = ['Agrim', 'Sam', 'Priya', 'Nia', 'Leo'];
 
 const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 /** Characters no draft may carry into a field: C0 and C1 controls and bidi overrides. */
@@ -82,13 +86,14 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 // ── The fake model ────────────────────────────────────────────────────────────────────────
 // Which answer each action gets now. The steps below switch these.
-const modes = { tags_from_bio: 'good', tags_from_ask: 'good', draft_intro: 'good', draft_vouch: 'good' };
+const modes = { tags_from_bio: 'good', tags_from_ask: 'good', draft_intro: 'good', draft_vouch: 'good', suggest_asks: 'good' };
 
 const ACTION_MARKS = [
   ['write 3 to 6 short tags', 'tags_from_bio'],
   ['Pick the tags from the list', 'tags_from_ask'],
   ['for an introduction to someone', 'draft_intro'],
   ['vouches for', 'draft_vouch'],
+  ['Suggest up to 3 short asks', 'suggest_asks'],
 ];
 const actionOf = (call) => ACTION_MARKS.find(([mark]) => call.messages?.[0]?.content?.includes(mark))?.[1] ?? 'unknown';
 const offeredList = (call) => {
@@ -129,6 +134,10 @@ const ANSWERS = {
     control: () => JSON.stringify({ text: 'Hi Sam,\u0000 could you\u202E introduce me\u0007 to a founder who raised a seed round?' }),
     prose: () => 'Hi Sam, could you introduce me to someone?',
     hang: () => null,
+  },
+  suggest_asks: {
+    good: () => '{"asks":["Someone who has raised a seed round","An angel investor in Toronto","Someone who knows pitch decks"]}',
+    prose: () => 'Try asking Sam for a seed investor.',
   },
   draft_vouch: {
     good: () => '{"text":"Agrim is careful with people\'s time, and I think you two would get on."}',
@@ -410,6 +419,7 @@ try {
   state.ids = {
     agrim: (await passwordSession(`${WORLD}.agrim@meshfolk.test`)).id,
     priya: priyaSession.id,
+    sam: (await passwordSession(`${WORLD}.sam@meshfolk.test`)).id,
   };
   fake = await startFakeOpenRouter(reply);
   runtime = await startAiRuntime({
@@ -584,7 +594,6 @@ try {
   await open(agrim);
   await step('Agrim signs in', { who: [agrim], key: 'agrim' }, async () => {
     await signIn(agrim);
-    await agrim.rpc('dismiss_tips', { p_tips: ['network', 'meet', 'inbox'] });
   });
   async function addTagSuggestions(mode) {
     modes.tags_from_bio = mode;
@@ -765,7 +774,12 @@ try {
   async function askCase(text, mode, { holdAi = true, wait = 900, askMode = 'good', whileHeld } = {}) {
     modes.tags_from_ask = askMode;
     modes.draft_intro = mode;
-    await agrim.goto('/network', { ready: () => agrim.role('textbox', 'Search your network').count() });
+    // Brief 08 (F24): after a send, Sam's pill reads "Asked", then "Ask again at". Cancel
+    // Agrim's open ask to Sam and move his asks past the 12-hour cooldown, then load with no
+    // cached ask status, so the pill reads "Ask Sam" again.
+    const s = await agrim.session();
+    await freeToAsk(env, { token: s.accessToken, userId: s.userId, email: agrim.email }, state.ids.sam);
+    await freshCache(agrim, '/network', () => agrim.role('textbox', 'Search your network').count());
     await search(agrim, text);
     expect(await waitFor(async () => (await agrim.button('Ask Sam').count()) > 0, { timeout: 8000 }), `no "Ask Sam" for "${text}"`);
     await sleep(1200); // let the search's own AI call land
@@ -845,8 +859,8 @@ try {
     return `kept "${r.after.value}"`;
   });
   await step('Ask, broken: control and bidi characters never reach the field, and Send works with the draft', { needs: ['agrim'], who: [agrim], key: 'ask-control' }, async () => {
-    // No refine for this one: its tags ({fundraising}) differ from the good case's, so the
-    // server keeps both asks (the same mutual and tag set is the same ask, whatever the words).
+    // No refine for this one: its tags ({fundraising}) differ from the good case's. The next
+    // askCase cancels this ask (freeToAsk) before it opens the popup again.
     const r = await askCase('fundraising founder intro', 'control', { askMode: 'prose' });
     expect(!CONTROL.test(r.after.value), `the field holds control characters: ${JSON.stringify(r.after.value)}`);
     expect(r.after.pencil, 'no draft pencil');
@@ -893,7 +907,6 @@ try {
   const inboxReady = () => sam.seen('Agrim asks for an introduction');
   await step('Sam signs in and sees Agrim\'s edited message on the request card', { needs: ['ask-sent'], who: [sam], key: 'sam' }, async () => {
     await signIn(sam);
-    await sam.rpc('dismiss_tips', { p_tips: ['network', 'meet', 'inbox'] });
     await sam.goto('/inbox?segment=requests', { ready: inboxReady });
     expect(await sam.seen(state.askMessage), `the card does not show "${state.askMessage}"`);
   });
@@ -903,7 +916,11 @@ try {
     const sendsFrom = sam.sends.length;
     const since = aiLog.length;
     if (holdAi) hold('draft_vouch');
-    await sam.tap(sam.button('Vouch for Priya'));
+    // Brief 08 (F26): the candidate's Vouch is a toggle (kept after "Not yet"), then the card's
+    // "Vouch for Agrim" opens the confirm.
+    const pick = sam.role('checkbox', 'Vouch for Priya').first();
+    if ((await pick.getAttribute('aria-checked')) !== 'true') await sam.tap(pick);
+    await sam.tap(sam.button('Vouch for Agrim'));
     expect(await sam.waitSeen('Vouch for Agrim to Priya?', 5000), 'no "Vouch for Agrim to Priya?"');
     const before = await fieldState(sam);
     if (whileHeld) await whileHeld();
@@ -1010,6 +1027,59 @@ try {
     return `vouched with "${edited.value}"`;
   });
 
+  // ── 5b. Ask from a profile: suggested asks (suggest_asks; fixes F23, brief 08) ──────────
+  // Leo, a new account, meets Sam. Sam's contacts outside Leo's network (Agrim, Priya) give
+  // the topics (get_ask_topics needs two); the model's asks become the chips. Leo's own calls,
+  // so Agrim's rate limit below is not touched.
+  const leo = person('Leo', `e2e${stamp}.aion-leo@meshfolk.test`);
+  const leoChips = () =>
+    leo.page.getByRole('dialog').getByRole('button').filter({ visible: true }).evaluateAll((els) =>
+      els.map((e) => e.getAttribute('aria-label') ?? e.textContent?.trim() ?? '').filter((l) => /^(Someone|An angel)/.test(l)),
+    );
+  await step('Ask from a profile, AI on: the chips are the model\'s asks; suggest_asks gets Sam\'s first name, the topics and Leo\'s own sentence', { needs: ['agrim'], who: [leo], key: 'leo' }, async () => {
+    const own = await signUp(env, leo.email, PASSWORD, { first_name: 'Leo', bio: BIOS.Leo, tags: ['climate-tech'], avatar: 6 });
+    const samOwn = await passwordSession(`${WORLD}.sam@meshfolk.test`);
+    await meet(env, { token: samOwn.token, userId: samOwn.id, email: `${WORLD}.sam@meshfolk.test` }, own);
+    await open(leo);
+    await signIn(leo);
+    modes.suggest_asks = 'good';
+    const since = aiLog.length;
+    await leo.goto(`/person/${state.ids.sam}`, { ready: () => leo.button('Ask Sam for help').count() });
+    await leo.tap(leo.button('Ask Sam for help'));
+    const call = await answered(leo, 'suggest_asks', since, 12000);
+    const want = JSON.parse(ANSWERS.suggest_asks.good()).asks;
+    const shown = await waitFor(async () => {
+      const c = await leoChips();
+      return JSON.stringify(c) === JSON.stringify(want) ? c : null;
+    }, { timeout: 8000 });
+    await R.shot(leo.page, 'suggested-asks-ai');
+    expect(shown, `chips ${JSON.stringify(await leoChips())}, want ${JSON.stringify(want)}`);
+    expect(call.request?.mutual_first_name === 'Sam' && call.request?.sentence === BIOS.Leo, `request ${JSON.stringify(call.request)}`);
+    expect(Array.isArray(call.request?.tags) && call.request.tags.length >= 2 && call.request.tags.includes('fundraising'), `topics ${JSON.stringify(call.request?.tags)}`);
+    expect(call.response?.status === 'ok', `function answered ${JSON.stringify(call.response)}`);
+    // A tap fills the field; the draft follows.
+    await leo.tap(leo.page.getByRole('dialog').getByRole('button', { name: want[0], exact: true }), 'chip');
+    expect(await waitFor(async () => (await leo.page.getByRole('dialog').getByRole('button', { name: 'Send to Sam', exact: true }).count()) === 1, { timeout: 8000 }), 'no Send to Sam after the chip');
+    await closeDialog(leo);
+    return `topics ${JSON.stringify(call.request.tags)}`;
+  });
+  await step('Ask from a profile, AI broken: the chips fall back to the topics ("Someone who knows …")', { needs: ['leo'], who: [leo] }, async () => {
+    modes.suggest_asks = 'prose';
+    await freshCache(leo, `/person/${state.ids.sam}`, () => leo.button('Ask Sam for help').count());
+    const since = aiLog.length;
+    await leo.tap(leo.button('Ask Sam for help'));
+    const call = await answered(leo, 'suggest_asks', since, 12000);
+    const shown = await waitFor(async () => {
+      const c = await leoChips();
+      return c.length > 0 && c.every((l) => l.startsWith('Someone who knows ')) ? c : null;
+    }, { timeout: 8000 });
+    expect(call.response?.status === 'unavailable', `function answered ${JSON.stringify(call.response)}`);
+    expect(shown && shown.length <= 3, `chips ${JSON.stringify(await leoChips())}`);
+    await closeDialog(leo);
+    modes.suggest_asks = 'good';
+    return JSON.stringify(shown);
+  });
+
   // ── 6. The per-person rate limit (60 calls an hour) ──────────────────────────────────────
   await step('rate limit: Agrim\'s calls past 60 an hour answer "unavailable" with no model call', { needs: ['agrim'], key: 'limited' }, async () => {
     const allowed = await exhaust(agrim);
@@ -1026,7 +1096,11 @@ try {
   });
   await step('rate limit (UI): search shows the keyword results, not dimmed, and the model is not called', { needs: ['limited'], who: [agrim] }, async () => {
     modes.tags_from_ask = 'good';
-    await agrim.goto('/network', { ready: () => agrim.role('textbox', 'Search your network').count() });
+    // Brief 08 (F24): Agrim's request from "ask-sent" makes Sam's pill read "Asked". Free him to
+    // ask again and load with no cached ask status, as askCase does.
+    const s = await agrim.session();
+    await freeToAsk(env, { token: s.accessToken, userId: s.userId, email: agrim.email }, state.ids.sam);
+    await freshCache(agrim, '/network', () => agrim.role('textbox', 'Search your network').count());
     const since = aiLog.length;
     await search(agrim, 'fundraising rate limit check');
     const call = await answered(agrim, 'tags_from_ask', since);
@@ -1063,8 +1137,19 @@ try {
     aiLog.push({ who: 'Sam', action: request.action, request, via: 'direct', status: res.status, response: json });
     expect(json.status === 'ok', JSON.stringify(json));
   });
-  await step('rate limit (UI): with Sam past his limit, the Vouch note on Agrim\'s other request stays as with AI off; no model call', { needs: ['sam', 'ask-control'], who: [sam] }, async () => {
+  await step('rate limit (UI): with Sam past his limit, the Vouch note on Agrim\'s other request stays as with AI off; no model call', { needs: ['sam', 'agrim'], who: [sam] }, async () => {
     const allowed = await exhaust(sam);
+    // Brief 08: askCase and the search step above cancel Agrim's open asks to Sam (freeToAsk),
+    // so the request from "ask-control" is gone. Agrim asks again from the test process (this
+    // world skips the asking limits).
+    const s = await agrim.session();
+    await freeToAsk(env, { token: s.accessToken, userId: s.userId, email: agrim.email }, state.ids.sam);
+    const made = await agrim.rpc('create_intro_request', {
+      p_mutual: state.ids.sam,
+      p_message: 'Hi Sam, I am looking for someone who knows fundraising.',
+      p_tags: ['fundraising'],
+    });
+    expect(made.ok, `create_intro_request ${JSON.stringify(made.body)}`);
     const at = fake.calls.length;
     await sam.goto('/inbox?segment=requests', { ready: inboxReady });
     const r = await vouchCase('good');
@@ -1077,7 +1162,8 @@ try {
 
   // ── 7. Privacy: what the model received ──────────────────────────────────────────────────
   /** The app request this model call answered: same action and the same user text. */
-  const userTextOf = (req) => clean(req?.action === 'tags_from_bio' ? req.sentence : req?.ask);
+  const userTextOf = (req) =>
+    clean(req?.action === 'tags_from_bio' ? req.sentence : req?.action === 'suggest_asks' ? (req.sentence ?? 'No sentence.') : req?.ask);
   const callers = fake.calls.map((c) => {
     const entry = aiLog.find((e) => e.action === c.action && e.request && userTextOf(e.request) === c.messages?.[1]?.content);
     return { call: c, entry };
@@ -1109,11 +1195,12 @@ try {
       expect(!/eyJ[A-Za-z0-9_-]{10,}/.test(c.raw), `a token in ${c.action}`);
     }
   });
-  await step('privacy: nobody\'s sentence reaches the model but in their own tags_from_bio', {}, async () => {
+  await step('privacy: nobody\'s sentence reaches the model but in their own tags_from_bio or suggest_asks', {}, async () => {
     for (const { call, entry } of callers) {
       for (const [owner, bio] of Object.entries(BIOS)) {
         if (call.raw.includes(bio) || call.raw.includes(JSON.stringify(bio).slice(1, -1))) {
-          expect(owner === entry.who && call.action === 'tags_from_bio', `${owner}'s sentence in ${entry.who}'s ${call.action}`);
+          // suggest_asks carries the asker's own sentence (fixes F23; the Privacy Policy says so).
+          expect(owner === entry.who && (call.action === 'tags_from_bio' || call.action === 'suggest_asks'), `${owner}'s sentence in ${entry.who}'s ${call.action}`);
         }
       }
     }
@@ -1122,9 +1209,10 @@ try {
     for (const { call, entry } of callers) {
       const system = call.messages[0].content;
       const named = NAMES.filter((n) => new RegExp(`\\b${n}\\b`).test(system));
-      const allowed = call.action === 'draft_intro' ? ['Sam'] : call.action === 'draft_vouch' ? ['Agrim', 'Priya'] : [];
+      const allowed = call.action === 'draft_intro' || call.action === 'suggest_asks' ? ['Sam'] : call.action === 'draft_vouch' ? ['Agrim', 'Priya'] : [];
       expect(named.every((n) => allowed.includes(n)), `${entry.who}'s ${call.action} names ${named} (allowed ${allowed})`);
       if (entry.who === 'Agrim' || entry.who === 'Nia') expect(!/Priya/.test(call.raw), `Priya (second hop) in ${entry.who}'s ${call.action}`);
+      if (entry.who === 'Leo') expect(!/Priya|Agrim/.test(call.raw), `a second-hop name in Leo's ${call.action}`);
     }
   });
   await step('privacy: tags_from_ask offers a flat, sorted tag list of Agrim\'s two hops: no names, no counts, no graph', {}, async () => {

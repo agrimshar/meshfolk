@@ -10,10 +10,14 @@ import {
 } from 'react';
 import { Platform, TextInput, View, type LayoutChangeEvent, type TextInputProps } from 'react-native';
 
+import type { SpeechInput } from '@/lib/speech';
 import { useTheme, type ColorToken } from '@/theme';
 
+import { Button } from './Button';
 import { Icon } from './Icon';
 import { icons } from './icons';
+import { MicButton } from './MicButton';
+import { usePopupKeys } from './popupKeys';
 import { Text } from './Text';
 
 /**
@@ -32,6 +36,7 @@ import { Text } from './Text';
  *   (45, rows 3), Report note (39, rows 2). With `drafted` it also shows the draft's
  *   pencil (same place and size; `on-surface-variant`, opacity 0.6) and paddingRight 48:
  *   the Ask message (20) is drafted text. Background, ring and text colour stay.
+ *   In a popup, a single-line Field with no onSubmitEditing presses the popup's filled button on Return (returnKeyType "done").
  * - draft (.mf-field--draft in .mf-draft): `secondary-container` with
  *   on-secondary-container text, paddingRight 48, and icons.edit at 18px
  *   (on-secondary-container, opacity 0.6) absolute top 16 right 16. While `drafted` is
@@ -42,6 +47,18 @@ import { Text } from './Text';
  * <Text variant="caption" color="onSurfaceVariant">{hint}</Text>; with `showCount`
  * the row is space-between with "{length} / {maxLength}" on the right ("68 / 120").
  * `error` replaces the hint text, in `error` colour, and is announced (role alert).
+ *
+ * Voice input (`speech`, from useSpeechInput in src/lib/speech; fixes handoff F5, F23): the
+ * MicButton sits inside the field on the right, absolute top 4 right 4 (space-1), and the
+ * text keeps paddingRight 56 (space-14) clear of its 48px target. It shows while
+ * `speech.available`. While `speech.transcript` is not null (listening, stopping, tidying)
+ * the field shows the transcript instead of `value`, in on-surface-variant, and cannot be
+ * typed in; the counter hides. While tidying, the hint row reads `speech.copy.tidying`
+ * ("Tidying…"). With a speech prop the hint text is a polite live region. With
+ * `speech.blocked` (iOS, Android) a row under the hint holds <Text variant="caption"
+ * color="onSurfaceVariant">"Microphone access is off"</Text> and a text Button (size sm)
+ * "Open Settings". The pencil and the mic never share a field: with `drafted` the pencil
+ * shows and the mic does not.
  *
  * Accessibility labels from the frames, word for word: "First name",
  * "What can people come to you for", "Tag", "Your message to Sam, drafted for you. Edit
@@ -66,6 +83,7 @@ export type FieldProps = Pick<
   | 'onBlur'
   | 'onFocus'
   | 'submitBehavior'
+  | 'editable'
 > & {
   /** The input itself, to move focus to it (the next field after Return). React 19: a plain prop. */
   ref?: Ref<TextInputRef>;
@@ -84,6 +102,8 @@ export type FieldProps = Pick<
   maxLength?: number;
   /** Show "{length} / {maxLength}" at the right of the hint row. Needs maxLength. */
   showCount?: boolean;
+  /** Voice input: useSpeechInput's result, whole. Draws the mic and its states (see above). */
+  speech?: SpeechInput;
 };
 
 export type TextInputRef = ComponentRef<typeof TextInput>;
@@ -142,23 +162,38 @@ export function Field({
   onBlur,
   onFocus,
   submitBehavior,
+  editable,
+  speech,
   ref,
 }: FieldProps): ReactNode {
   const theme = useTheme();
   const inputRef = useRef<TextInputRef>(null);
   useImperativeHandle(ref, () => inputRef.current as TextInputRef, []);
-  const grow = useWebAutoGrow(inputRef, value, multiline);
+  const popupKeys = usePopupKeys();
+  // In a popup, a single-line field with no submit of its own presses the popup's filled button.
+  const popupSubmit =
+    popupKeys && !multiline && !onSubmitEditing
+      ? () => {
+          popupKeys.submit();
+        }
+      : undefined;
+  // While the mic hears and tidies, the field shows the words instead of its value.
+  const heard = speech?.transcript ?? null;
+  const shown = heard ?? value;
+  const grow = useWebAutoGrow(inputRef, shown, multiline);
 
   // A draft that has been edited is a plain filled field.
   const look: 'filled' | 'line' | 'draft' = variant === 'draft' && !drafted ? 'filled' : variant;
-  const textColor: ColorToken = look === 'draft' ? 'onSecondaryContainer' : 'onSurface';
+  const textColor: ColorToken =
+    heard !== null ? 'onSurfaceVariant' : look === 'draft' ? 'onSecondaryContainer' : 'onSurface';
   // The pencil shows on a draft, and on a drafted line field (Ask message).
   const pencil: ColorToken | null =
     look === 'draft' ? 'onSecondaryContainer' : look === 'line' && drafted ? 'onSurfaceVariant' : null;
+  const mic = speech && !pencil && speech.available ? speech : null;
   const minHeight = multiline ? rows * LINE + 2 * theme.space[4] : theme.space[14];
 
-  const counting = showCount && maxLength !== undefined;
-  const message = error || hint;
+  const counting = showCount && maxLength !== undefined && heard === null;
+  const message = speech?.phase === 'tidying' ? speech.copy.tidying : error || hint;
 
   return (
     <View>
@@ -173,8 +208,9 @@ export function Field({
       >
         <TextInput
           ref={inputRef}
-          value={value}
+          value={shown}
           onChangeText={onChangeText}
+          editable={heard === null && editable !== false}
           accessibilityLabel={accessibilityLabel}
           placeholder={placeholder}
           placeholderTextColor={theme.colors.onSurfaceVariant}
@@ -186,8 +222,8 @@ export function Field({
           autoCorrect={autoCorrect}
           keyboardType={keyboardType}
           secureTextEntry={secureTextEntry}
-          returnKeyType={returnKeyType}
-          onSubmitEditing={onSubmitEditing}
+          returnKeyType={returnKeyType ?? (popupSubmit ? 'done' : undefined)}
+          onSubmitEditing={onSubmitEditing ?? popupSubmit}
           submitBehavior={submitBehavior}
           textContentType={textContentType}
           onBlur={onBlur}
@@ -201,7 +237,7 @@ export function Field({
               minHeight,
               height: grow.height,
               padding: theme.space[4],
-              paddingRight: pencil ? theme.space[12] : theme.space[4],
+              paddingRight: pencil ? theme.space[12] : mic ? theme.space[14] : theme.space[4],
               borderRadius: theme.radius.md,
               // The design draws no focus outline on a field.
               outlineStyle: 'solid',
@@ -218,6 +254,15 @@ export function Field({
             <Icon icon={icons.edit} size="sm" color={pencil} />
           </View>
         ) : null}
+        {mic ? (
+          <MicButton
+            phase={mic.phase}
+            onPress={mic.toggle}
+            label={mic.copy.dictate}
+            stopLabel={mic.copy.stop}
+            style={{ position: 'absolute', top: theme.space[1], right: theme.space[1] }}
+          />
+        ) : null}
       </View>
       {message || counting ? (
         <View
@@ -232,8 +277,9 @@ export function Field({
           {message ? (
             <Text
               variant="caption"
-              color={error ? 'error' : 'onSurfaceVariant'}
-              accessibilityRole={error ? 'alert' : undefined}
+              color={error && speech?.phase !== 'tidying' ? 'error' : 'onSurfaceVariant'}
+              accessibilityRole={error && speech?.phase !== 'tidying' ? 'alert' : undefined}
+              accessibilityLiveRegion={speech ? 'polite' : undefined}
               style={{ flexShrink: 1 }}
             >
               {message}
@@ -246,6 +292,22 @@ export function Field({
               {`${value.length} / ${maxLength}`}
             </Text>
           ) : null}
+        </View>
+      ) : null}
+      {speech?.blocked ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: theme.space[2],
+            marginTop: theme.space[1],
+          }}
+        >
+          <Text variant="caption" color="onSurfaceVariant" style={{ flexShrink: 1 }}>
+            {speech.copy.micOff}
+          </Text>
+          <Button variant="text" size="sm" label={speech.copy.openSettings} onPress={speech.openSettings} />
         </View>
       ) : null}
     </View>

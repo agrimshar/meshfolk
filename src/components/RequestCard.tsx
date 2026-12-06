@@ -8,6 +8,7 @@ import { Button } from './Button';
 import { NoteBlock } from './NoteBlock';
 import { PersonRow } from './PersonRow';
 import { Text } from './Text';
+import { ToggleButton } from './ToggleButton';
 
 /**
  * One introduction request that needs an answer, as a full card in Inbox (.mf-req,
@@ -26,13 +27,17 @@ import { Text } from './Text';
  * - Actions row, 8px gap, 16px above, each button flex 1: Button tonal "Ignore" (opens
  *   the Ignore confirm), Button primary "Accept" with haptic (no confirm).
  *
- * role 'mutual' (Sam, 22):
+ * role 'mutual' (Sam, 22; fixes F26: up to 3 people):
  * - Avatar: the requester's face. Title "{requester} asks for an introduction". Meta,
  *   always: "Only you see who you might pick".
  * - Then one compact PersonRow per candidate (first has no divider): Avatar, first name,
- *   formatTagLine(tags), trailing Button sm primary "Vouch" with haptic, label
- *   "Vouch for {candidate}". Calls onVouch(candidate.id), which opens the Vouch confirm.
- * - Actions row, 16px above: Button tonal "Pass", flex 1 (opens the Pass confirm).
+ *   formatTagLine(tags), trailing <ToggleButton label "Vouch"> (filled while picked),
+ *   label "Vouch for {candidate}". Calls onToggle(candidate.id); the hook keeps `picked`
+ *   (at most 3; a 4th tap shows the toast "Pick up to 3").
+ * - Actions, a column, 8px gap, 16px above: Button primary block `vouchLabel` ("Vouch for
+ *   Agrim", "Vouch for Agrim (2)"), disabled until someone is picked, light haptic; it
+ *   calls onVouch(), which opens the Vouch confirm. Then Button tonal block "Pass" (opens
+ *   the Pass confirm). No candidates: only Pass.
  *
  * `pending` dims nothing; it shows a spinner on the button whose answer is in flight.
  *
@@ -58,7 +63,13 @@ export type RequestCardProps =
       requester: RequestPerson;
       ask: string;
       candidates: (RequestPerson & { tags: string[] })[];
-      onVouch: (candidateId: string) => void;
+      /** The candidates picked so far, by id (fixes F26). */
+      picked: readonly string[];
+      onToggle: (candidateId: string) => void;
+      /** "Vouch for Agrim", or "Vouch for Agrim (2)" with more than one picked. */
+      vouchLabel: string;
+      /** Opens the Vouch confirm for everyone picked. */
+      onVouch: () => void;
       onPass: () => void;
     };
 
@@ -118,18 +129,20 @@ export function RequestCard(props: RequestCardProps) {
               // 22-Inbox draws the tag line on up to two lines (.mf-row__sub, no --one).
               subtitleOneLine={false}
               trailing={
-                <Button
+                <ToggleButton
                   label="Vouch"
-                  size="sm"
-                  haptic
+                  checked={props.picked.includes(candidate.id)}
                   accessibilityLabel={`Vouch for ${candidate.firstName}`}
-                  onPress={() => props.onVouch(candidate.id)}
+                  onToggle={() => props.onToggle(candidate.id)}
                 />
               }
             />
           ))}
-          <View style={{ flexDirection: 'row', marginTop: theme.space[4] }}>
-            <Button label="Pass" variant="tonal" onPress={props.onPass} style={{ flex: 1 }} />
+          <View style={{ gap: theme.space[2], marginTop: theme.space[4] }}>
+            {props.candidates.length > 0 ? (
+              <Button label={props.vouchLabel} block disabled={props.picked.length === 0} onPress={props.onVouch} />
+            ) : null}
+            <Button label="Pass" variant="tonal" block onPress={props.onPass} />
           </View>
         </>
       )}

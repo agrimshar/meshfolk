@@ -3,21 +3,22 @@ import { TabList, Tabs, TabSlot, TabTrigger } from 'expo-router/ui';
 
 import { TabBar, TabBarItem } from '@/components';
 import { useInboxHasNew } from '@/features/inbox/hooks';
-import { TipLayer } from '@/features/tips/TipLayer';
+import { Tour } from '@/features/tour/Tour';
+import { TourStage } from '@/features/tour/TourStage';
 
 /**
  * The three tabs, each a stack. The glass tab bar floats over every screen in here and
  * hides on the camera. Screens outside app/(tabs) (person, intro, chat, profile) have no
- * tab bar.
+ * tab bar. The guided tour (src/features/tour) covers the tabs and the tab bar while it runs.
  */
 export default function TabsLayout() {
   const pathname = usePathname();
   const inboxHasNew = useInboxHasNew();
   return (
     <Tabs>
-      <TipLayer>
+      <TourStage>
         <TabSlot />
-      </TipLayer>
+      </TourStage>
       <TabList asChild>
         <TabBar hidden={pathname === '/meet/scan'}>
           <TabTrigger name="network" href="/network" asChild>
@@ -32,6 +33,8 @@ export default function TabsLayout() {
           </TabTrigger>
         </TabBar>
       </TabList>
+      {/* Last, so it draws over the tab bar. */}
+      <Tour />
     </Tabs>
   );
 }

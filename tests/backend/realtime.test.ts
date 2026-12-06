@@ -57,24 +57,43 @@ describe('messages', () => {
     await Promise.all(stops.map((stop) => stop()));
   });
 
-  it('a blocked person\'s message never reaches the blocker over Realtime', async () => {
+  it('a blocked person\'s message in a shared group chat never reaches the blocker over Realtime', async () => {
+    // Kai asks Lea for an introduction to Noa; then Noa blocks Kai.
+    const kai = await createUser('Kai');
+    const lea = await createUser('Lea');
+    const noa = await createUser('Noa');
+    await meet(kai, lea);
+    await meet(noa, lea);
+    const { conversationId: group } = await introduce(kai, lea, noa);
+    await noa.api.blockUser(kai.id);
+
+    const noaGot: Message[] = [];
+    const kaiGot: Message[] = [];
+    const stops = await Promise.all([
+      noa.api.realtime.onMessage((m) => noaGot.push(m)),
+      kai.api.realtime.onMessage((m) => kaiGot.push(m), { conversation_id: group }),
+    ]);
+    await sleep(500);
+    await kai.api.sendMessage({ conversation_id: group, body: 'hello?' });
+    await waitFor(() => (kaiGot.some((m) => m.body === 'hello?') ? true : undefined)); // Kai sees his own: no sign
+    await sleep(SILENCE_MS);
+    expect(noaGot.filter((m) => m.body === 'hello?')).toEqual([]);
+    await Promise.all(stops.map((stop) => stop()));
+  });
+
+  it('a blocked person cannot send in the old direct chat (fixes F20), and nothing reaches the blocker', async () => {
     const dev = await createUser('Dev');
     await meet(dev, agrim);
     const chat = await dev.api.openDirectChat(agrim.id);
     await agrim.api.blockUser(dev.id);
 
     const agrimGot: Message[] = [];
-    const devGot: Message[] = [];
-    const stops = await Promise.all([
-      agrim.api.realtime.onMessage((m) => agrimGot.push(m)),
-      dev.api.realtime.onMessage((m) => devGot.push(m)),
-    ]);
+    const stop = await agrim.api.realtime.onMessage((m) => agrimGot.push(m));
     await sleep(500);
-    await dev.api.sendMessage({ conversation_id: chat, body: 'hello?' });
-    await waitFor(() => (devGot.length ? true : undefined)); // Dev sees his own: no sign
+    await expectApiError(dev.api.sendMessage({ conversation_id: chat, body: 'hello?' }), 'not_allowed');
     await sleep(SILENCE_MS);
     expect(agrimGot).toEqual([]);
-    await Promise.all(stops.map((stop) => stop()));
+    await stop();
   });
 });
 

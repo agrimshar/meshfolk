@@ -141,20 +141,18 @@ export class Person {
     return waitFor(async () => !(await this.seen(t, opts)), { timeout });
   }
 
-  /** The tip card on screen, if any: its title. */
-  async tipShowing() {
-    const gotIt = this.button('Got it');
-    if ((await gotIt.count()) === 0) return null;
-    for (const title of ['These are your people', 'Your code is live', 'Answer on the card']) {
-      if (await this.seen(title)) return title;
-    }
-    return 'unknown tip';
+  /** The guided tour's card on screen, if any: its count and title, "2 of 6 Scan theirs". */
+  async tourStep() {
+    const card = this.page.locator('[data-testid="tour-card"]').filter({ visible: true });
+    if ((await card.count()) === 0) return null;
+    const lines = (await card.first().innerText()).split('\n').map((l) => l.trim()).filter(Boolean);
+    return `${lines[0]} ${lines[1]}`;
   }
 
   /**
    * A real tap (mouse click at the element's centre). Counts toward the goal being measured.
-   * When something covers the target (a tip card), the tap is recorded in `this.blocked`
-   * and fails: a tip must never block what is behind it.
+   * When something covers the target (a popup, the guided tour's scrim), the tap fails and
+   * says what covers it.
    */
   async tap(locator, what = '') {
     const target = locator.first();

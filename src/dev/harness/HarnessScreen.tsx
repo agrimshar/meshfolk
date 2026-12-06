@@ -20,6 +20,7 @@ import {
   useInbox,
   usePassConfirm,
   usePastRequests,
+  useRequestPopup,
   useVouchConfirm,
   type InboxModel,
 } from '@/features/inbox/hooks';
@@ -28,8 +29,6 @@ import { useAskPopup, useNetwork, useNetworkSearch, usePeople, type AskTarget } 
 import { useNameStep, useSentenceStep, useTagsStep } from '@/features/onboarding/hooks';
 import { useIntroducedContact, useMyProfileScreen, usePerson } from '@/features/profile/hooks';
 import { useBlock } from '@/features/safety/hooks';
-import { useTip } from '@/features/tips/hooks';
-import type { TipId } from '@/lib/api.types';
 import { nav, setNavigationOverride } from '@/lib/nav';
 import { useIsOnline } from '@/lib/online';
 import { useRealtimeState } from '@/lib/realtime';
@@ -125,7 +124,12 @@ export function HarnessScreen() {
       const m = href?.match(/^\/(chat|person|intro)\/([^/?]+)/);
       if (m) setOpened({ kind: m[1] as 'chat' | 'person' | 'intro', id: m[2]! });
     };
-    setNavigationOverride({ push: record('push'), replace: record('replace'), back: record('back') });
+    setNavigationOverride({
+      push: record('push'),
+      replace: record('replace'),
+      back: record('back'),
+      dismissTo: record('dismissTo'),
+    });
     return () => setNavigationOverride(null);
   }, []);
 
@@ -201,7 +205,7 @@ function OnboardingPanel() {
   );
 }
 
-const ALL_PANELS = ['network', 'search', 'inbox', 'tips', 'queue', 'realtime', 'meet', 'profile', 'past'];
+const ALL_PANELS = ['network', 'search', 'inbox', 'queue', 'realtime', 'meet', 'profile', 'past'];
 
 function ReadyPanels({ opened, setOpened }: { opened: Opened; setOpened: (o: Opened) => void }) {
   const [meetOn, setMeetOn] = useState(false);
@@ -216,7 +220,6 @@ function ReadyPanels({ opened, setOpened }: { opened: Opened; setOpened: (o: Ope
       {opened?.kind === 'chat' ? <ChatPanel key={opened.id} id={opened.id} close={() => setOpened(null)} /> : null}
       {opened?.kind === 'person' ? <PersonPanel key={opened.id} id={opened.id} /> : null}
       {opened?.kind === 'intro' ? <IntroPanel key={opened.id} id={opened.id} /> : null}
-      {on.has('tips') ? <TipsPanel /> : null}
       {on.has('queue') ? <QueuePanel /> : null}
       {on.has('realtime') ? <RealtimePanel /> : null}
       {on.has('meet') ? (
@@ -283,9 +286,17 @@ function SearchPanel() {
 
 function AskPanel({ target, onClose }: { target: AskTarget; onClose: () => void }) {
   const ask = useAskPopup(target, { onClose });
+  // The speech object holds functions and a copy table: dump only what a test reads of it.
+  const { speech, ...rest } = ask;
   return (
     <View style={{ gap: 4 }}>
-      <Dump id="ask" value={ask} />
+      <Dump id="ask" value={{ ...rest, speech: { available: speech.available, phase: speech.phase, busy: speech.busy } }} />
+      {ask.fromProfile ? <Input id="ask-input" value={ask.ask} onChangeText={ask.setAsk} /> : null}
+      <Row>
+        {ask.chips.map((chip, i) => (
+          <Btn key={chip} id={`ask-chip-${i}`} label={chip} onPress={() => ask.pickChip(chip)} />
+        ))}
+      </Row>
       <Input id="ask-message" value={ask.message} onChangeText={ask.setMessage} />
       <Btn id="ask-send" label={ask.sendLabel} onPress={ask.canSend ? ask.send : undefined} />
     </View>
@@ -301,9 +312,10 @@ function InboxPanel({ setOpened }: { setOpened: (o: Opened) => void }) {
       <Row>
         {card?.role === 'mutual'
           ? card.candidates.map((c) => (
-              <Btn key={c.id} id={`card-vouch-${c.firstName}`} label={`Vouch ${c.firstName}`} onPress={() => card.onVouch(c.id)} />
+              <Btn key={c.id} id={`card-pick-${c.firstName}`} label={`Pick ${c.firstName}`} onPress={() => card.onToggle(c.id)} />
             ))
           : null}
+        {card?.role === 'mutual' ? <Btn id="card-vouch" label={card.vouchLabel} onPress={card.onVouch} /> : null}
         {card?.role === 'mutual' ? <Btn id="card-pass" label="Pass" onPress={card.onPass} /> : null}
         {card?.role === 'target' ? <Btn id="card-accept" label="Accept" onPress={card.onAccept} /> : null}
         {card?.role === 'target' ? <Btn id="card-ignore" label="Ignore" onPress={card.onIgnore} /> : null}
@@ -315,9 +327,15 @@ function InboxPanel({ setOpened }: { setOpened: (o: Opened) => void }) {
         ))}
         <Btn id="segment-requests" label="Requests" onPress={() => inbox.setSegment('requests')} />
         <Btn id="segment-chats" label="Chats" onPress={() => inbox.setSegment('chats')} />
+        {inbox.requests.mine?.rows.map((r, i) => (
+          <Btn key={r.id} id={`mine-open-${i}`} label={`open ${r.title}`} onPress={() => inbox.requests.openMine(r)} />
+        ))}
       </Row>
       {inbox.popup?.kind === 'vouch' ? (
-        <VouchPanel requestId={inbox.popup.requestId} candidateId={inbox.popup.candidateId} onClose={inbox.closePopup} />
+        <VouchPanel requestId={inbox.popup.requestId} candidateIds={inbox.popup.candidateIds} onClose={inbox.closePopup} />
+      ) : null}
+      {inbox.popup?.kind === 'request' ? (
+        <RequestPanel requestId={inbox.popup.requestId} onClose={inbox.closePopup} />
       ) : null}
       {inbox.popup?.kind === 'pass' ? <PassPanel requestId={inbox.popup.requestId} onClose={inbox.closePopup} /> : null}
       {inbox.popup?.kind === 'ignore' ? <IgnorePanel requestId={inbox.popup.requestId} onClose={inbox.closePopup} /> : null}
@@ -346,13 +364,27 @@ function inboxSummary(inbox: InboxModel) {
   };
 }
 
-function VouchPanel(props: { requestId: string; candidateId: string; onClose: () => void }) {
+function VouchPanel(props: { requestId: string; candidateIds: readonly string[]; onClose: () => void }) {
   const vouch = useVouchConfirm(props);
   return (
     <View style={{ gap: 4 }}>
       <Dump id="vouch" value={vouch} />
-      <Input id="vouch-note" value={vouch.note} onChangeText={vouch.setNote} />
+      {vouch.notes.map((n, i) => (
+        // vouch-note: the first person's note (older runs type there); vouch-note-Priya: by name.
+        <Input key={n.id} id={i === 0 ? 'vouch-note' : `vouch-note-${n.firstName}`} value={n.note} onChangeText={n.setNote} />
+      ))}
       <Btn id="vouch-confirm" label={vouch.confirmLabel} onPress={vouch.canConfirm ? vouch.confirm : undefined} />
+    </View>
+  );
+}
+
+function RequestPanel(props: { requestId: string; onClose: () => void }) {
+  const request = useRequestPopup(props);
+  return (
+    <View style={{ gap: 4 }}>
+      <Dump id="request" value={request} />
+      <Btn id="request-cancel" label={request.copy.cancel} onPress={request.canCancel ? request.startCancel : undefined} />
+      <Btn id="request-confirm" label={request.copy.confirm} onPress={request.step === 'confirm' ? request.confirmCancel : undefined} />
     </View>
   );
 }
@@ -391,9 +423,12 @@ function ChatPanel({ id, close }: { id: string; close: () => void }) {
           topLine: chat.topLine,
           typing: chat.typing,
           composer: chat.composerProps ? { value: chat.composerProps.value } : null,
+          notConnected: chat.notConnectedLine,
           offline: chat.offline,
           hasOlder: chat.hasOlder,
           menu: chat.menu,
+          directMenu: chat.directMenu,
+          people: chat.people,
           items: chat.items,
         }}
       />
@@ -459,29 +494,6 @@ function IntroPanel({ id }: { id: string }) {
     <Section title={`Introduced ${id}`}>
       <Dump id="intro" value={contact} />
       <Btn id="intro-open-chat" label="Open group chat" onPress={contact.openChat} />
-    </Section>
-  );
-}
-
-function TipPanel({ id }: { id: TipId }) {
-  const tip = useTip(id);
-  return (
-    <View style={{ gap: 4 }}>
-      <Dump id={`tip-${id}`} value={tip} />
-      <Row>
-        <Btn id={`tip-gotit-${id}`} label={`Got it (${id})`} onPress={tip.gotIt} />
-        <Btn id={`tip-skipall-${id}`} label="Skip all" onPress={tip.skipAll} />
-      </Row>
-    </View>
-  );
-}
-
-function TipsPanel() {
-  return (
-    <Section title="Tips">
-      <TipPanel id="network" />
-      <TipPanel id="meet" />
-      <TipPanel id="inbox" />
     </Section>
   );
 }

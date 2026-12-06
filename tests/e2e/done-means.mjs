@@ -6,7 +6,7 @@
 // Three people (Agrim, Sam, Priya) sign up with fresh e2e<stamp>.<name>@meshfolk.test
 // addresses and onboard through the app, each in their own Chromium context at 390 by 844.
 // A fourth (Dev) joins later through a code link, for the checks that need someone new.
-// Then the ten steps, then: the tap budget, confirmations, first-time tips, the /c/<token>
+// Then the ten steps, then: the tap budget, confirmations, the guided tour, the /c/<token>
 // link, AI switched off, closed requests and Past requests, leave, report and block, and
 // light and dark screenshots. Last, a fifth (Mira) meets Sam, is introduced to Agrim, and
 // deletes her account; the checks after it read her devices' and the others' screens.
@@ -17,9 +17,12 @@
 //
 // Needs: the app at --base (the dev server, or a served production export), the local
 // Supabase stack from .env.local, Chromium from tests/e2e/node_modules (`npx playwright
-// install chromium`), and the root dev dependencies jsqr and pngjs. Moving two requests
-// 8 days back (to see Past requests) uses the database URL from `supabase status` and
-// `pg` from tests/backend/node_modules; without them that check is skipped.
+// install chromium`), and the root dev dependencies jsqr and pngjs. The database URL from
+// `supabase status` and `pg` from tests/backend/node_modules: Agrim asks Sam four times, so
+// he skips the asking limits (private.ask_limit_exempt, fixes F24); before each ask his earlier
+// asks to Sam are cancelled and moved 13 hours back (lib/asks.mjs freeToAsk), because the Ask
+// pill shows the open ask and the cooldown that get_ask_status reports; and two requests move
+// 8 days back (to see Past requests). Without them those checks fail or are skipped.
 //
 // Cameras: the one browser runs with Chromium's fake camera fed from a Y4M file in --out
 // (--use-fake-device-for-media-stream and --use-file-for-fake-video-capture). A scan writes
@@ -32,6 +35,7 @@ import path from 'node:path';
 
 import { chromium } from 'playwright';
 
+import { freeToAsk } from './lib/asks.mjs';
 import { fakeCameraArgs, writeY4m } from './lib/camera.mjs';
 import { defaultOutDir, localDbUrl, parseArgs, readEnv, repoRoot } from './lib/env.mjs';
 import {
@@ -48,7 +52,9 @@ import {
   sendMessage,
   signIn,
   signUpAndOnboard,
+  skipTour,
   tab,
+  tourDoneAt,
   videoOn,
 } from './lib/flows.mjs';
 import { Person, sleep, waitFor } from './lib/person.mjs';
@@ -122,6 +128,31 @@ async function step(name, { needs = [], who = [], key } = {}, fn) {
 function addBudget(goal, limit, taps, who, note = '') {
   budget.push({ goal, limit, taps, who, note });
 }
+
+/** The mutual picks one candidate (the Vouch toggle) and taps the card's "Vouch for Agrim" (F26). */
+async function vouchFor(p, name) {
+  const pick = p.role('checkbox', `Vouch for ${name}`);
+  await p.tap(pick, 'Vouch');
+  expect(await waitFor(async () => (await pick.first().getAttribute('aria-checked')) === 'true', { timeout: 3000 }), `${name} is not picked`);
+  await p.tap(p.button('Vouch for Agrim'), 'Vouch for Agrim');
+}
+
+/**
+ * Agrim may ask Sam again from the UI (F24, brief 08): his open ask to Sam is cancelled and
+ * his asks to Sam move past the 12-hour cooldown (lib/asks.mjs), then the cached ask status is
+ * dropped so the next load reads it again. The exemption above lets the server take the ask
+ * at once, but get_ask_status still reports the open ask and the cooldown, and the pill shows
+ * what it reports.
+ */
+async function freeAgrimToAsk() {
+  const s = await agrim.session();
+  await freeToAsk(env, { token: s.accessToken, userId: s.userId, email: agrim.email }, ids.sam);
+  await sleep(1200); // the persister writes at most once a second
+  await agrim.page.evaluate(() => localStorage.removeItem('meshfolk-query-cache'));
+}
+
+/** Any state of the way to ask Sam: "Ask Sam", "Asked", "Ask again at 9:40" (F24). */
+const anyAskSam = (p) => p.page.getByRole('button', { name: /^(Ask Sam|Asked Sam$)/ }).filter({ visible: true });
 
 const asText = (v) => (typeof v === 'string' ? v : JSON.stringify(v));
 
@@ -199,24 +230,40 @@ try {
     });
   }
 
-  // Tips on the first Meet visit (handoff: one short tip per tab, shown once).
-  await step('tips: the Meet tip shows on the first Meet visit of each new account', { needs: ['signup-agrim', 'signup-sam', 'signup-priya'] }, async () => {
-    const seen = {};
-    for (const p of [agrim, sam, priya]) seen[p.name] = await waitFor(() => p.tipShowing(), { timeout: 8000 });
-    expect(Object.values(seen).every((t) => t === 'Your code is live'), JSON.stringify(seen));
+  const dbUrl = localDbUrl();
+  let pg = null;
+  try {
+    pg = createRequire(path.join(repoRoot, 'tests/backend/package.json'))('pg');
+  } catch {
+    pg = null;
+  }
+  // F24: Agrim asks Sam three times in this run; the 12-hour cooldown would refuse the second.
+  await step('Agrim skips the asking limits for this run (private.ask_limit_exempt)', { needs: ['signup-agrim'], key: 'no-limits' }, async () => {
+    expect(dbUrl && pg, 'no database URL from `supabase status` or no pg in tests/backend');
+    const client = new pg.Client({ connectionString: dbUrl });
+    await client.connect();
+    try {
+      await client.query('insert into private.ask_limit_exempt (user_id) values ($1) on conflict do nothing', [ids.agrim]);
+    } finally {
+      await client.end();
+    }
+  });
+
+  // The guided tour (fixes F17): it starts on Meet right after onboarding; onboard() saw its
+  // first step and pressed "Skip tour" (lib/flows.mjs). tests/e2e/tour.mjs checks the rest.
+  await step('tour: each new account sees "1 of 6", "Your code" on Meet right after onboarding', { needs: ['signup-agrim', 'signup-sam', 'signup-priya'] }, async () => {
+    const seen = Object.fromEntries([agrim, sam, priya].map((p) => [p.name, p.firstTour]));
+    expect(Object.values(seen).every((t) => t === '1 of 6 Your code'), JSON.stringify(seen));
     return JSON.stringify(seen);
   });
-  await step('tips: "Skip all" closes Sam\'s tip', { needs: ['signup-sam'], who: [sam], key: 'tips-skip' }, async () => {
-    await sam.tap(sam.button('Skip all'), 'Skip all');
-    expect(await waitFor(async () => !(await sam.tipShowing()), { timeout: 5000 }), 'tip still showing');
-  });
-  await step('tips: "Got it" closes Priya\'s Meet tip and it stays closed after a reload', { needs: ['signup-priya'], who: [priya], key: 'tips-gotit' }, async () => {
-    await priya.tap(priya.button('Got it'), 'Got it');
-    expect(await waitFor(async () => !(await priya.tipShowing()), { timeout: 5000 }), 'tip still showing');
-    await sleep(1500); // the close is sent to the server
+  await step('tour: after "Skip tour" it stays closed after a reload, and the server knows (tour_done_at)', { needs: ['signup-priya'], who: [priya], key: 'tour-skip' }, async () => {
     await priya.goto('/meet', { ready: () => priya.seen('Scan') });
     await sleep(2500);
-    expect(!(await priya.tipShowing()), `after reload: ${await priya.tipShowing()}`);
+    const after = await priya.tourStep();
+    expect(!after, `after reload: ${after}`);
+    const at = await tourDoneAt(priya);
+    expect(at, 'tour_done_at is still null');
+    return `tour_done_at ${at}`;
   });
 
   // Faces: make Priya's monster differ from Agrim's and Sam's, so "Priya's face is not in
@@ -272,8 +319,6 @@ try {
 
   // ── 2. Agrim scans Sam's QR. ────────────────────────────────────────────────────────────
   await step('2. Agrim scans Sam\'s QR; both show Connected', { needs: ['signup-agrim', 's1'], who: [agrim, sam], key: 's2' }, async () => {
-    // Agrim is on Meet with his first tip showing: Scan is pressed straight through it.
-    const tipBefore = await agrim.tipShowing();
     await openTab(sam, 'Meet');
     const r = await scanCode(agrim, sam, camFile);
     const both = await sam.waitSeen("You're connected with Agrim", 20000);
@@ -281,25 +326,16 @@ try {
     await R.shot(agrim.page, 'step2-agrim-connected');
     await R.shot(sam.page, 'step2-sam-connected');
     expect(both, 'Sam never saw "You\'re connected with Agrim"');
-    state.agrimTipBeforeScan = tipBefore;
-    return `tip showing before Scan: ${tipBefore}; camera on -> Connected ${r.ms} ms`;
+    return `camera on -> Connected ${r.ms} ms`;
   });
   await agrim.closePopups();
   await sam.closePopups();
-  await step('tips: a press behind Agrim\'s Meet tip reached Scan and closed the tip for good', { needs: ['s2'], who: [agrim] }, async () => {
-    expect(state.agrimTipBeforeScan === 'Your code is live', `no Meet tip before the scan: ${state.agrimTipBeforeScan}`);
-    await agrim.goto('/meet', { ready: () => agrim.seen('Scan') });
-    await sleep(2500);
-    const tip = await agrim.tipShowing();
-    expect(!tip, `tip back after reload: ${tip}`);
-  });
   if (stopAfter <= 2) throw new Error('stop');
 
   // ── 3. Agrim searches for fundraising and sees Sam with "1 person can help". ────────────
   await step('3. Agrim searches "fundraising": Sam under "Through your connections" with "1 person can help"', { needs: ['s2'], who: [agrim], key: 's3' }, async () => {
     await openTab(agrim, 'Network');
     await sleep(1500);
-    state.agrimNetworkTip = await agrim.tipShowing();
     await R.shot(agrim.page, 'step3-agrim-network-bloom');
     state.s3SearchAt = Date.now();
     const taps = await agrim.measure('Search my network', async () => {
@@ -312,7 +348,6 @@ try {
     expect((await agrim.button('Ask Sam').count()) > 0, 'no "Ask Sam" pill');
     expect(await agrim.seen('Names stay private. Your contact picks who to introduce.'), 'privacy caption missing');
     await R.shot(agrim.page, 'step3-agrim-search-fundraising');
-    return `Network tip when Network opened: ${state.agrimNetworkTip}`;
   });
   await step('3. Priya\'s name, face and id are nowhere in Agrim\'s DOM, storage or received data', { needs: ['s3'], who: [agrim] }, async () => {
     await sleep(2500); // let the AI refine and any late responses land
@@ -332,7 +367,7 @@ try {
       await agrim.tap(agrim.button('Ask Sam'), 'Ask Sam');
       const dialog = agrim.page.getByRole('dialog').filter({ visible: true });
       await dialog.first().waitFor({ timeout: 8000 });
-      expect(await agrim.waitSeen('Sam knows 1 person who can help. Sam picks who to introduce.', 5000), 'count line missing');
+      expect(await agrim.waitSeen('Sam knows 1 person who can help and picks who to introduce.', 5000), 'count line missing');
       expect(await agrim.seen('?'), 'no "?" in the chain');
       const field = dialog.getByRole('textbox').first();
       state.askMessage = await field.inputValue();
@@ -359,15 +394,14 @@ try {
   if (stopAfter <= 4) throw new Error('stop');
 
   // ── 5. Sam privately sees Priya as a candidate, picks her and vouches (with the confirm).
-  await step('5. Sam: Inbox, Vouch on Priya, confirm "Vouch for Agrim"', { needs: ['s4b'], who: [sam], key: 's5' }, async () => {
+  await step('5. Sam: Inbox, Vouch on Priya, "Vouch for Agrim", confirm "Vouch for Agrim"', { needs: ['s4b'], who: [sam], key: 's5' }, async () => {
     const taps = await sam.measure('Vouch', async () => {
       await openTab(sam, 'Inbox');
       expect(await sam.waitSeen('Agrim asks for an introduction', 10000), 'no "Agrim asks for an introduction" card');
       expect(await sam.seen('Only you see who you might pick'), 'no "Only you see who you might pick"');
       expect(await sam.seen('Priya'), 'Priya is not among the candidates');
-      state.samInboxTip = await sam.tipShowing();
       await R.shot(sam.page, 'step5-sam-request-card');
-      await sam.tap(sam.button('Vouch for Priya'), 'Vouch');
+      await vouchFor(sam, 'Priya');
       const confirm = sam.page.getByRole('dialog').filter({ visible: true });
       await confirm.first().waitFor({ timeout: 8000 });
       expect(await sam.waitSeen('Vouch for Agrim to Priya?', 5000), 'confirm title missing');
@@ -376,7 +410,8 @@ try {
       await R.shot(sam.page, 'step5-sam-vouch-confirm');
       await sam.tap(confirm.getByRole('button', { name: 'Vouch for Agrim', exact: true }), 'Vouch for Agrim');
     });
-    addBudget('Vouch as the mutual', 3, taps, 'Sam', 'from Network: Inbox, Vouch, confirm');
+    // F26 puts a toggle before the card's button: the handoff's 3 becomes 4 (brief 08).
+    addBudget('Vouch as the mutual', 4, taps, 'Sam', 'from Network: Inbox, Vouch toggle, Vouch for Agrim, confirm');
     expect(await waitFor(async () => (await sam.dialogs()) === 0, { timeout: 8000 }), 'confirm did not close');
     expect(await sam.waitGone('Agrim asks for an introduction', 10000), 'the card is still there after the vouch');
     await sleep(1500);
@@ -389,9 +424,6 @@ try {
   });
   await step('5. after a successful vouch Sam is not told "This request has closed."', { needs: ['s5'] }, async () => {
     expect(!state.samNoticeAfterVouch, 'Sam\'s Inbox shows "This request has closed." although the vouch succeeded and the request waits on Priya');
-  });
-  await step('tips: no Inbox tip for Sam (he pressed Skip all)', { needs: ['s5'] }, async () => {
-    expect(!state.samInboxTip, `tip: ${state.samInboxTip}`);
   });
   await step('5. after the vouch Agrim still sees Waiting and nothing of Priya', { needs: ['s5'], who: [agrim] }, async () => {
     await sleep(2500);
@@ -409,7 +441,6 @@ try {
       await openTab(priya, 'Inbox');
       expect(await priya.waitSeen('Sam vouches for Agrim', 10000), 'no "Sam vouches for Agrim" card');
       if (state.vouchNote) expect(await priya.seen(state.vouchNote), `Sam's note "${state.vouchNote}" not on the card`);
-      state.priyaInboxTip = await priya.tipShowing();
       await R.shot(priya.page, 'step6-priya-card');
       await priya.tap(priya.button('Accept'), 'Accept');
     });
@@ -418,10 +449,7 @@ try {
     expect(extra.length === 0, `a dialog after Accept: ${extra}`);
     expect(await waitFor(async () => priya.path().startsWith('/chat/'), { timeout: 15000 }), `no chat after Accept: ${priya.path()}`);
     state.groupId = priya.path().split('/')[2];
-    return `group chat ${state.groupId}; Inbox tip when the card showed: ${state.priyaInboxTip}`;
-  });
-  await step('tips: Priya\'s Inbox tip showed with a card to answer, and Accept went through it', { needs: ['s6'] }, async () => {
-    expect(state.priyaInboxTip === 'Answer on the card', `tip: ${state.priyaInboxTip}`);
+    return `group chat ${state.groupId}`;
   });
   if (stopAfter <= 6) throw new Error('stop');
 
@@ -508,10 +536,16 @@ try {
   if (stopAfter <= 7) throw new Error('stop');
 
   // ── 8. The new connection is introduced, shows "Not connected yet", cannot vouch onward.
-  await step('8. Agrim taps the group header: Priya\'s Introduced contact screen, "Not connected yet"', { needs: ['s7a'], who: [agrim], key: 's8' }, async () => {
+  await step('8. Agrim taps the group header: "People in this chat", then Priya: her Introduced contact screen, "Not connected yet"', { needs: ['s7a'], who: [agrim], key: 's8' }, async () => {
     if (agrim.path() !== `/chat/${state.groupId}`) await agrim.goto(`/chat/${state.groupId}`);
     const header = agrim.page.getByRole('button', { name: /^Priya and Sam/ }).filter({ visible: true });
     await agrim.tap(header, 'chat header');
+    // Fixes F14: the group header opens "People in this chat"; a row opens that person.
+    expect(await agrim.waitSeen('People in this chat', 5000), 'no "People in this chat" popup');
+    const people = agrim.page.getByRole('dialog').filter({ visible: true }).filter({ hasText: 'People in this chat' });
+    expect((await people.getByRole('button', { name: 'Sam. Met in person', exact: true }).count()) === 1, 'no row "Sam. Met in person"');
+    await R.shot(agrim.page, 'step8-agrim-people-in-chat');
+    await agrim.tap(people.getByRole('button', { name: 'Priya. Introduced by Sam', exact: true }), 'Priya');
     expect(await waitFor(async () => agrim.path() === `/intro/${ids.priya}`, { timeout: 10000 }), `at ${agrim.path()}, wanted /intro/${ids.priya}`);
     expect(await agrim.waitSeen('Not connected yet', 10000), 'no "Not connected yet"');
     expect(await agrim.seen("You were introduced, not met. Scan each other's code in person to connect fully."), 'sub line missing');
@@ -547,7 +581,7 @@ try {
     const since = state.s3SearchAt ? Math.round((Date.now() - state.s3SearchAt) / 1000) : null;
     await search(agrim, 'fundraising');
     await sleep(2500);
-    const stale = (await agrim.button('Ask Sam').count()) > 0;
+    const stale = (await anyAskSam(agrim).count()) > 0;
     const priyaRow = (await agrim.page.getByRole('button', { name: 'Message Priya', exact: true }).count()) > 0;
     await R.shot(agrim.page, 'step8-agrim-search-fundraising-repeat');
     expect(!stale && priyaRow, `shows the result from step 3 (${since}s earlier): "Ask Sam, 1 person can help", no Priya; the server already returns Priya under direct and no through rows`);
@@ -621,13 +655,13 @@ try {
     expect(/^Chats/.test(r.segment ?? ''), `opened on ${r.segment}`);
     return `Inbox opened on ${r.segment}`;
   });
-  await step('tips: no tip on the second device for tips Agrim already closed', { needs: ['s10'], who: [agrim2] }, async () => {
+  await step('tour: no tour on the second device (Agrim skipped it on the first)', { needs: ['s10'], who: [agrim2] }, async () => {
     const seen = [];
     for (const t of ['Network', 'Meet']) {
       await agrim2.goto(`/${t.toLowerCase()}`, { ready: () => agrim2.page.getByRole('tablist').count() });
       await sleep(2500);
-      const tip = await agrim2.tipShowing();
-      if (tip) seen.push(`${t}: ${tip}`);
+      const tour = await agrim2.tourStep();
+      if (tour) seen.push(`${t}: ${tour}`);
     }
     expect(seen.length === 0, seen.join(', '));
   });
@@ -655,7 +689,7 @@ try {
     addBudget('Find anyone you met', 3, taps, 'Agrim', 'from Meet: Network, All people, person');
     expect(await waitFor(async () => agrim.path() === `/person/${ids.sam}`, { timeout: 10000 }), `at ${agrim.path()}`);
     expect(await agrim.waitSeen(/^Met in person/, 8000, { exact: false }), 'no "Met in person" line');
-    expect((await agrim.button('Ask Sam for help').count()) > 0, 'no "Ask Sam for help" on Sam\'s profile');
+    expect((await anyAskSam(agrim).count()) > 0, 'no "Ask Sam for help" (or "Asked", "Ask again at") on Sam\'s profile');
     await R.shot(agrim.page, 'product-agrim-sam-profile');
   });
   await step('tap budget: Edit my tags (Agrim: avatar, then the tag); no dialog; saved after a reload', { needs: ['signup-agrim'], who: [agrim] }, async () => {
@@ -727,6 +761,8 @@ try {
     await dev.fill('Password', dev.password);
     await dev.tap(dev.button('Create account'), 'Create account');
     const tags = await onboard(dev, { sentence: 'I work on climate startups and raised a pre-seed round last year.', want: ['climate', 'fundraising'], drop: ['design'] }, R);
+    // The kept link takes Dev on from Meet to /c/<token>: the tour must not flash on Meet first.
+    expect(dev.firstTour === null, `the tour showed on Meet before the link screen: ${dev.firstTour}`);
     ids.dev = (await dev.session())?.userId;
     const outcome = await linkOutcome(dev, 'Sam');
     const secs = Math.round((Date.now() - t0) / 1000);
@@ -743,7 +779,10 @@ try {
     expect(await sam.waitSeen("You're connected with Dev", 15000), 'Sam never saw "You\'re connected with Dev"');
     await sam.closePopups();
     await dev.closePopups();
-    return `after onboarding: ${outcome === 'confirm' ? '"Connect with this person?" (new behaviour)' : 'connected on arrival (old behaviour)'}; Dev tags ${tags.join(', ')}; ${secs}s after opening the link`;
+    // The guided tour waits off the tabs (/c/<token>) and starts once Dev reaches Meet.
+    const devTour = await skipTour(dev);
+    expect(devTour === '1 of 6 Your code', `Dev's tour on Meet after the link: ${devTour}`);
+    return `after onboarding: ${outcome === 'confirm' ? '"Connect with this person?" (new behaviour)' : 'connected on arrival (old behaviour)'}; Dev tags ${tags.join(', ')}; ${secs}s after opening the link; then the tour (${devTour})`;
   });
   await step('link, signed out: after sign-up the kept code asks "Connect with this person?" and connects nobody before "Connect"', { needs: ['link-out'] }, async () => {
     expect(state.linkOut.outcome === 'confirm', 'connected on arrival with no press (old behaviour)');
@@ -798,10 +837,11 @@ try {
   // ── Weak ties never vouch onward, seen in the UI: Priya met Dev, Agrim only knows Priya
   //    by introduction. Agrim's "climate" search offers Sam (who met Dev), never Priya.
   await step('cannot vouch onward (UI): Agrim searches "climate": through Sam only, no "Ask Priya"', { needs: ['link-in', 's6'], who: [agrim] }, async () => {
+    await freeAgrimToAsk();
     await agrim.goto('/network', { ready: () => agrim.role('textbox', 'Search your network').count() });
     await search(agrim, 'climate');
     expect(await agrim.waitSeen('1 person can help', 10000), 'no "1 person can help" through Sam');
-    expect((await agrim.button('Ask Sam').count()) > 0, 'no "Ask Sam"');
+    expect(await waitFor(async () => (await agrim.button('Ask Sam').count()) > 0, { timeout: 8000 }), 'no "Ask Sam"');
     expect((await agrim.button('Ask Priya').count()) === 0, '"Ask Priya" is offered: a weak tie vouches onward');
     expect(!(await agrim.seen('Dev')), 'Dev\'s name shows: a second hop is named');
     await R.shot(agrim.page, 'product-agrim-search-climate');
@@ -829,6 +869,7 @@ try {
       await route.abort().catch(() => {});
     });
     try {
+      await freeAgrimToAsk();
       await agrim.goto('/network', { ready: () => agrim.role('textbox', 'Search your network').count() });
       const t0 = Date.now();
       await search(agrim, 'climate change');
@@ -855,9 +896,11 @@ try {
   // ── Closed requests: the mutual passes on one, the target ignores another. Agrim sees
   //    the same thing for both, and both move to Past requests after 7 days.
   async function askSam(text) {
+    await freeAgrimToAsk();
     await agrim.goto('/network', { ready: () => agrim.role('textbox', 'Search your network').count() });
     await search(agrim, text);
     expect(await agrim.waitSeen('1 person can help', 10000), `no "1 person can help" for "${text}"`);
+    expect(await waitFor(async () => (await agrim.button('Ask Sam').count()) > 0, { timeout: 8000 }), `no "Ask Sam" for "${text}"`);
     await agrim.tap(agrim.button('Ask Sam'), 'Ask Sam');
     await agrim.page.getByRole('dialog').filter({ visible: true }).first().waitFor({ timeout: 8000 });
     await agrim.tap(agrim.button('Send to Sam'), 'Send to Sam');
@@ -888,7 +931,7 @@ try {
     state.freshInbox = { sam: await freshInbox(sam, 'Agrim asks for an introduction') };
     expect(await sam.waitSeen('Dev', 8000), 'Dev is not a candidate');
     expect(!(await sam.seen('Priya')), 'Priya is offered as a candidate though she is already connected to Agrim');
-    await sam.tap(sam.button('Vouch for Dev'), 'Vouch');
+    await vouchFor(sam, 'Dev');
     const confirm = sam.page.getByRole('dialog').filter({ visible: true });
     await confirm.first().waitFor({ timeout: 8000 });
     await sam.tap(confirm.getByRole('button', { name: 'Vouch for Agrim', exact: true }), 'Vouch for Agrim');
@@ -937,17 +980,23 @@ try {
   await step('after Pass or Ignore, the person who answered is not told "This request has closed."', { needs: ['passed'] }, async () => {
     expect(!state.samNoticeAfterPass && !state.devNoticeAfterIgnore, `Sam after Pass: ${state.samNoticeAfterPass}; Dev after Ignore: ${state.devNoticeAfterIgnore}`);
   });
-  /** Rows with a Closed pill: text (the ask date replaced by <date>) and element shape. */
+  /**
+   * Rows with a Closed pill: text and label (the time caption, "9:41", "Tue", "Nov 28", and
+   * its spoken form replaced by <time>; brief 08 moved the time out of the second line) and
+   * element shape.
+   */
   async function closedRows(p) {
     return p.page.evaluate(() => {
       const leaves = [...document.querySelectorAll('div, span')].filter((e) => e.children.length === 0 && e.textContent === 'Closed' && e.offsetParent !== null);
       const walk = (n) => `${n.tagName}${n.getAttribute('role') ? `[${n.getAttribute('role')}]` : ''}(${[...n.children].map(walk).join(',')})`;
+      const time = /^(\d{1,2}:\d{2}( [AP]M)?|(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)(day)?|Tue|Wed|Thu|Sat|[A-Z][a-z]{2} \d{1,2}(, \d{4})?)$/;
       return leaves.map((leaf) => {
         let n = leaf;
         while (n.parentElement && !/You asked/.test(n.innerText)) n = n.parentElement;
         const lines = n.innerText.split('\n').map((l) => l.trim()).filter(Boolean);
-        const text = lines.map((l, i) => (i === 1 ? l.replace(/(^|\. )[^.]+$/, '$1<date>') : l)).join(' | ');
-        return { text, raw: lines.join(' | '), shape: walk(n), label: n.getAttribute('aria-label') };
+        const text = lines.map((l) => (time.test(l) ? '<time>' : l)).join(' | ');
+        const label = (n.getAttribute('aria-label') ?? '').split('. ').map((part) => (time.test(part) ? '<time>' : part)).join('. ');
+        return { text, raw: lines.join(' | '), shape: walk(n), label };
       });
     });
   }
@@ -970,15 +1019,8 @@ try {
       return JSON.stringify(Object.keys(r).sort().map((k) => [k, r[k]]));
     };
     expect(pick(state.ignoredId) === pick(state.passedId), `get_inbox differs:\n${pick(state.ignoredId)}\n${pick(state.passedId)}`);
-    return `both: "${a.raw}" / "${b.raw}" (only the ask date may differ)`;
+    return `both: "${a.raw}" / "${b.raw}" (only the time may differ)`;
   });
-  const dbUrl = localDbUrl();
-  let pg = null;
-  try {
-    pg = createRequire(path.join(repoRoot, 'tests/backend/package.json'))('pg');
-  } catch {
-    pg = null;
-  }
   if (!dbUrl || !pg) R.record('closed: Past requests after 7 days', 'skip', 'no database URL from `supabase status` or no pg in tests/backend');
   else await step('closed: after 7 days both leave Inbox and show in Past requests, identical (timestamps moved 8 days back in the database)', { needs: ['passed'], who: [agrim] }, async () => {
     const client = new pg.Client({ connectionString: dbUrl.replace('postgres:postgres@', 'supabase_admin:postgres@') });
@@ -990,10 +1032,17 @@ try {
         `update public.intro_requests
             set created_at = created_at - interval '8 days',
                 vouched_at = vouched_at - interval '8 days',
-                answered_at = answered_at - interval '8 days',
                 closed_at = closed_at - interval '8 days'
           where id = any($1::uuid[]) and requester_id = $2`,
         [[state.ignoredId, state.passedId], ids.agrim],
+      );
+      await client.query(
+        `update public.intro_targets
+            set created_at = created_at - interval '8 days',
+                answered_at = answered_at - interval '8 days',
+                closed_at = closed_at - interval '8 days'
+          where request_id = any($1::uuid[])`,
+        [[state.ignoredId, state.passedId]],
       );
       await client.query('commit');
       expect(res.rowCount === 2, `moved ${res.rowCount} rows`);
@@ -1133,20 +1182,25 @@ try {
     expect(gone, `Dev still in Priya's All people ${Math.round((Date.now() - state.blockAt) / 1000)}s after the block`);
     return `${state.priyaListShowsDev ? 'Dev showed at first, gone' : 'Dev never showed; gone'} ${Math.round((Date.now() - state.blockAt) / 1000)}s after the block`;
   });
-  await step('after the block: Priya\'s message in their old chat reaches nobody, and she sees no sign', { needs: ['blocked'], who: [dev, priya] }, async () => {
-    const text = `Are you there, Dev? (${stamp})`;
-    await priya.goto(`/chat/${state.devPriyaChat}`, { ready: () => priya.role('textbox', 'Message').count() });
-    await sendMessage(priya, text);
-    await sleep(4000);
-    const failed = await priya.seen('Not sent. Tap to try again.');
-    await R.shot(priya.page, 'product-priya-message-after-block');
+  // Brief 03 D15: a block refuses sends both ways, so Priya's side of the old chat reads exactly
+  // like a both-ways removal (fixes F20): the history, no composer, the not-connected line.
+  // tests/e2e/people.mjs proves the two screens are the same.
+  await step('after the block: Priya\'s old chat with Dev reads like a both-ways removal: history, no composer, "You\'re not connected. ...", no "Not sent"', { needs: ['blocked'], who: [dev, priya] }, async () => {
+    await priya.goto(`/chat/${state.devPriyaChat}`, { ready: () => priya.seen(`Hi Priya, Dev here. (${stamp})`) });
+    expect(await priya.waitSeen("You're not connected. Scan each other's code in person to connect again.", 10000), 'no not-connected line');
+    expect((await priya.role('textbox', 'Message').count()) === 0, 'Priya still has a composer');
+    expect(!(await priya.seen('Not sent. Tap to try again.')), 'Priya sees "Not sent"');
+    const t = await priya.bodyText();
+    expect(!/block/i.test(t), 'a word about blocking in Priya\'s chat');
+    await R.shot(priya.page, 'product-priya-chat-after-block');
+    const priyaRpc = await priya.rpc('get_chat', { p_conversation: state.devPriyaChat });
+    expect(priyaRpc.ok && priyaRpc.body?.can_send === false, `Priya's get_chat: ${priyaRpc.status} can_send ${priyaRpc.body?.can_send}`);
     await dev.goto('/inbox?segment=chats', { ready: () => dev.seen('Chats') });
     await sleep(1500);
     const devChats = await dev.bodyText();
     await R.shot(dev.page, 'product-dev-chats-after-block');
-    const devRpc = await dev.rpc('get_chat', { p_conversation: state.devPriyaChat });
     expect(!/Priya/.test(devChats), 'Dev\'s Chats still list Priya');
-    expect(!failed, 'Priya sees "Not sent": a sign of the block');
+    const devRpc = await dev.rpc('get_chat', { p_conversation: state.devPriyaChat });
     return `Dev get_chat on the old chat: ${devRpc.status} ${asText(devRpc.body).slice(0, 120)}`;
   });
   await step('after the block: direct calls with their own sessions are refused (open_direct_chat, create_intro_request)', { needs: ['blocked'] }, async () => {
@@ -1206,8 +1260,18 @@ try {
       await dev.tap(dev.button('Send report'), 'Send report');
     });
     addBudget('Report or block (report)', 4, taps, 'Dev', 'Name, More, Report Sam, Send report');
-    const extra = await dialogsWithin(dev, 1500, before);
-    expect(extra.length === 0, `a dialog after Send report: ${extra}`);
+    // Fixes F6: the same popup changes in place to "Report sent"; no other popup opens.
+    expect(await dev.waitSeen('Report sent', 8000), 'no "Report sent"');
+    expect(await dev.seen("Thanks. Only the meshfolk team sees it. Sam isn't told."), 'no "Thanks. ..." line');
+    expect(await dev.seen("You've also blocked Sam."), 'no "You\'ve also blocked Sam."');
+    const extra = (await dialogsWithin(dev, 1000, before)).filter((t) => !t.startsWith('Report sent'));
+    expect(extra.length === 0, `another dialog after Send report: ${extra}`);
+    await sleep(700);
+    await R.shot(dev.page, 'product-dev-report-sent');
+    // Done is not counted: the report and the block are done at "Send report".
+    await dev.page.getByRole('dialog').filter({ visible: true }).getByRole('button', { name: 'Done', exact: true }).first().click();
+    expect(await waitFor(async () => (await dev.dialogs()) === 0, { timeout: 5000 }), 'the popup stays after Done');
+    expect(await waitFor(async () => dev.path() === '/network/people', { timeout: 8000 }), `after Done Dev is at ${dev.path()}, not All people`);
     await sleep(1000);
     await R.shot(dev.page, 'product-dev-after-report');
     expect(!(await dev.seen('Sam')), `Sam still shows for Dev at ${dev.path()} (Also block was on)`);
@@ -1298,15 +1362,13 @@ try {
     expect(await sam.waitSeen("You're connected with Mira", 20000), 'Sam never saw "You\'re connected with Mira"');
     await mira.closePopups();
     await sam.closePopups();
-    // Her first Network visit shows its tip: close it here, not in the counted taps below.
     await mira.goto('/network', { ready: () => mira.seen('All people') });
-    if (await waitFor(() => mira.tipShowing(), { timeout: 4000 })) await mira.tap(mira.button('Got it'), 'Got it');
   });
   await step('delete account: Agrim asks Sam for "ceramics", Sam vouches for Mira, Mira accepts; she writes in the group chat', { needs: ['mira-met', 's2'], who: [agrim, sam, mira], key: 'mira-group' }, async () => {
     await askSam('ceramics');
     await freshInbox(sam, 'Agrim asks for an introduction');
     expect(await sam.waitSeen('Mira', 8000), 'Mira is not a candidate');
-    await sam.tap(sam.button('Vouch for Mira'), 'Vouch');
+    await vouchFor(sam, 'Mira');
     const confirm = sam.page.getByRole('dialog').filter({ visible: true });
     await confirm.first().waitFor({ timeout: 8000 });
     state.miraVouchNote = await confirm.getByRole('textbox').first().inputValue().catch(() => '');
@@ -1351,10 +1413,12 @@ try {
       expect(await p.waitSeen('Delete your account?', 5000), `no "Delete your account?" (${scheme})`);
       const dlg = p.page.getByRole('dialog').filter({ visible: true }).filter({ hasText: 'Delete your account?' });
       const words = (await dlg.first().innerText()).replace(/\s+/g, ' ');
-      expect(words.includes('This deletes your first name, picture, sentence and tags, your connections and requests, and your messages. This cannot be undone.'), `body: ${words}`);
+      // Fixes F4: the handoff's words, which say "profile" (the handoff supplies them).
+      const body = "Your profile, connections and chats are removed. This can't be undone.";
+      expect(words.includes(body), `body: ${words}`);
       expect((await dlg.getByRole('button', { name: 'Delete account', exact: true }).count()) === 1, 'no "Delete account" button in the confirm');
       expect((await dlg.getByRole('button', { name: 'Cancel', exact: true }).count()) === 1, 'no "Cancel" in the confirm');
-      const banned = /verified|trusted|secure|proves|friends|followers|profile|declined|rejected|expired/i.exec(words);
+      const banned = /verified|trusted|secure|proves|friends|followers|profile|declined|rejected|expired/i.exec(words.replace(body, ''));
       expect(!banned, `banned word "${banned?.[0]}" in the confirm`);
       await sleep(700);
       await R.shot(p.page, `product-mira-delete-confirm-${scheme}`);
@@ -1495,10 +1559,16 @@ try {
     await sendMessage(agrim, text);
     await sam.goto(`/chat/${state.miraGroup}`, { ready: () => sam.seen(text) });
     await R.shot(agrim.page, 'product-agrim-group-after-mira-deleted-reload');
-    // Still a group chat: More (mute, report, leave) stays, and the header opens Sam.
+    // Still a group chat: More (mute, report, leave) stays; the header opens "People in this
+    // chat" (fixes F14), where Sam is the one row left, and his row opens him.
     expect((await agrim.button('More').count()) > 0, 'no "More" (mute, report, leave) in the group chat');
     await agrim.tap(agrim.page.getByRole('button', { name: /^Sam, Intro by Sam, 2 people$/ }), 'chat header');
-    expect(await waitFor(async () => agrim.path() === `/person/${ids.sam}`, { timeout: 10000 }), `the header opened ${agrim.path()}`);
+    expect(await agrim.waitSeen('People in this chat', 5000), 'no "People in this chat" popup');
+    const people = agrim.page.getByRole('dialog').filter({ visible: true }).filter({ hasText: 'People in this chat' });
+    const rows = await people.getByRole('button').evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label') || b.innerText.trim()).filter((n) => n !== 'Close'));
+    expect(rows.length === 1, `not exactly one person row: ${rows.join(' | ')}`);
+    await agrim.tap(people.getByRole('button', { name: 'Sam. Met in person', exact: true }), 'Sam');
+    expect(await waitFor(async () => agrim.path() === `/person/${ids.sam}`, { timeout: 10000 }), `the row opened ${agrim.path()}`);
     await agrim.goto('/network/people', { ready: () => agrim.seen('Sam') });
     expect(await waitFor(async () => !(await agrim.seen('Mira')), { timeout: 10000 }), 'Mira in Agrim\'s All people');
     await agrim.goto('/inbox?segment=requests', { ready: () => agrim.page.getByRole('tablist', { name: 'Inbox', exact: true }).count() });

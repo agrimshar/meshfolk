@@ -69,7 +69,7 @@ function NetworkGraphSection() {
   return (
     <View style={{ gap: 20 }}>
       <Text variant="caption" color="onSurfaceVariant" testID="bloom-tapped">
-        {tapped ? `Tapped: ${tapped}` : 'Tap a face to call onPressPerson; drag it to pull the petal.'}
+        {tapped ? `Tapped: ${tapped}` : 'Tap a face to call onPressPerson (your own face: onPressMe); drag it to pull.'}
       </Text>
       {/* The full frame covers the samples: unmount them so they do not animate behind it
           and the frame-rate meter measures one bloom. */}
@@ -79,7 +79,7 @@ function NetworkGraphSection() {
             <Sample key={s.key} label={`${s.label}. ${lineCountFor(s.people.length)} lines.`}>
               <View testID={`bloom-${s.key}`}>
                 <Frame height={640}>
-                  <NetworkGraph myFace={0} people={s.people} onPressPerson={onPress} />
+                  <NetworkGraph myFace={0} people={s.people} onPressPerson={onPress} onPressMe={() => onPress('me')} />
                 </Frame>
               </View>
             </Sample>
@@ -132,15 +132,16 @@ function FullFrame({
     <Modal visible animationType="none" statusBarTranslucent>
       <GestureHandlerRootView style={{ flex: 1, backgroundColor: theme.colors.surface }}>
         <View style={{ flex: 1 }} testID="bloom-full">
-          <NetworkGraph myFace={0} people={people} onPressPerson={onPress} />
+          <NetworkGraph myFace={0} people={people} onPressPerson={onPress} onPressMe={() => onPress('me')} />
           <View
             style={{ position: 'absolute', left: 16, right: 16, top: frame.top(56), pointerEvents: 'none' }}
           >
             <Glass radius={theme.radius.pill} style={{ height: theme.space[14], flexDirection: 'row', alignItems: 'center', gap: theme.space[3], paddingLeft: theme.space[4], paddingRight: theme.space[2] }}>
               <Icon icon={icons.search} />
               <Text color="onSurfaceVariant" style={{ flex: 1 }}>
-                What do you need help with?
+                Ask for help…
               </Text>
+              <Icon icon={icons.ai} size="ai" color="accent" />
               <View style={{ padding: 4 }}>
                 <Avatar face={0} size="sm" />
               </View>

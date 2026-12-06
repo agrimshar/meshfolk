@@ -25,6 +25,10 @@ const ACTIONS_TOP = 20;
  *
  * Keyboard: the field is not focused on open (the frame draws it at rest); one tap
  * focuses it. On iOS, Popup lifts the card above the keyboard.
+ *
+ * Voice (fixes handoff F5): the mic sits in the field (Field `speech`). The spoken words,
+ * tidied, replace the text; Save stays off while it listens or tidies. Closing the popup
+ * stops the mic and drops the words.
  */
 export function EditSentencePopup({ visible, onClose }: EditSentencePopupProps) {
   const theme = useTheme();
@@ -52,6 +56,7 @@ export function EditSentencePopup({ visible, onClose }: EditSentencePopupProps) 
           error={m.error ?? undefined}
           maxLength={m.maxLength}
           showCount
+          speech={m.speech}
         />
       </View>
     </Popup>

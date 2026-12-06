@@ -23,6 +23,11 @@ export type IsoDateTime = string;
  *                    expired"; for a request: "This request has closed").
  * - network:         the call did not reach the server (offline). Queue and retry.
  * - unknown:         anything else. Log it; show a generic failure.
+ * The four ask limits (createIntroRequest only; about my own asks, never the other person):
+ * - ask_open:        I already have an open request to this person.
+ * - ask_cooldown:    I asked this person less than 12 hours ago.
+ * - ask_open_limit:  I have 5 open requests.
+ * - ask_daily_limit: I made 10 requests in the last 24 hours.
  */
 export type ApiErrorCode =
   | 'unauthenticated'
@@ -30,6 +35,10 @@ export type ApiErrorCode =
   | 'invalid_input'
   | 'rate_limited'
   | 'not_allowed'
+  | 'ask_open'
+  | 'ask_cooldown'
+  | 'ask_open_limit'
+  | 'ask_daily_limit'
   | 'network'
   | 'unknown';
 
@@ -50,6 +59,8 @@ export interface MyProfile extends Person {
   tags: string[];
   created_at: IsoDateTime;
   updated_at: IsoDateTime;
+  /** When I finished or skipped the guided tour, on any device (markTourDone). null: show it. */
+  tour_done_at: IsoDateTime | null;
 }
 
 /** Arguments of updateProfile(). Leave a field out to keep it. bio '' clears it; tags [] clears them. */
@@ -69,6 +80,29 @@ export interface ConnectedContact extends Person {
   /** "Met in person, Nov 12". */
   connected_at: IsoDateTime;
 }
+
+/**
+ * What a scan did (fixes F22), from the rows that existed before it:
+ * - connected:   we had no connection. Both get a `connected` notification.
+ * - upgraded:    we were introduced; now we have met. Both get an `upgraded` notification.
+ * - reconnected: one of us had removed the other one way (F20); the connection is whole again,
+ *                with its first date. Show it like `connected`. Both get `connected`.
+ * - already:     we were already connected. Nothing changes; the code's owner gets
+ *                `already_connected`. The code is used up all the same.
+ */
+export type RedeemOutcome = 'connected' | 'upgraded' | 'reconnected' | 'already';
+
+/** redeemQrToken(): the outcome, and who I scanned (connected_at: the date the popup shows). */
+export interface RedeemResult {
+  outcome: RedeemOutcome;
+  contact: ConnectedContact;
+}
+
+/**
+ * bumpConnect() and bumpStatus() (bump handoff): a match, shaped like a scan (what it did and
+ * who it was), or `waiting` while no other phone's bump has arrived.
+ */
+export type BumpResult = RedeemResult | { outcome: 'waiting' };
 
 /** One of my contacts in the Network tab or All people. */
 export interface NetworkContact extends Person {
@@ -91,6 +125,11 @@ export interface MetProfile extends Person {
   bio: string | null;
   introduced_by_name: null;
   intro_conversation_id: null;
+  /**
+   * I can ask them for an introduction: we are connected both ways (fixes F20). False after
+   * they removed me from their network only; then hide "Ask for an introduction".
+   */
+  can_introduce: boolean;
 }
 
 /** An introduced contact's screen: no sentence (product rule 3). */
@@ -102,6 +141,8 @@ export interface IntroducedProfile extends Person {
   introduced_by_name: string | null;
   /** "Open group chat": our intro chat, if I have not left it. */
   intro_conversation_id: Uuid | null;
+  /** Only a met contact can introduce me. */
+  can_introduce: false;
 }
 
 export type ContactProfile = MetProfile | IntroducedProfile;
@@ -163,6 +204,21 @@ export type RequestStatus = 'needs_answer' | 'waiting' | 'accepted' | 'closed';
 /** My own action on it, if any: "You vouched for Leo", "You passed", "You ignored". */
 export type RequestOutcome = 'vouched' | 'passed' | 'ignored' | null;
 
+/**
+ * One person the mutual vouched to (fixes F26), as the mutual sees them, in the order picked.
+ * - waiting:  they have not answered, and the request is inside its 7 days.
+ * - accepted: their group chat exists; conversation_id opens it (null once I left it).
+ * - closed:   they ignored, the request ran out, or a block, removal or cancel ended it. One
+ *             status for all of these, with no reason and no time.
+ */
+export interface InboxTarget {
+  person: Person;
+  status: 'waiting' | 'accepted' | 'closed';
+  /** My note to this person. */
+  note: string;
+  conversation_id: Uuid | null;
+}
+
 export interface InboxRequest {
   id: Uuid;
   role: RequestRole;
@@ -170,7 +226,10 @@ export interface InboxRequest {
   outcome: RequestOutcome;
   requester: Person;
   mutual: Person;
-  /** The person introduced. Requester: null until accepted. Mutual: after vouching. Target: me. */
+  /**
+   * The person introduced. Requester: null until someone accepted, then the latest who
+   * accepted. Mutual: the first person I vouched to (all of them are in targets). Target: me.
+   */
   target: Person | null;
   /** The ask. */
   message: string;
@@ -182,8 +241,13 @@ export interface InboxRequest {
   asked_at: IsoDateTime | null;
   /** When the mutual vouched ("Sam vouches for Agrim, 2 min ago"). Null for the requester. */
   vouched_at: IsoDateTime | null;
-  /** The group chat, when accepted and I am still in it. */
+  /** The group chat, when accepted and I am still in it (requester: the newest one). */
   conversation_id: Uuid | null;
+  /**
+   * Mutual only: everyone I vouched to, each with their own status ([] before I vouch).
+   * Requester and target: null. They never see who else was picked.
+   */
+  targets: InboxTarget[] | null;
 }
 
 /** Someone the mutual may vouch for. matched_tags empty means "no tag match; any eligible contact". */
@@ -200,11 +264,41 @@ export interface CreateIntroRequestInput {
   tags?: string[];
 }
 
+/** One person to vouch to, with the note for them. */
+export interface VouchTarget {
+  target_id: Uuid;
+  /** The one line note, 1 to 500 characters. It becomes the first message of their group chat. */
+  note: string;
+}
+
 export interface SubmitVouchInput {
   request_id: Uuid;
-  target_id: Uuid;
-  /** The one line note, 1 to 500 characters. It becomes the first message of the group chat. */
-  note: string;
+  /** 1 to 3 different people (fixes F26). All or nothing. */
+  targets: VouchTarget[];
+}
+
+/** My limits on asking (fixes F24): getAskStatus(). Draw them before they are hit. */
+export interface AskStatus {
+  /** Open requests I made (waiting as I see them). */
+  open_count: number;
+  /** 5 */
+  open_limit: number;
+  /** Requests I made in the last 24 hours. */
+  daily_count: number;
+  /** 10 */
+  daily_limit: number;
+  /** When daily_count drops below daily_limit, if it is at the limit now; else null. */
+  daily_free_at: IsoDateTime | null;
+  /** One entry for each mutual I may not ask now. Anyone not listed can be asked. */
+  mutuals: AskMutualStatus[];
+}
+
+export interface AskMutualStatus {
+  mutual_id: Uuid;
+  /** My open request to them ("Asked"; Cancel opens it). null if none. */
+  open_request_id: Uuid | null;
+  /** "Ask again at 9:40": 12 hours after my last request to them, while that is ahead. */
+  cooldown_until: IsoDateTime | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -250,6 +344,13 @@ export interface ChatMember extends Person {
   /** Once I have left: shown only if they left before me. */
   left_at: IsoDateTime | null;
   /**
+   * How I am connected to this member now: 'met', 'introduced', or null (not connected, or a
+   * removal or block). For "People in this chat".
+   */
+  kind: ConnectionKind | null;
+  /** "Introduced by Sam", when kind is 'introduced' (null if Sam deleted their account). */
+  introduced_by_name: string | null;
+  /**
    * When this member last opened the chat. Show "Read 12:41" under my newest message when a
    * member's read_at is at or after that message's created_at. Never passes a message of mine
    * that did not reach them (a block, or a direct chat while not connected). null once I have
@@ -263,6 +364,13 @@ export interface ChatDetail {
   id: Uuid;
   kind: ConversationKind;
   created_at: IsoDateTime;
+  /**
+   * I may send now. False after I left a group chat, and in a direct chat when neither of us
+   * has the other in their network (a both-ways removal, or a block): show "You're not
+   * connected. Scan each other's code in person to connect again." in place of the composer
+   * (fixes F20).
+   */
+  can_send: boolean;
   me: {
     role: MemberRole;
     read_at: IsoDateTime | null;
@@ -305,12 +413,27 @@ export interface ListMessagesOptions {
 // ---------------------------------------------------------------------------
 
 /**
- * - connected:      a scan connected me with actor_id. Show Connected; on Meet, fetch a new code.
- * - intro_request:  someone asked me (as mutual) for an introduction: request_id.
- * - intro_vouched:  someone vouched for an introduction to me (as target): request_id.
- * - intro_accepted: my request (as requester or mutual) was accepted: request_id, conversation_id.
+ * - connected:         a scan connected me with actor_id (or reconnected us). Show Connected;
+ *                      on Meet, fetch a new code.
+ * - upgraded:          a scan turned my introduced contact actor_id into met. Show Connected
+ *                      with the met line.
+ * - already_connected: actor_id, already connected, scanned my code. Show the toast; on Meet,
+ *                      fetch a new code.
+ * - intro_request:     someone asked me (as mutual) for an introduction: request_id.
+ * - intro_vouched:     someone vouched for an introduction to me (as target): request_id.
+ * - intro_accepted:    my request (as requester or mutual) was accepted: request_id, conversation_id.
+ * - intro_closed:      a request I am the mutual or a waiting target of was ended by someone
+ *                      else (a cancel, a block or a removal; never says which): request_id.
+ *                      Refresh the Inbox. Never sent to the requester.
  */
-export type NotificationKind = 'connected' | 'intro_request' | 'intro_vouched' | 'intro_accepted';
+export type NotificationKind =
+  | 'connected'
+  | 'upgraded'
+  | 'already_connected'
+  | 'intro_request'
+  | 'intro_vouched'
+  | 'intro_accepted'
+  | 'intro_closed';
 
 export interface AppNotification {
   id: number;
@@ -351,7 +474,10 @@ export interface ReportInput {
 // ---------------------------------------------------------------------------
 
 export interface QrToken {
-  /** Put it in the https link inside the QR code. Valid once, until expires_at (60 seconds). */
+  /**
+   * Put it in the https link inside the QR code. Valid once, until expires_at (60 seconds),
+   * or until 5 seconds after I make a newer one. At most 90 new codes an hour.
+   */
   token: string;
   expires_at: IsoDateTime;
 }
@@ -365,10 +491,26 @@ export type TipId = 'network' | 'meet' | 'inbox';
 /**
  * AI never blocks the app. 'unavailable' covers no key, timeout (4 s), a bad model answer,
  * network failure, more than 60 AI calls in the last hour, and no profile yet (every action but
- * tagsFromBio, which onboarding uses before the profile exists): keep the keyword results and
- * the plain text field.
+ * tagsFromBio and bioFromSpeech, which onboarding uses before the profile exists): keep the
+ * keyword results and the plain text field.
  */
 export type AiResult<T> = { status: 'ok'; data: T } | { status: 'unavailable' };
+
+/** bio_from_speech: the spoken sentence, tidied, and its tags (stored form). */
+export interface BioFromSpeech {
+  bio: string;
+  tags: string[];
+}
+
+/** suggest_asks (fixes F23): what to ask a mutual for. */
+export interface SuggestAsksInput {
+  /** The mutual's first name. */
+  mutual_first_name: string;
+  /** getAskTopics(mutual): 1 to 20 tags. With none, do not call; show no chips. */
+  tags: string[];
+  /** My own one sentence, if I wrote one. */
+  sentence?: string;
+}
 
 export interface DraftIntroInput {
   ask: string;

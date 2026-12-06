@@ -1,8 +1,26 @@
 import { describe, expect, it } from 'vitest';
 
-import type { NetworkContact, SearchResult } from '@/lib/api.types';
+import type { AskStatus, NetworkContact, SearchResult } from '@/lib/api.types';
 
-import { askCountLine, bloom, fallbackIntroDraft, mergeSearch, midSentence, peopleRows, searchVM } from './model';
+import {
+  askAgainAt,
+  askButtonVM,
+  askChips,
+  askCountLine,
+  askLimitLine,
+  askState,
+  fallbackAskChips,
+  nextAskChange,
+  askInput,
+  bloom,
+  fallbackIntroDraft,
+  MAX_ASK,
+  mergeSearch,
+  midSentence,
+  networkCopy,
+  peopleRows,
+  searchVM,
+} from './model';
 
 const contact = (over: Partial<NetworkContact> & Pick<NetworkContact, 'id' | 'first_name'>): NetworkContact => ({
   avatar: 1,
@@ -89,7 +107,7 @@ describe('mergeSearch (keyword results stay put while AI refines)', () => {
       title: 'Dev',
       subtitle: '1 person can help',
       askLabel: 'Ask Dev',
-      accessibilityLabel: 'Dev knows 1 person who can help. Ask Dev for an introduction.',
+      accessibilityLabel: 'Dev knows 1 person who can help. Ask for an introduction.',
     });
     expect(vm.through[0]?.askTarget).toEqual({
       mutual: { id: 'd', firstName: 'Dev', face: 2 },
@@ -103,8 +121,8 @@ describe('mergeSearch (keyword results stay put while AI refines)', () => {
 
 describe('Ask popup words', () => {
   it('writes the count line (frame 20) and the profile variant', () => {
-    expect(askCountLine('Sam', 1)).toBe('Sam knows 1 person who can help. Sam picks who to introduce.');
-    expect(askCountLine('Sam', 2)).toBe('Sam knows 2 people who can help. Sam picks who to introduce.');
+    expect(askCountLine('Sam', 1)).toBe('Sam knows 1 person who can help and picks who to introduce.');
+    expect(askCountLine('Sam', 2)).toBe('Sam knows 2 people who can help and picks who to introduce.');
     expect(askCountLine('Sam', null)).toBe('Sam picks who to introduce.');
   });
   it('drafts a plain request when AI is unavailable', () => {
@@ -115,7 +133,11 @@ describe('Ask popup words', () => {
       'Hi Dev, I am looking for someone who knows ML hiring. Would you introduce me to someone you know?',
     );
     expect(fallbackIntroDraft('i need a lawyer', 'Sam', [])).toBe(
-      'Hi Sam, would you introduce me to someone who can help with this? I need a lawyer.',
+      'Hi Sam, I need a lawyer. Would you introduce me to someone who can help?',
+    );
+    // A profile ask leads with the ask, so the request row shows it (F23, F25).
+    expect(fallbackIntroDraft('Who knows a good accountant?', 'Sam', [])).toBe(
+      'Hi Sam, who knows a good accountant? Would you introduce me to someone who can help?',
     );
     expect(fallbackIntroDraft('', 'Sam', [])).toBe('Hi Sam, ');
   });
@@ -153,5 +175,123 @@ describe('midSentence (a tag label inside the drafted request)', () => {
       'Hi Sam, I am looking for someone who knows विकास, việt nam and क्षेत्र. Would you introduce me to someone you know?',
     );
     expect(midSentence('İstanbul'.normalize('NFD'))).toBe('i̇stanbul'.normalize('NFD'));
+  });
+});
+
+describe('askInput (the Network search field, fixes handoff F8)', () => {
+  it('turns a pasted line break into a space: Return submits, it never adds a line', () => {
+    expect(askInput('Help with\nmoving\r\n\napartments')).toBe('Help with moving apartments');
+  });
+  it('keeps at most MAX_ASK characters', () => {
+    expect(askInput('a'.repeat(MAX_ASK + 20))).toHaveLength(MAX_ASK);
+  });
+  it('leaves each example ask as it is', () => {
+    for (const example of networkCopy.examples) expect(askInput(example)).toBe(example);
+  });
+});
+
+describe('Ask limits (fixes F24)', () => {
+  // Saturday 5 December 2026, 15:00 UTC (tests run in UTC).
+  const NOW = new Date('2026-12-05T15:00:00Z');
+  const status = (over: Partial<AskStatus> = {}): AskStatus => ({
+    open_count: 1,
+    open_limit: 5,
+    daily_count: 1,
+    daily_limit: 10,
+    daily_free_at: null,
+    mutuals: [],
+    ...over,
+  });
+
+  it('reads one person: ask, asked (an open request wins), cooldown, cooldown over', () => {
+    expect(askState(undefined, 'sam', NOW)).toEqual({ kind: 'ask' });
+    expect(askState(status(), 'sam', NOW)).toEqual({ kind: 'ask' });
+    const open = status({ mutuals: [{ mutual_id: 'sam', open_request_id: 'r1', cooldown_until: '2026-12-05T21:40:00Z' }] });
+    expect(askState(open, 'sam', NOW)).toEqual({ kind: 'asked', requestId: 'r1' });
+    expect(askState(open, 'priya', NOW)).toEqual({ kind: 'ask' });
+    const cool = status({ mutuals: [{ mutual_id: 'sam', open_request_id: null, cooldown_until: '2026-12-05T21:40:00Z' }] });
+    expect(askState(cool, 'sam', NOW)).toEqual({ kind: 'cooldown', until: '2026-12-05T21:40:00Z' });
+    expect(askState(cool, 'sam', new Date('2026-12-05T21:40:00Z'))).toEqual({ kind: 'ask' });
+  });
+
+  it('rounds the cooldown end up to the next whole minute, never down', () => {
+    expect(askAgainAt('2026-12-05T21:40:00Z').toISOString()).toBe('2026-12-05T21:40:00.000Z');
+    expect(askAgainAt('2026-12-05T21:39:30.512Z').toISOString()).toBe('2026-12-05T21:40:00.000Z');
+    expect(askAgainAt('2026-12-05T21:40:00.001Z').toISOString()).toBe('2026-12-05T21:41:00.000Z');
+  });
+
+  it('labels the pill and the profile button', () => {
+    expect(askButtonVM({ kind: 'ask' }, 'Sam', 'search', NOW)).toEqual({
+      label: 'Ask Sam',
+      accessibilityLabel: 'Ask Sam',
+      variant: 'primary',
+      disabled: false,
+    });
+    expect(askButtonVM({ kind: 'ask' }, 'Sam', 'profile', NOW).label).toBe('Ask Sam for help');
+    expect(askButtonVM({ kind: 'asked', requestId: 'r1' }, 'Sam', 'profile', NOW)).toEqual({
+      label: 'Asked',
+      accessibilityLabel: 'Asked Sam',
+      variant: 'outline',
+      disabled: false,
+    });
+    expect(askButtonVM({ kind: 'cooldown', until: '2026-12-05T21:40:00Z' }, 'Sam', 'search', NOW)).toEqual({
+      label: 'Ask again at 9:40',
+      accessibilityLabel: 'Ask Sam again at 9:40 PM today',
+      variant: 'primary',
+      disabled: true,
+    });
+    expect(askButtonVM({ kind: 'cooldown', until: '2026-12-06T02:40:00Z' }, 'Sam', 'profile', NOW).accessibilityLabel).toBe(
+      'Ask Sam again at 2:40 AM tomorrow',
+    );
+    // The server's cooldown ends mid-minute: show the next whole minute, never one that would still be refused.
+    expect(askButtonVM({ kind: 'cooldown', until: '2026-12-05T21:39:30.512Z' }, 'Sam', 'search', NOW).label).toBe('Ask again at 9:40');
+    expect(askButtonVM({ kind: 'cooldown', until: '2026-12-05T21:59:01Z' }, 'Sam', 'search', NOW).accessibilityLabel).toBe(
+      'Ask Sam again at 10:00 PM today',
+    );
+  });
+
+  it('holds Send at a total limit, open requests first (the server checks them first)', () => {
+    expect(askLimitLine(undefined, NOW)).toBeNull();
+    expect(askLimitLine(status({ open_count: 4, daily_count: 9 }), NOW)).toBeNull();
+    expect(askLimitLine(status({ open_count: 5 }), NOW)).toBe('You have 5 open requests. Cancel one to ask again.');
+    const daily = status({ daily_count: 10, daily_free_at: '2026-12-06T09:00:00Z' });
+    expect(askLimitLine(daily, NOW)).toBe("You've reached today's limit. Try again tomorrow.");
+    expect(askLimitLine(daily, new Date('2026-12-06T09:00:00Z'))).toBeNull();
+    expect(askLimitLine(status({ open_count: 5, daily_count: 10 }), NOW)).toBe(
+      'You have 5 open requests. Cancel one to ask again.',
+    );
+  });
+
+  it('knows when the status changes by itself', () => {
+    expect(nextAskChange(undefined, NOW)).toBeNull();
+    expect(nextAskChange(status(), NOW)).toBeNull();
+    const s = status({
+      daily_free_at: '2026-12-06T09:00:00Z',
+      mutuals: [
+        { mutual_id: 'sam', open_request_id: 'r1', cooldown_until: '2026-12-05T21:40:00Z' },
+        { mutual_id: 'dev', open_request_id: null, cooldown_until: '2026-12-05T14:00:00Z' },
+      ],
+    });
+    expect(nextAskChange(s, NOW)).toBe(Date.parse('2026-12-05T21:40:00Z'));
+  });
+});
+
+describe('Suggested asks (fixes F23)', () => {
+  it('uses up to 3 AI asks, tidied and without repeats', () => {
+    expect(askChips(['  Someone who has raised a seed round ', 'Someone who has raised a seed round', 'Intro to a VC', 'A', 'B'], ['fundraising'])).toEqual([
+      'Someone who has raised a seed round',
+      'Intro to a VC',
+      'A',
+    ]);
+  });
+  it('falls back to the top 3 tags, and to nothing without tags', () => {
+    expect(fallbackAskChips(['fundraising', 'ml-hiring', 'design', 'go'])).toEqual([
+      'Someone who knows fundraising',
+      'Someone who knows ML hiring',
+      'Someone who knows design',
+    ]);
+    expect(askChips(null, ['fundraising'])).toEqual(['Someone who knows fundraising']);
+    expect(askChips([], [])).toEqual([]);
+    expect(askChips(null, [])).toEqual([]);
   });
 });

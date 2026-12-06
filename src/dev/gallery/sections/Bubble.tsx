@@ -22,6 +22,16 @@ function BubbleSection() {
         <Bubble kind="mine" text="Thanks Sam. Priya, would you have twenty minutes this week?" />
         <Bubble kind="card" senderName="Priya" text="Happy to. Thursday morning works." />
       </Sample>
+      <Sample label="sender line opens their profile (group chat, fixes F14)" style={{ gap: 8 }}>
+        <Bubble
+          kind="card"
+          senderName="Priya"
+          senderFace={2}
+          text="Happy to. Thursday morning works."
+          onPressSender={() => {}}
+          senderLabel="View Priya's profile"
+        />
+      </Sample>
       <Sample label="failed">
         <Bubble kind="mine" failed text="Here it is. The hero is the part I am least sure about." />
       </Sample>

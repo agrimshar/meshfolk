@@ -2,9 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import {
   charCount,
+  clock12,
+  clockSpoken,
   clockTime,
   countPeople,
   joinNames,
+  laterSpoken,
+  listTime,
+  listTimeSpoken,
   metInPersonLine,
   monthKey,
   monthLabel,
@@ -85,6 +90,36 @@ describe('dates', () => {
   it('writes 24-hour clock times with two digits', () => {
     expect(clockTime('2026-12-05T12:41:00Z')).toBe('12:41');
     expect(clockTime('2026-12-05T09:05:00Z')).toBe('09:05');
+  });
+});
+
+// NOW is Saturday 5 December 2026, 15:00 (UTC).
+describe('request times (fixes F25)', () => {
+  it.each([
+    ['2026-12-05T09:41:00Z', '9:41', '9:41 AM'],
+    ['2026-12-05T00:05:00Z', '12:05', '12:05 AM'],
+    ['2026-12-05T12:30:00Z', '12:30', '12:30 PM'],
+    // Later today (a phone clock behind the server): still the time.
+    ['2026-12-05T21:40:00Z', '9:40', '9:40 PM'],
+    ['2026-12-04T23:00:00Z', 'Fri', 'Friday'],
+    ['2026-12-01T10:00:00Z', 'Tue', 'Tuesday'],
+    // 6 days ago is the last weekday name; 7 days ago is a date.
+    ['2026-11-29T10:00:00Z', 'Sun', 'Sunday'],
+    ['2026-11-28T10:00:00Z', 'Nov 28', 'Nov 28'],
+    ['2025-11-28T10:00:00Z', 'Nov 28, 2025', 'Nov 28, 2025'],
+  ])('%s -> %s (%s)', (at, shown, spoken) => {
+    expect(listTime(at, NOW)).toBe(shown);
+    expect(listTimeSpoken(at, NOW)).toBe(spoken);
+  });
+  it('writes a 12-hour clock with no AM or PM, and says it in full', () => {
+    expect(clock12('2026-12-05T21:40:00Z')).toBe('9:40');
+    expect(clockSpoken('2026-12-05T21:40:00Z')).toBe('9:40 PM');
+    expect(clock12('2026-12-05T10:00:00Z')).toBe('10:00');
+  });
+  it('says a coming time with its day', () => {
+    expect(laterSpoken('2026-12-05T21:40:00Z', NOW)).toBe('9:40 PM today');
+    expect(laterSpoken('2026-12-06T02:40:00Z', NOW)).toBe('2:40 AM tomorrow');
+    expect(laterSpoken('2026-12-08T02:40:00Z', NOW)).toBe('2:40 AM Dec 8');
   });
 });
 

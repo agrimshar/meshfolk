@@ -49,6 +49,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"bumps": {
+                  Row: {
+                    "at": string,"id": number,"matched_with": string | null,"outcome": string | null,"state": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "at"?: string,"id"?: never,"matched_with"?: string | null,"outcome"?: string | null,"state"?: string,"user_id": string
+                  }
+                  Update: {
+                    "at"?: string,"id"?: never,"matched_with"?: string | null,"outcome"?: string | null,"state"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "bumps_matched_with_fkey"
+      columns: ["matched_with"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "bumps_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"connections": {
                   Row: {
                     "created_at": string,"introduced_by": string | null,"kind": string,"user_a": string,"user_b": string
@@ -83,14 +109,14 @@ isOneToOne: false
                   ]
                 },"conversation_members": {
                   Row: {
-                    "conversation_id": string,"joined_at": string,"left_at": string | null,"muted": boolean,"read_at": string | null,"removed_at": string | null,"role": string,"user_id": string
+                    "conversation_id": string,"hidden_before": string | null,"joined_at": string,"left_at": string | null,"muted": boolean,"read_at": string | null,"removed_at": string | null,"role": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "conversation_id": string,"joined_at"?: string,"left_at"?: string | null,"muted"?: boolean,"read_at"?: string | null,"removed_at"?: string | null,"role"?: string,"user_id": string
+                    "conversation_id": string,"hidden_before"?: string | null,"joined_at"?: string,"left_at"?: string | null,"muted"?: boolean,"read_at"?: string | null,"removed_at"?: string | null,"role"?: string,"user_id": string
                   }
                   Update: {
-                    "conversation_id"?: string,"joined_at"?: string,"left_at"?: string | null,"muted"?: boolean,"read_at"?: string | null,"removed_at"?: string | null,"role"?: string,"user_id"?: string
+                    "conversation_id"?: string,"hidden_before"?: string | null,"joined_at"?: string,"left_at"?: string | null,"muted"?: boolean,"read_at"?: string | null,"removed_at"?: string | null,"role"?: string,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -134,21 +160,21 @@ isOneToOne: false
     },{
       foreignKeyName: "conversations_request_id_fkey"
       columns: ["request_id"]
-isOneToOne: true
+isOneToOne: false
       referencedRelation: "intro_requests"
       referencedColumns: ["id"]
     }
                   ]
                 },"intro_requests": {
                   Row: {
-                    "answered_at": string | null,"close_reason": string | null,"closed_at": string | null,"closed_by": string | null,"created_at": string,"id": string,"message": string,"mutual_id": string,"requester_closed_at": string | null,"requester_id": string,"status": string,"tags": (string)[],"target_id": string | null,"updated_at": string,"vouch_note": string | null,"vouched_at": string | null
+                    "close_reason": string | null,"closed_at": string | null,"closed_by": string | null,"created_at": string,"id": string,"message": string,"mutual_id": string,"requester_id": string,"status": string,"tags": (string)[],"updated_at": string,"vouched_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "answered_at"?: string | null,"close_reason"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"created_at"?: string,"id"?: string,"message": string,"mutual_id": string,"requester_closed_at"?: string | null,"requester_id": string,"status"?: string,"tags"?: (string)[],"target_id"?: string | null,"updated_at"?: string,"vouch_note"?: string | null,"vouched_at"?: string | null
+                    "close_reason"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"created_at"?: string,"id"?: string,"message": string,"mutual_id": string,"requester_id": string,"status"?: string,"tags"?: (string)[],"updated_at"?: string,"vouched_at"?: string | null
                   }
                   Update: {
-                    "answered_at"?: string | null,"close_reason"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"created_at"?: string,"id"?: string,"message"?: string,"mutual_id"?: string,"requester_closed_at"?: string | null,"requester_id"?: string,"status"?: string,"tags"?: (string)[],"target_id"?: string | null,"updated_at"?: string,"vouch_note"?: string | null,"vouched_at"?: string | null
+                    "close_reason"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"created_at"?: string,"id"?: string,"message"?: string,"mutual_id"?: string,"requester_id"?: string,"status"?: string,"tags"?: (string)[],"updated_at"?: string,"vouched_at"?: string | null
                   }
                   Relationships: [
                     {
@@ -169,8 +195,40 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    }
+                  ]
+                },"intro_targets": {
+                  Row: {
+                    "answered_at": string | null,"close_reason": string | null,"closed_at": string | null,"closed_by": string | null,"conversation_id": string | null,"created_at": string,"pick": number,"request_id": string,"requester_closed_at": string | null,"status": string,"target_id": string,"updated_at": string,"vouch_note": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "answered_at"?: string | null,"close_reason"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"conversation_id"?: string | null,"created_at"?: string,"pick"?: number,"request_id": string,"requester_closed_at"?: string | null,"status"?: string,"target_id": string,"updated_at"?: string,"vouch_note": string
+                  }
+                  Update: {
+                    "answered_at"?: string | null,"close_reason"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"conversation_id"?: string | null,"created_at"?: string,"pick"?: number,"request_id"?: string,"requester_closed_at"?: string | null,"status"?: string,"target_id"?: string,"updated_at"?: string,"vouch_note"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "intro_targets_closed_by_fkey"
+      columns: ["closed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
     },{
-      foreignKeyName: "intro_requests_target_id_fkey"
+      foreignKeyName: "intro_targets_conversation_id_fkey"
+      columns: ["conversation_id"]
+isOneToOne: false
+      referencedRelation: "conversations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "intro_targets_request_id_fkey"
+      columns: ["request_id"]
+isOneToOne: false
+      referencedRelation: "intro_requests"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "intro_targets_target_id_fkey"
       columns: ["target_id"]
 isOneToOne: false
       referencedRelation: "profiles"
@@ -243,14 +301,14 @@ isOneToOne: false
                   ]
                 },"profiles": {
                   Row: {
-                    "avatar": number,"bio": string | null,"created_at": string,"first_name": string,"id": string,"tags": (string)[],"updated_at": string
+                    "avatar": number,"bio": string | null,"created_at": string,"first_name": string,"id": string,"tags": (string)[],"tour_done_at": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "avatar": number,"bio"?: string | null,"created_at"?: string,"first_name": string,"id": string,"tags"?: (string)[],"updated_at"?: string
+                    "avatar": number,"bio"?: string | null,"created_at"?: string,"first_name": string,"id": string,"tags"?: (string)[],"tour_done_at"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "avatar"?: number,"bio"?: string | null,"created_at"?: string,"first_name"?: string,"id"?: string,"tags"?: (string)[],"updated_at"?: string
+                    "avatar"?: number,"bio"?: string | null,"created_at"?: string,"first_name"?: string,"id"?: string,"tags"?: (string)[],"tour_done_at"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     
@@ -330,6 +388,15 @@ isOneToOne: false
 "block_user":
 { Args: { "p_user": string }; Returns: undefined
                            },
+"bump_connect":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"bump_status":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"cancel_intro_request":
+{ Args: { "p_request": string }; Returns: undefined
+                           },
 "create_intro_request":
 { Args: { "p_message": string,"p_mutual": string,"p_tags"?: (string)[] }; Returns: string
                            },
@@ -339,8 +406,17 @@ isOneToOne: false
 "delete_account":
 { Args: Record<PropertyKey, never>; Returns: undefined
                            },
+"delete_conversation":
+{ Args: { "p_conversation": string }; Returns: undefined
+                           },
 "dismiss_tips":
 { Args: { "p_tips": (string)[] }; Returns: (string)[]
+                           },
+"get_ask_status":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"get_ask_topics":
+{ Args: { "p_mutual": string }; Returns: Json
                            },
 "get_blocked":
 { Args: Record<PropertyKey, never>; Returns: Json
@@ -378,6 +454,9 @@ isOneToOne: false
 "mark_read":
 { Args: { "p_conversation": string }; Returns: undefined
                            },
+"mark_tour_done":
+{ Args: Record<PropertyKey, never>; Returns: string
+                           },
 "open_direct_chat":
 { Args: { "p_contact": string }; Returns: string
                            },
@@ -386,6 +465,9 @@ isOneToOne: false
                            },
 "redeem_qr_token":
 { Args: { "p_token": string }; Returns: Json
+                           },
+"remove_connection":
+{ Args: { "p_both": boolean,"p_contact": string }; Returns: undefined
                            },
 "report_user":
 { Args: { "p_note"?: string,"p_reason": string,"p_user": string }; Returns: undefined
@@ -404,6 +486,8 @@ isOneToOne: false
                            },
 "submit_vouch":
 { Args: { "p_note": string,"p_request": string,"p_target": string }; Returns: undefined
+                           } |
+{ Args: { "p_request": string,"p_targets": Json }; Returns: undefined
                            },
 "unblock_user":
 { Args: { "p_user": string }; Returns: undefined

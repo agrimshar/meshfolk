@@ -7,7 +7,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
-import { focusManager, MutationCache, onlineManager, QueryCache, QueryClient } from '@tanstack/react-query';
+import { defaultShouldDehydrateQuery, focusManager, MutationCache, onlineManager, QueryCache, QueryClient } from '@tanstack/react-query';
 import type { PersistedClient, Persister, PersistQueryClientProviderProps } from '@tanstack/react-query-persist-client';
 import { AppState, Platform } from 'react-native';
 
@@ -21,7 +21,7 @@ const isServer = Platform.OS === 'web' && typeof window === 'undefined';
 const DAY = 24 * 60 * 60 * 1000;
 
 /** Bump when a cached shape changes, so old caches are dropped instead of misread. */
-const CACHE_VERSION = '2';
+const CACHE_VERSION = '3';
 
 // Online detection. Web uses the browser's online/offline events (TanStack default).
 // Native asks NetInfo. A paused mutation resumes when this flips back to online.
@@ -131,11 +131,17 @@ export function claimCache(userId: string | null) {
 
 /**
  * App start or reload, once the cache is restored (PersistQueryClientProvider onSuccess): the
- * network list, Inbox and Chats are fetched again whatever their age, because a block or a
- * closed request reaches nobody as an event. The restored data shows until the answer comes.
+ * network list, Inbox, Chats and my ask status are fetched again whatever their age, because a
+ * block or a closed request reaches nobody as an event (and an ask sent just before a reload
+ * must read "Asked" at once: fixes F24). My profile too: a tour finished on another device
+ * (tour_done_at) reaches nobody as an event either, and the tour waits for this fetch before it
+ * starts by itself (src/features/tour/model.ts, shouldAutoStart). The restored data shows until
+ * the answer comes.
  */
 export function refreshAfterRestore() {
-  for (const queryKey of [queryKeys.network, queryKeys.inbox, queryKeys.chats]) {
+  // A cache is restored only for its owner, so the owner's key is the restored profile.
+  const myProfile = queryKeys.myProfile(cacheOwner ?? undefined);
+  for (const queryKey of [queryKeys.network, queryKeys.inbox, queryKeys.chats, queryKeys.askStatus, myProfile]) {
     void queryClient.invalidateQueries({ queryKey, exact: true });
   }
 }
@@ -146,10 +152,13 @@ export const persistOptions: PersistQueryClientProviderProps['persistOptions'] =
   buster: CACHE_VERSION,
   dehydrateOptions: {
     // Persist the offline queue: paused queued actions, and chat messages that failed (so
-    // "Not sent. Tap to try again." survives a restart). Successful queries persist too.
+    // "Not sent. Tap to try again." survives a restart). Successful queries persist too, except my live code.
     shouldDehydrateMutation: (mutation) =>
       isQueuedKey(mutation.options.mutationKey) &&
       (mutation.state.isPaused || (mutation.state.status === 'error' && isMessageKey(mutation.options.mutationKey))),
+    // My live code stays in memory only (F21): a code kept on disk could show after it died.
+    shouldDehydrateQuery: (query) =>
+      defaultShouldDehydrateQuery(query) && query.queryKey[0] !== queryKeys.qrToken[0],
   },
 };
 

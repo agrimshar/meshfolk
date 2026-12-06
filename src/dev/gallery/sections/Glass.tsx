@@ -18,7 +18,7 @@ function GlassSection() {
           <Text variant="body">Glass regular (controls)</Text>
         </Glass>
         <Glass strength="strong" float radius={theme.radius.md} style={{ padding: theme.space[4] }}>
-          <Text variant="body">Glass strong + float (popups, tips)</Text>
+          <Text variant="body">Glass strong + float (popups, the tour card)</Text>
         </Glass>
       </View>
     </Frame>

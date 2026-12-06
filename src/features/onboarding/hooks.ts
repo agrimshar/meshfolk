@@ -9,7 +9,8 @@
 //                     back() (signs out: frame 02's Back goes to Sign in) }.
 // useSentenceStep()   Step 2 (03). { step, title, fieldLabel, value, setValue, hint "One
 //                     sentence is enough.", maxLength, continueLabel, canContinue, next(),
-//                     backLabel, back() }.
+//                     backLabel, back(), speech (voice input: <Field speech={m.speech}>;
+//                     Continue waits while it listens or tidies) }.
 // useTagsStep()       Step 3 (04). { step, title, tags (EditableTagVM & { remove() }:
 //                     TagChip onRemove), canAddTag, openAddTag(), caption "Drafted from your
 //                     sentence.", finishLabel "Looks right", canFinish, finishing, error,
@@ -29,12 +30,13 @@ import { useSession } from '@/features/auth/session';
 import { signOut } from '@/features/auth/signIn';
 import { useAddTag, type AddTagModel, type EditableTagVM } from '@/features/profile/hooks';
 import { editableTags } from '@/features/profile/model';
-import { prefetchBioTags, useBioTags } from '@/features/profile/suggest';
+import { bioFromSpeech, prefetchBioTags, useBioTags } from '@/features/profile/suggest';
 import { api } from '@/lib/backend';
 import { errorText } from '@/lib/errors';
 import { tidy } from '@/lib/format';
 import { nav, routes } from '@/lib/nav';
 import { queryKeys } from '@/lib/queryKeys';
+import { useSpeechInput, type SpeechInput } from '@/lib/speech';
 import { createStore, useStore } from '@/lib/store';
 import { suggestTagsFromText } from '@/lib/tagSuggest';
 import { MAX_TAGS } from '@/lib/tags';
@@ -107,26 +109,34 @@ export type SentenceStepModel = {
   next: () => void;
   backLabel: string;
   back: () => void;
+  /** Voice input (F5): the mic in the field. Pass to <Field speech>. */
+  speech: SpeechInput;
 };
 
 export function useSentenceStep(): SentenceStepModel {
   const client = useQueryClient();
   const draft = useStore(onboardingDraft);
+  const setValue = (text: string) => onboardingDraft.set((d) => ({ ...d, sentence: capSentence(text) }));
+  // The spoken words, tidied (or cut to 120), land in the draft like typing. Nothing reaches
+  // the server before "Looks right".
+  const speech = useSpeechInput({ onResult: setValue, tidy: (words) => bioFromSpeech(client, words) });
+  const ready = sentenceReady(draft.sentence) && !speech.busy;
   return {
     ...onboardingCopy.sentence,
     value: draft.sentence,
-    setValue: (text) => onboardingDraft.set((d) => ({ ...d, sentence: capSentence(text) })),
+    setValue,
     maxLength: MAX_SENTENCE,
     continueLabel: onboardingCopy.continue,
-    canContinue: sentenceReady(draft.sentence),
+    canContinue: ready,
     next: () => {
-      if (!sentenceReady(draft.sentence)) return;
+      if (!ready) return;
       // Ask the AI now, so step 3 often has its tags on arrival.
       prefetchBioTags(client, draft.sentence);
       nav.push(routes.tags);
     },
     backLabel: onboardingCopy.back,
     back: () => nav.back(routes.name),
+    speech,
   };
 }
 

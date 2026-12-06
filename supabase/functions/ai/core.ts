@@ -10,11 +10,20 @@
 
 import { normalizeTag as storedForm } from './tagRule.ts';
 
-export type AiAction = 'tags_from_bio' | 'tags_from_ask' | 'draft_intro' | 'draft_vouch';
+export type AiAction =
+  | 'tags_from_bio'
+  | 'tags_from_ask'
+  | 'draft_intro'
+  | 'draft_vouch'
+  | 'bio_from_speech'
+  | 'suggest_asks';
 
 export const LIMITS = {
-  /** The whole request body, in bytes (UTF-8). index.ts refuses more before reading it all. */
-  body: 4096,
+  /**
+   * The whole request body, in bytes (UTF-8). index.ts refuses more before reading it all.
+   * 8192: a 1,000 character transcript can take 4,000 bytes before JSON escapes.
+   */
+  body: 8192,
   /** tags_from_bio: the one sentence, as stored on the profile. */
   sentence: 120,
   /** The ask, as stored on a request. */
@@ -26,6 +35,13 @@ export const LIMITS = {
   draftIntro: 500,
   /** draft_vouch becomes the vouch note (500 at most); it is one line. */
   draftVouch: 300,
+  /** bio_from_speech: what the phone or browser heard (fixes F5). */
+  transcript: 1000,
+  /** suggest_asks: the tags get_ask_topics gave (fixes F23). */
+  topicsMax: 20,
+  /** suggest_asks: one ask, as a chip shows it. */
+  suggestedAsk: 60,
+  suggestedAsksMax: 3,
 } as const;
 
 /** Handoff AI rule 5. */
@@ -37,11 +53,15 @@ export type AiRequest =
   | { action: 'tags_from_bio'; sentence: string }
   | { action: 'tags_from_ask'; ask: string }
   | { action: 'draft_intro'; ask: string; mutual_first_name: string }
-  | { action: 'draft_vouch'; ask: string; requester_first_name: string; target_first_name: string };
+  | { action: 'draft_vouch'; ask: string; requester_first_name: string; target_first_name: string }
+  | { action: 'bio_from_speech'; transcript: string }
+  | { action: 'suggest_asks'; mutual_first_name: string; tags: string[]; sentence: string | null };
 
 export type AiResponse =
   | { status: 'ok'; tags: string[] }
   | { status: 'ok'; text: string }
+  | { status: 'ok'; bio: string; tags: string[] }
+  | { status: 'ok'; asks: string[] }
   | { status: 'unavailable' };
 
 export interface ModelConfig {
@@ -56,7 +76,8 @@ export interface Deps {
   model: ModelConfig;
   /**
    * Counts this call against the caller's limit and says whether it may go ahead
-   * (public.ai_allow_call: 60 calls an hour, and a profile row except for tags_from_bio).
+   * (public.ai_allow_call: 60 calls an hour, and a profile row except for tags_from_bio and
+   * bio_from_speech).
    */
   allowCall: () => Promise<boolean>;
   /** Tags held by people within two hops of the caller (tags_from_ask only). */
@@ -80,6 +101,20 @@ function cleanText(value: unknown, max: number): string | null {
   const text = value.replace(/\s+/g, ' ').replace(INVISIBLE, '').replace(/\s+/g, ' ').trim();
   if (text.length < 1 || text.length > max) return null;
   return text;
+}
+
+/**
+ * suggest_asks' tags: 1 to `max` different tags, each already in stored form (they come from
+ * get_ask_topics). Anything else is invalid input, not something to repair.
+ */
+function parseStoredTags(value: unknown, max: number): string[] | null {
+  if (!Array.isArray(value) || value.length < 1 || value.length > max) return null;
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string' || normalizeTag(item) !== item || out.includes(item)) return null;
+    out.push(item);
+  }
+  return out;
 }
 
 /** The request body, checked against the limits. null means invalid_input. */
@@ -107,6 +142,24 @@ export function parseRequest(body: unknown): AiRequest | null {
       return ask && requester && target
         ? { action: 'draft_vouch', ask, requester_first_name: requester, target_first_name: target }
         : null;
+    }
+    case 'bio_from_speech': {
+      const transcript = cleanText(b.transcript, LIMITS.transcript);
+      return transcript ? { action: 'bio_from_speech', transcript } : null;
+    }
+    case 'suggest_asks': {
+      const mutual = cleanText(b.mutual_first_name, LIMITS.firstName);
+      const tags = parseStoredTags(b.tags, LIMITS.topicsMax);
+      // The sentence is optional: missing, null or blank means none.
+      let sentence: string | null = null;
+      if (b.sentence !== undefined && b.sentence !== null) {
+        if (typeof b.sentence !== 'string') return null;
+        if (b.sentence.trim() !== '') {
+          sentence = cleanText(b.sentence, LIMITS.sentence);
+          if (!sentence) return null;
+        }
+      }
+      return mutual && tags ? { action: 'suggest_asks', mutual_first_name: mutual, tags, sentence } : null;
     }
     default:
       return null;
@@ -166,6 +219,37 @@ export function validateTags(
 export function validateText(answer: unknown, max: number): string | null {
   if (typeof answer !== 'object' || answer === null) return null;
   return cleanText((answer as Record<string, unknown>).text, max);
+}
+
+/**
+ * bio_from_speech: the model must answer {"bio": "...", "tags": [...]}. The bio is required
+ * (at most 120 characters, cleaned like a draft); the tags are checked like tags_from_bio's,
+ * and may come back empty (the app then asks tags_from_bio for the sentence as usual).
+ */
+export function validateBio(answer: unknown): { bio: string; tags: string[] } | null {
+  if (typeof answer !== 'object' || answer === null) return null;
+  const bio = cleanText((answer as Record<string, unknown>).bio, LIMITS.sentence);
+  if (!bio) return null;
+  return { bio, tags: validateTags(answer, { max: LIMITS.tagsFromBioMax }) ?? [] };
+}
+
+/**
+ * suggest_asks: the model must answer {"asks": [...]}. Each ask is cleaned like a draft and
+ * dropped if empty or over 60 characters; repeats (ignoring case) are dropped; at most 3 are
+ * kept. None left is a bad answer (null).
+ */
+export function validateAsks(answer: unknown): string[] | null {
+  if (typeof answer !== 'object' || answer === null) return null;
+  const raw = (answer as Record<string, unknown>).asks;
+  if (!Array.isArray(raw)) return null;
+  const out: string[] = [];
+  for (const item of raw) {
+    const ask = cleanText(item, LIMITS.suggestedAsk);
+    if (!ask || out.some((a) => a.toLowerCase() === ask.toLowerCase())) continue;
+    out.push(ask);
+    if (out.length === LIMITS.suggestedAsksMax) break;
+  }
+  return out.length > 0 ? out : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -266,6 +350,22 @@ export function promptFor(request: AiRequest, networkTags: string[] = []): ChatM
         },
         { role: 'user', content: request.ask },
       ];
+    case 'bio_from_speech':
+      return [
+        {
+          role: 'system',
+          content: `${RULES} From a spoken transcript of what people can come to a person for, write that person's one sentence: first person, plain, at most 120 characters, with no names of other people. Drop filler words and false starts; keep the meaning. Also give 3 to 6 short tags for the sentence. Each tag is lowercase, 1 to 3 words joined by hyphens, at most 30 characters, e.g. "angel-investing". Shape: {"bio": "...", "tags": ["..."]}.`,
+        },
+        { role: 'user', content: request.transcript },
+      ];
+    case 'suggest_asks':
+      return [
+        {
+          role: 'system',
+          content: `${RULES} Suggest up to 3 short asks a person could send ${request.mutual_first_name} to meet one of ${request.mutual_first_name}'s contacts. Base each ask on the topics in the list. The user text is the person's own sentence about what they do, if any. Write each ask as the person would type it, e.g. "Someone who has raised a seed round". At most 60 characters each, no names. Shape: {"asks": ["..."]}.\nTopics: ${JSON.stringify(request.tags)}`,
+        },
+        { role: 'user', content: request.sentence ?? 'No sentence.' },
+      ];
   }
 }
 
@@ -312,6 +412,14 @@ export async function handle(request: AiRequest, deps: Deps): Promise<AiResponse
     case 'draft_vouch': {
       const text = validateText(await callModel(deps.model, promptFor(request)), LIMITS.draftVouch);
       return text ? { status: 'ok', text } : UNAVAILABLE;
+    }
+    case 'bio_from_speech': {
+      const result = validateBio(await callModel(deps.model, promptFor(request)));
+      return result ? { status: 'ok', ...result } : UNAVAILABLE;
+    }
+    case 'suggest_asks': {
+      const asks = validateAsks(await callModel(deps.model, promptFor(request)));
+      return asks ? { status: 'ok', asks } : UNAVAILABLE;
     }
   }
 }

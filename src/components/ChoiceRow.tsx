@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 
 import { useTheme } from '@/theme';
 
 import { focusRing } from './Button';
+import { clickOnSpace } from './focusVisible';
 import { Text } from './Text';
 
 /**
@@ -18,22 +19,32 @@ import { Text } from './Text';
  * "Harassment or threats" (harassment), "Pretending to be someone else" (impersonation),
  * "Something else" (other). The first is selected by default.
  *
- * Used by: 39-ReportSheet.
+ * With `sub` (the Remove popup, fixes handoff F20): the label in <Text variant="bodyStrong">
+ * and `sub` under it in <Text variant="menuSub" color="onSurfaceVariant">, the row aligned
+ * to the top with paddingVertical 12 and the radio 2px down (as MenuItem's icon). Label
+ * "{label}. {sub}". "Only from my network" / "You stop seeing Agrim. Agrim still sees you
+ * and can message you."; "For both of us" / "You leave each other's networks. Agrim isn't
+ * told, but you'll be gone from theirs. Scan in person to reconnect."
+ *
+ * Used by: 39-ReportSheet, the Remove popup (not drawn).
  */
 export type ChoiceRowProps = {
   label: string;
+  /** A second line under the label (the Remove popup). */
+  sub?: string;
   selected: boolean;
   onPress: () => void;
   first?: boolean;
 };
 
-export function ChoiceRow({ label, selected, onPress, first = false }: ChoiceRowProps): ReactNode {
+export function ChoiceRow({ label, sub, selected, onPress, first = false }: ChoiceRowProps): ReactNode {
   const theme = useTheme();
   return (
     <Pressable
       onPress={onPress}
+      onKeyDown={Platform.OS === 'web' ? clickOnSpace : undefined}
       accessibilityRole="radio"
-      accessibilityLabel={label}
+      accessibilityLabel={sub ? `${label}. ${sub}` : label}
       // aria-* (not accessibilityState): react-native-web ignores accessibilityState.
       aria-checked={selected}
       // 44px plus 2 above and below is the 48px target.
@@ -41,9 +52,10 @@ export function ChoiceRow({ label, selected, onPress, first = false }: ChoiceRow
       style={(state) => [
         {
           flexDirection: 'row',
-          alignItems: 'center',
+          alignItems: sub ? 'flex-start' : 'center',
           gap: theme.space[3],
           minHeight: 44,
+          paddingVertical: sub ? theme.space[3] : 0,
           borderTopWidth: first ? 0 : 1,
           borderTopColor: theme.colors.outline,
         },
@@ -61,15 +73,25 @@ export function ChoiceRow({ label, selected, onPress, first = false }: ChoiceRow
           backgroundColor: selected ? undefined : theme.colors.surfaceContainer,
           alignItems: 'center',
           justifyContent: 'center',
+          marginTop: sub ? 2 : 0,
         }}
       >
         {selected ? (
           <View style={{ width: 10, height: 10, borderRadius: theme.radius.pill, backgroundColor: theme.colors.onSurface }} />
         ) : null}
       </View>
-      <Text variant="body" style={{ flexShrink: 1 }}>
-        {label}
-      </Text>
+      {sub ? (
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text variant="bodyStrong">{label}</Text>
+          <Text variant="menuSub" color="onSurfaceVariant">
+            {sub}
+          </Text>
+        </View>
+      ) : (
+        <Text variant="body" style={{ flexShrink: 1 }}>
+          {label}
+        </Text>
+      )}
     </Pressable>
   );
 }

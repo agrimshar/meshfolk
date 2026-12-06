@@ -4,8 +4,12 @@ import type { Uuid } from './api.types';
 
 export type ConnectedEvent = {
   contactId: Uuid;
-  /** 'scan': I scanned them. 'notification': they scanned my code. */
+  /** 'scan': I scanned them. 'notification': the server told me (my code was scanned, or the echo of my scan). */
   source: 'scan' | 'notification';
+  /** What the scan did (F22). A reconnection arrives as 'connected'. */
+  outcome: 'connected' | 'upgraded' | 'already';
+  /** True when it arrived live; false when catch-up replayed it. */
+  live: boolean;
 };
 
 /**

@@ -4,9 +4,12 @@
 // QR code of all the world's accounts (also those an earlier --demo run made), and their counts
 // for the block and AI limits (private.block_calls, private.ai_calls), then builds its mode from
 // there. Account ids stay the same.
-// Tips: plain and --connected leave each account's dismissed tips as they are (a new account
-// sees all three; after a --demo run in the same world all three stay dismissed). --demo
-// dismisses all three for every account, as the screens draw none.
+// The guided tour (fixes F17): every mode marks it done for every account of the world
+// (mark_tour_done), so it never covers a screen or an e2e run. --tour clears it instead
+// (tour_done_at null): each account sees the tour at its next sign-in, as after onboarding.
+// Asking limits (fixes F24): every account of the world skips them (private.ask_limit_exempt),
+// so a builder or an e2e run can ask Sam again at once. --limits keeps them on, as on the
+// hosted project.
 //
 //   npm --prefix tests/backend run seed
 //       Agrim, Sam and Priya with profiles and nothing else: no connections, requests or chats,
@@ -14,6 +17,11 @@
 //   npm --prefix tests/backend run seed -- --connected
 //       Exactly two connections: Priya-Sam and Sam-Agrim as `met` (Done-means steps 1 and 2),
 //       through the real create_qr_token / redeem_qr_token.
+//   --four   (with the plain seed or --connected) A fourth account, Ravi, an angel investor.
+//       With --connected he has met Sam, so Sam can vouch for Agrim to Priya and Ravi at once
+//       (fixes F26), and Agrim's suggested asks through Sam have two people's topics (F23).
+//   --limits (with any mode) The asking limits apply to this world's accounts.
+//   --tour   (with any mode) The guided tour shows at each account's next sign-in.
 //   npm --prefix tests/backend run seed -- --demo[=asked|vouched|accepted] [--busy] [--many]
 //       The world the design screens draw (mf/meshfolk-design-export/screens/html), with the
 //       same names, faces, tags, sentences and message texts. The screens show Journey 2 at
@@ -71,6 +79,12 @@ const CORE: Person[] = [
     tags: ['fundraising', 'angel-investing', 'startups'] },
 ];
 
+// --four: not on any screen. Priya and Ravi share fundraising, so a topic held by two people
+// leads Agrim's suggested asks through Sam.
+const FOURTH: Person = { key: 'ravi', first_name: 'Ravi', avatar: 3,
+  bio: 'Angel investor. Happy to read a pitch deck.',
+  tags: ['fundraising', 'venture-capital', 'pitch-decks'] };
+
 // People.html (names, tags, faces). The screens show no sentence for them, so none is set.
 // Jun and Lena are not on any screen: they are Dev's two "people who can help" with design in
 // SearchDirect, so they must stay out of Agrim's network, even with --many.
@@ -99,9 +113,9 @@ const NOTE_IN_CHAT = 'Priya, meet Agrim. He is raising a seed round. Agrim is sh
 // ---------------------------------------------------------------------------
 
 const args = process.argv.slice(2);
-const usage = 'Options: [--world=<name>] --connected | --demo[=asked|vouched|accepted] [--busy] [--many]';
+const usage = 'Options: [--world=<name>] [--limits] [--tour] [--connected] [--four] | --demo[=asked|vouched|accepted] [--busy] [--many]';
 for (const arg of args) {
-  if (!/^--(connected|busy|many|demo(=(asked|vouched|accepted))?|world(=.*)?)$/.test(arg)) throw new Error(`Unknown option ${arg}. ${usage}`);
+  if (!/^--(connected|four|limits|tour|busy|many|demo(=(asked|vouched|accepted))?|world(=.*)?)$/.test(arg)) throw new Error(`Unknown option ${arg}. ${usage}`);
 }
 const worldArgs = args.filter((a) => a.startsWith('--world'));
 if (worldArgs.length > 1) throw new Error(`Give --world once. ${usage}`);
@@ -117,6 +131,10 @@ const busy = args.includes('--busy');
 const many = args.includes('--many');
 if ((busy || many) && !moment) throw new Error(`--busy and --many go with --demo. ${usage}`);
 if (args.includes('--connected') && moment) throw new Error(`--connected is for the plain seed; --demo builds its own connections. ${usage}`);
+const four = args.includes('--four');
+if (four && moment) throw new Error(`--four is for the plain seed and --connected. ${usage}`);
+const limits = args.includes('--limits');
+const tour = args.includes('--tour');
 
 const host = new URL(env.apiUrl).hostname;
 if (host !== '127.0.0.1' && host !== 'localhost') {
@@ -140,12 +158,12 @@ const adminDb = new pg.Client({ connectionString: env.adminDbUrl });
 await db.connect();
 await adminDb.connect();
 
-const people = moment ? [...CORE, ...DEMO] : CORE;
+const people = moment ? [...CORE, ...DEMO] : four ? [...CORE, FOURTH] : CORE;
 // Every account this world has, from any earlier run (a plain run after --demo must clear the
 // demo accounts too). By exact email, not by listing users: each test suite run leaves about
 // 450 accounts behind, so one page of the admin user list soon misses the seed accounts.
 const { rows: existing } = await adminDb.query<{ id: string; email: string }>(
-  'select id, email from auth.users where email = any($1)', [[...CORE, ...DEMO].map((p) => emailOf(p.key))]);
+  'select id, email from auth.users where email = any($1)', [[...CORE, FOURTH, ...DEMO].map((p) => emailOf(p.key))]);
 
 async function ensureAccount(person: Person): Promise<Account> {
   const email = emailOf(person.key);
@@ -193,13 +211,16 @@ function printSignIn(title: string, screens: Record<string, string[]> = {}) {
 // ---------------------------------------------------------------------------
 
 // Only this world's accounts (all of them, whichever mode made them): the clean-up never
-// reaches another world. Tips are left alone here; --demo handles them below.
+// reaches another world.
 const worldIds = [...new Set([...existing.map((u) => u.id), ...Object.values(acc).map((a) => a.id)])];
 await db.query('begin');
 await db.query(
   `delete from public.conversations c
     where exists (select 1 from public.conversation_members m where m.conversation_id = c.id and m.user_id = any($1))`, [worldIds]);
-await db.query('delete from public.intro_requests where requester_id = any($1) or mutual_id = any($1) or target_id = any($1)', [worldIds]);
+await db.query(
+  `delete from public.intro_requests
+    where requester_id = any($1) or mutual_id = any($1)
+       or id in (select t.request_id from public.intro_targets t where t.target_id = any($1))`, [worldIds]);
 await db.query('delete from public.connections where user_a = any($1) or user_b = any($1)', [worldIds]);
 await db.query('delete from public.notifications where user_id = any($1) or actor_id = any($1)', [worldIds]);
 await db.query('delete from public.blocks where blocker_id = any($1) or blocked_id = any($1)', [worldIds]);
@@ -207,7 +228,14 @@ await db.query('delete from public.reports where reporter_id = any($1) or report
 await db.query('delete from public.qr_tokens where user_id = any($1)', [worldIds]);
 await db.query('delete from private.block_calls where user_id = any($1)', [worldIds]);
 await db.query('delete from private.ai_calls where user_id = any($1)', [worldIds]);
+await db.query('delete from private.ask_limit_exempt where user_id = any($1)', [worldIds]);
+if (!limits) {
+  await db.query('insert into private.ask_limit_exempt (user_id) select unnest($1::uuid[])', [Object.values(acc).map((a) => a.id)]);
+}
+if (tour) await db.query('update public.profiles set tour_done_at = null where id = any($1)', [worldIds]);
 await db.query('commit');
+// The guided tour: done through the real function, unless --tour.
+if (!tour) for (const account of Object.values(acc)) await account.api.markTourDone();
 
 // ---------------------------------------------------------------------------
 // Plain seed
@@ -217,10 +245,12 @@ if (!moment) {
   if (args.includes('--connected')) {
     await meet(acc.priya, acc.sam);
     await meet(acc.sam, acc.agrim);
+    if (four) await meet(acc.ravi, acc.sam);
   }
   await db.end();
   await adminDb.end();
-  printSignIn(args.includes('--connected') ? 'Priya - Sam and Sam - Agrim connected (met)' : 'profiles only, no connections');
+  const connected = four ? 'Priya - Sam, Sam - Agrim and Ravi - Sam connected (met)' : 'Priya - Sam and Sam - Agrim connected (met)';
+  printSignIn(`${args.includes('--connected') ? connected : 'profiles only, no connections'}${tour ? '; the tour shows at sign-in' : ''}`);
   process.exit(0);
 }
 
@@ -253,11 +283,7 @@ anchor.setHours(12, 41, 0, 0);
 if (anchor.getTime() > now.getTime() - 5 * 60_000) anchor.setDate(anchor.getDate() - 1);
 const at = (minutes: number) => new Date(anchor.getTime() + minutes * 60_000);
 
-// 1. Tips: the screens draw none, so every demo account has all three dismissed.
-await db.query('delete from public.tip_dismissals where user_id = any($1)', [worldIds]);
-for (const account of Object.values(acc)) await account.api.dismissTips(['network', 'meet', 'inbox']);
-
-// 2. Connections, through real scans, then dated. The dates order the Network bloom as drawn:
+// 1. Connections, through real scans, then dated. The dates order the Network bloom as drawn:
 // Sam, Dev, Noor, Kai (and with --many: Sam, Priya, Dev, Noor, Kai, Maya, Leo, Ana, ...).
 async function meetOn(owner: Account, scanner: Account, date: Date) {
   await meet(owner, scanner);
@@ -280,7 +306,7 @@ if (busy) {
   await meetOn(jia, dev, on(7, 15));
 }
 
-// 3. Direct chats (DirectChat, InboxChats). The two screens disagree: InboxChats previews
+// 2. Direct chats (DirectChat, InboxChats). The two screens disagree: InboxChats previews
 // "Sure. Send it over." as Sam's last line, DirectChat shows a newer line from Agrim. This
 // follows DirectChat, so the Chats list previews Agrim's line.
 async function send(from: Account, conversation: string, body: string, date: Date) {
@@ -310,21 +336,43 @@ await send(dev, withDev, 'See you at the demo.', on(11, 8, 18, 30));
 await readAt(withDev, dev, on(11, 8, 18, 30));
 await readAt(withDev, agrim, on(11, 8, 19, 0));
 
-// 4. Finished requests, written as postgres with the dates the screens print.
+// 3. Finished requests, written as postgres with the dates the screens print. The request row,
+// then (with a target) its one intro_targets row (fixes F26):
+//   accepted         request accepted, closed at the answer; the target row accepted.
+//   closed, passed   the mutual passed: no target row.
+//   closed, ignored  the target ignored: request closed as 'answered'; the target row ignored.
+//   pending_vouch    nobody acted; it reads Closed once its 7 days are over.
 interface Finished {
   requester: Account; mutual: Account; target?: Account; tags: string[]; message: string; note?: string;
   status: 'accepted' | 'closed' | 'pending_vouch'; reason?: 'passed' | 'ignored'; closedBy?: Account;
   created: Date; vouched?: Date; answered?: Date; closed?: Date;
 }
 async function insertFinished(r: Finished) {
-  await db.query(
+  const finished = r.status === 'accepted' ? r.answered : r.closed;
+  const { rows: [{ id }] } = await db.query<{ id: string }>(
     `insert into public.intro_requests
-       (requester_id, mutual_id, target_id, message, tags, vouch_note, status, close_reason, closed_by,
-        created_at, vouched_at, answered_at, closed_at, updated_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::timestamptz, $11::timestamptz, $12::timestamptz,
-             $13::timestamptz, coalesce($13::timestamptz, $12::timestamptz, $11::timestamptz, $10::timestamptz))`,
-    [r.requester.id, r.mutual.id, r.target?.id ?? null, r.message, r.tags, r.note ?? null, r.status,
-     r.reason ?? null, r.closedBy?.id ?? null, r.created, r.vouched ?? null, r.answered ?? null, r.closed ?? null]);
+       (requester_id, mutual_id, message, tags, status, close_reason, closed_by,
+        created_at, vouched_at, closed_at, updated_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8::timestamptz, $9::timestamptz, $10::timestamptz,
+             coalesce($10::timestamptz, $9::timestamptz, $8::timestamptz))
+     returning id`,
+    [r.requester.id, r.mutual.id, r.message, r.tags, r.status,
+     r.reason === 'ignored' ? 'answered' : r.reason ?? null,
+     r.reason === 'ignored' ? null : r.closedBy?.id ?? null,
+     r.created, r.vouched ?? null, finished ?? null]);
+  if (!r.target) return;
+  await db.query(
+    `insert into public.intro_targets
+       (request_id, target_id, vouch_note, status, close_reason, closed_by, answered_at, closed_at,
+        created_at, updated_at)
+     values ($1, $2, $3, $4, $5, $6, $7::timestamptz, $8::timestamptz, $9::timestamptz,
+             coalesce($8::timestamptz, $7::timestamptz, $9::timestamptz))`,
+    [id, r.target.id, r.note, r.status === 'accepted' ? 'accepted' : 'closed',
+     r.reason === 'ignored' ? 'ignored' : null,
+     r.reason === 'ignored' ? r.target.id : null,
+     r.answered ?? r.closed ?? null,
+     r.status === 'accepted' ? null : r.closed ?? null,
+     r.vouched]);
 }
 // InboxDone: "You asked Kai. Design. Last week. Closed" (Kai passed; still in Inbox).
 await insertFinished({ requester: agrim, mutual: kai, tags: ['design'], status: 'closed', reason: 'passed', closedBy: kai,
@@ -343,18 +391,21 @@ await insertFinished({ requester: leo, mutual: agrim, target: priya, tags: ['fun
 await insertFinished({ requester: maya, mutual: agrim, tags: ['growth'], status: 'closed', reason: 'passed', closedBy: agrim,
   message: 'Hi Agrim, do you know anyone who has grown a developer tool?', created: on(10, 21, 10), closed: on(10, 21, 16) });
 
-// 5. Journey 2 at the chosen moment, through the real functions.
+// 4. Journey 2 at the chosen moment, through the real functions.
 const journey = await agrim.api.createIntroRequest({ mutual_id: sam.id, message: ASK, tags: ['fundraising'] });
 let group: string | null = null;
 if (moment === 'vouched') {
-  await sam.api.submitVouch({ request_id: journey, target_id: priya.id, note: NOTE_IN_INBOX });
+  await sam.api.submitVouch({ request_id: journey, targets: [{ target_id: priya.id, note: NOTE_IN_INBOX }] });
   await retime('update public.intro_requests set created_at = $2, vouched_at = $3 where id = $1', [journey, ago(40), ago(2)]);
+  await retime('update public.intro_targets set created_at = $2 where request_id = $1', [journey, ago(2)]);
 }
 if (moment === 'accepted') {
-  await sam.api.submitVouch({ request_id: journey, target_id: priya.id, note: NOTE_IN_CHAT });
+  await sam.api.submitVouch({ request_id: journey, targets: [{ target_id: priya.id, note: NOTE_IN_CHAT }] });
   ({ conversation_id: group } = await priya.api.respondToIntro(journey, true));
-  await retime('update public.intro_requests set created_at = $2, vouched_at = $3, answered_at = $4 where id = $1',
+  await retime('update public.intro_requests set created_at = $2, vouched_at = $3, closed_at = $4 where id = $1',
     [journey, at(-60), at(-50), at(-9)]);
+  await retime('update public.intro_targets set created_at = $2, answered_at = $3 where request_id = $1',
+    [journey, at(-50), at(-9)]);
   await retime(
     `update public.connections set created_at = $3
       where kind = 'introduced' and ((user_a = $1 and user_b = $2) or (user_a = $2 and user_b = $1))`, [agrim.id, priya.id, at(-9)]);
@@ -367,7 +418,7 @@ if (moment === 'accepted') {
   await readAt(group!, priya, at(-1));
 }
 
-// 6. Sam's other requests (InboxBusy), dated as drawn.
+// 5. Sam's other requests (InboxBusy), dated as drawn.
 if (busy) {
   const fromMaya = await maya.api.createIntroRequest({ mutual_id: sam.id, tags: ['growth'],
     message: 'Hi Sam, do you know anyone who has grown a consumer app?' });
@@ -377,14 +428,15 @@ if (busy) {
   await retime('update public.intro_requests set created_at = $2 where id = $1', [fromLeo, ago(20 * 60)]);
   const fromJia = await jia.api.createIntroRequest({ mutual_id: dev.id, tags: ['product-design'],
     message: 'Hi Dev, could you introduce me to someone who designs dashboards?' });
-  await dev.api.submitVouch({ request_id: fromJia, target_id: sam.id, note: 'Jia builds dashboards people use. Worth a chat.' });
+  await dev.api.submitVouch({ request_id: fromJia, targets: [{ target_id: sam.id, note: 'Jia builds dashboards people use. Worth a chat.' }] });
   await retime('update public.intro_requests set created_at = $2, vouched_at = $3 where id = $1', [fromJia, ago(40 * 60), ago(26 * 60)]);
+  await retime('update public.intro_targets set created_at = $2 where request_id = $1', [fromJia, ago(26 * 60)]);
   const toNoor = await sam.api.createIntroRequest({ mutual_id: noor.id, tags: ['ml-hiring'],
     message: 'Hi Noor, we are hiring our first ML engineer. Who would you trust?' });
   await retime('update public.intro_requests set created_at = $2 where id = $1', [toNoor, ago(2 * 1440)]);
 }
 
-// 7. Everyone in People.html as Agrim's met contact (NetworkMany, People).
+// 6. Everyone in People.html as Agrim's met contact (NetworkMany, People).
 if (many) {
   const order: [Account, Date][] = [
     [priya, on(11, 10)], [maya, on(10, 10)], [leo, on(10, 5)], [ana, on(10, 1)],
@@ -396,7 +448,7 @@ if (many) {
 await db.end();
 await adminDb.end();
 
-const flags = [`demo, moment ${moment}`, busy && '--busy', many && '--many'].filter(Boolean).join(', ');
+const flags = [`demo, moment ${moment}`, busy && '--busy', many && '--many', tour && '--tour'].filter(Boolean).join(', ');
 // Which screens each account can be compared with in this world.
 const always = ['DirectChat', 'PastRequests'];
 const afterAccept = moment === 'accepted' ? ['InboxChats', 'InboxDone', 'GroupChatAgrim'] : [];

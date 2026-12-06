@@ -110,28 +110,29 @@ describe('cannot message each other', () => {
     await expectApiError(sam.api.openDirectChat(stranger.id), 'not_allowed');
   });
 
-  it('in the old direct chat: the chat leaves the blocker\'s list; the blocked person\'s messages never reach the blocker, and they see no sign', async () => {
+  it('in the old direct chat: the chat leaves the blocker\'s list; neither can send, exactly as after a both-ways removal (fixes F20)', async () => {
     await agrim.api.blockUser(sam.id);
     expect((await agrim.api.getChats()).map((c) => c.id)).not.toContain(directChat);
 
     const samBefore = await sam.api.listMessages(directChat);
-    const ghost = await sam.api.sendMessage({ conversation_id: directChat, body: 'after the block, from Sam' });
-    expect(ghost.id).toBeGreaterThan(0);
-    // Sam's side: his chat and history look exactly as before, plus his own message.
-    expect((await sam.api.listMessages(directChat)).slice(1)).toEqual(samBefore);
-    expect((await sam.api.getChats()).find((c) => c.id === directChat)?.last_message?.preview).toBe('after the block, from Sam');
-    // Agrim's side: none of Sam's messages, old or new.
+    await expectApiError(sam.api.sendMessage({ conversation_id: directChat, body: 'after the block, from Sam' }), 'not_allowed');
+    await expectApiError(agrim.api.sendMessage({ conversation_id: directChat, body: 'after the block, from Agrim' }), 'not_allowed');
+    // Sam's side: his chat and history as before; the composer gives way.
+    expect(await sam.api.listMessages(directChat)).toEqual(samBefore);
+    expect((await sam.api.getChats()).find((c) => c.id === directChat)?.last_message?.preview).toBe('before the block, from Sam');
+    expect((await sam.api.getChat(directChat)).can_send).toBe(false);
+    // Agrim's side: none of Sam's messages.
     expect((await agrim.api.listMessages(directChat)).map((m) => m.body)).toEqual(['before the block, from Agrim']);
   });
 
-  it('read receipts stop at the block: Agrim opening the chat never shows Sam "Read"', async () => {
+  it('read receipts stop at the block: Agrim opening the chat never moves Sam\'s "Read" past it', async () => {
     await agrim.api.blockUser(sam.id);
-    const ghost = await sam.api.sendMessage({ conversation_id: directChat, body: 'did you read this?' });
+    const [{ at }] = await sql<{ at: Date }>(
+      'select created_at as at from public.blocks where blocker_id = $1 and blocked_id = $2', [agrim.id, sam.id]);
     await sleep(20);
     await agrim.api.markRead(directChat);
-    const samView = await sam.api.getChat(directChat);
-    const agrimRead = samView.members[0].read_at;
-    expect(agrimRead === null || new Date(agrimRead) < new Date(ghost.created_at)).toBe(true);
+    const agrimRead = (await sam.api.getChat(directChat)).members[0].read_at;
+    expect(agrimRead === null || new Date(agrimRead) <= at).toBe(true);
   });
 
   it('in a shared group chat: each stops seeing what the other sends after the block; others see both', async () => {
@@ -175,83 +176,75 @@ describe('messages written while blocked (security review p3)', () => {
   const bodies = async (u: TestUser) => (await u.api.listMessages(directChat)).map((m) => m.body).reverse();
   const before = ['before the block, from Agrim', 'before the block, from Sam'];
 
-  it('in the old direct chat they stay hidden for good; after the unblock nothing reaches either side until a new scan', async () => {
+  it('in the old direct chat nothing can be sent during the block or after the unblock, until a new scan', async () => {
     await agrim.api.markRead(directChat);
     await sam.api.markRead(directChat);
     await agrim.api.blockUser(sam.id);
-    await sam.api.sendMessage({ conversation_id: directChat, body: 'why did you go quiet?' });
-    await sam.api.sendMessage({ conversation_id: directChat, body: 'answer me' });
+    await expectApiError(sam.api.sendMessage({ conversation_id: directChat, body: 'why did you go quiet?' }), 'not_allowed');
     await agrim.api.unblockUser(sam.id);
 
-    // Agrim: none of what Sam wrote during the block.
+    // Not connected any more: the same as after a both-ways removal.
+    await expectApiError(sam.api.sendMessage({ conversation_id: directChat, body: 'still here' }), 'not_allowed');
+    await expectApiError(agrim.api.sendMessage({ conversation_id: directChat, body: 'ok' }), 'not_allowed');
+    for (const u of [agrim, sam]) expect((await u.api.getChat(directChat)).can_send).toBe(false);
     expect(await bodies(agrim)).toEqual(before);
-    // Not connected any more: each side's new messages are kept for the sender only.
-    await sam.api.sendMessage({ conversation_id: directChat, body: 'still here' });
-    await agrim.api.sendMessage({ conversation_id: directChat, body: 'ok' });
-    expect(await bodies(agrim)).toEqual([...before, 'ok']);
-    expect(await bodies(sam)).toEqual([...before, 'why did you go quiet?', 'answer me', 'still here']);
-    // Agrim's list: the chat does not come back, with or without unread messages.
+    expect(await bodies(sam)).toEqual(before);
+    // Agrim's list: the chat does not come back. Sam's list: unchanged, nothing unread.
     expect((await agrim.api.getChats()).map((c) => c.id)).not.toContain(directChat);
-    // Sam's list: unchanged, his own message last, nothing unread. No sign.
     expect((await sam.api.getChats()).find((c) => c.id === directChat)).toMatchObject({
       unread: false,
-      last_message: { preview: 'still here', sender_id: sam.id },
+      last_message: { preview: 'before the block, from Sam', sender_id: sam.id },
     });
 
-    // A new scan connects them again: the chat is back in Agrim's list as it was before the
-    // block, plus his own message; nothing from the gap ever arrives, and new messages do.
+    // A new scan connects them again: the chat is back in Agrim's list, and new messages reach both.
     await meet(sam, agrim);
+    expect((await agrim.api.getChat(directChat)).can_send).toBe(true);
     expect((await agrim.api.getChats()).find((c) => c.id === directChat)).toMatchObject({
       unread: false,
-      last_message: { preview: 'ok', sender_id: agrim.id },
+      last_message: { preview: 'before the block, from Sam' },
     });
-    await sam.api.sendMessage({ conversation_id: directChat, body: 'hello again' });
-    expect(await bodies(agrim)).toEqual([...before, 'ok', 'hello again']);
-    expect(await bodies(sam)).toEqual([...before, 'why did you go quiet?', 'answer me', 'still here', 'hello again']);
+    const arrived = await sam.api.sendMessage({ conversation_id: directChat, body: 'hello again' });
+    expect(await bodies(agrim)).toEqual([...before, 'hello again']);
+    expect(await bodies(sam)).toEqual([...before, 'hello again']);
     expect((await agrim.api.getChats()).find((c) => c.id === directChat)).toMatchObject({
       unread: true,
       last_message: { preview: 'hello again' },
     });
-  });
-
-  it('"Read" never shows under a message that did not reach the reader, also after the unblock and a new scan', async () => {
-    await agrim.api.markRead(directChat);
-    await agrim.api.blockUser(sam.id);
-    const ghost = await sam.api.sendMessage({ conversation_id: directChat, body: 'did you read this?' });
-    await agrim.api.unblockUser(sam.id);
-    await meet(sam, agrim);
+    // "Read" works again for a message that arrives.
     await sleep(20);
-    await agrim.api.markRead(directChat); // Agrim opens the chat again, after the gap
+    await agrim.api.markRead(directChat);
     const read = (await sam.api.getChat(directChat)).members[0].read_at;
-    expect(read !== null && new Date(read) < new Date(ghost.created_at)).toBe(true);
-    // A message that does arrive gets its "Read" as usual.
-    const arrived = await sam.api.sendMessage({ conversation_id: directChat, body: 'and this one?' });
-    await sleep(20);
-    await agrim.api.markRead(directChat);
-    const later = (await sam.api.getChat(directChat)).members[0].read_at;
-    expect(new Date(later!) >= new Date(arrived.created_at)).toBe(true);
+    expect(new Date(read!) >= new Date(arrived.created_at)).toBe(true);
   });
 
-  it('the blocked sender gets no sign: the same response, in the same time, as a message that arrives', async () => {
+  it('the blocked person is told only what a both-ways removal tells: the same error and the same chat', async () => {
+    // Priya blocks Sam. Agrim removes Dev for both of them.
     const samPriya = await sam.api.openDirectChat(priya.id);
-    await agrim.api.blockUser(sam.id);
-    const time = async (conversation: string, i: number) => {
-      const started = performance.now();
-      const message = await sam.api.sendMessage({ conversation_id: conversation, body: `timing ${i}` });
-      return { ms: performance.now() - started, message };
+    const devAgrim = await dev.api.openDirectChat(agrim.id);
+    await sam.api.sendMessage({ conversation_id: samPriya, body: 'hi Priya' });
+    await dev.api.sendMessage({ conversation_id: devAgrim, body: 'hi Agrim' });
+    await priya.api.blockUser(sam.id);
+    await agrim.api.removeConnection(dev.id, true);
+
+    const tries = (u: TestUser, conversation: string) =>
+      u.api.sendMessage({ conversation_id: conversation, body: 'still there?' })
+        .then(() => 'sent', (e: { code?: string }) => e.code);
+    expect(await tries(sam, samPriya)).toBe('not_allowed');
+    expect(await tries(dev, devAgrim)).toBe('not_allowed');
+    // The chat screen, without the ids, names, faces and times that differ between the two.
+    const view = async (u: TestUser, conversation: string) => {
+      const { id: _i, created_at: _c, me, members, ...rest } = await u.api.getChat(conversation);
+      return {
+        ...rest,
+        me: { ...me, read_at: null },
+        members: members.map(({ id: _id, first_name: _f, avatar: _a, joined_at: _j, read_at: _r, ...m }) => m),
+      };
     };
-    const hidden: number[] = [];
-    const shown: number[] = [];
-    for (let i = 0; i < 15; i += 1) {
-      const h = await time(directChat, i);
-      const s = await time(samPriya, i);
-      hidden.push(h.ms);
-      shown.push(s.ms);
-      expect(Object.keys(h.message).sort()).toEqual(Object.keys(s.message).sort());
-      expect(h.message).toMatchObject({ sender_id: sam.id, kind: 'text', body: `timing ${i}` });
-    }
-    const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
-    expect(Math.abs(median(hidden) - median(shown))).toBeLessThan(25);
+    expect(await view(sam, samPriya)).toEqual(await view(dev, devAgrim));
+    expect(await view(sam, samPriya)).toMatchObject({ can_send: false, members: [{ kind: null, introduced_by_name: null }] });
+    // Each keeps the chat in their list.
+    expect((await sam.api.getChats()).map((c) => c.id)).toContain(samPriya);
+    expect((await dev.api.getChats()).map((c) => c.id)).toContain(devAgrim);
   });
 });
 
@@ -290,7 +283,7 @@ describe('cannot ask through each other', () => {
     // Agrim asks Priya; Priya vouches for Agrim to the stranger, who then blocks Agrim.
     await meet(stranger, priya);
     const id = await agrim.api.createIntroRequest({ mutual_id: priya.id, message: 'Anyone at all?' });
-    await priya.api.submitVouch({ request_id: id, target_id: stranger.id, note: 'Trustworthy.' });
+    await priya.api.submitVouch({ request_id: id, targets: [{ target_id: stranger.id, note: 'Trustworthy.' }] });
     await stranger.api.blockUser(agrim.id);
     await expectApiError(stranger.api.respondToIntro(id, true), 'not_allowed');
     expect((await stranger.api.getInbox()).map((r) => r.id)).not.toContain(id); // blocker's lists drop it
@@ -304,7 +297,7 @@ describe('cannot ask through each other', () => {
     expect((await priya.api.getVouchCandidates(id)).map((c) => c.id)).toContain(stranger.id);
     await stranger.api.blockUser(agrim.id);
     expect((await priya.api.getVouchCandidates(id)).map((c) => c.id)).not.toContain(stranger.id);
-    await expectApiError(priya.api.submitVouch({ request_id: id, target_id: stranger.id, note: 'x' }), 'not_allowed');
+    await expectApiError(priya.api.submitVouch({ request_id: id, targets: [{ target_id: stranger.id, note: 'x' }] }), 'not_allowed');
   });
 });
 
@@ -334,7 +327,7 @@ describe('a block cannot test who the target is (security review p2)', () => {
   it("the requester's own block of the target changes nothing they can read, until the request's normal end", async () => {
     const kai = await createUser('Kai');
     const id = await askLea(kai);
-    await lea.api.submitVouch({ request_id: id, target_id: mia.id, note: 'Kai is sharp.' });
+    await lea.api.submitVouch({ request_id: id, targets: [{ target_id: mia.id, note: 'Kai is sharp.' }] });
     const seen = async () => JSON.stringify([await kai.api.getInbox(), await kai.api.getPastRequests()]);
     const start = await seen();
 
@@ -354,7 +347,7 @@ describe('a block cannot test who the target is (security review p2)', () => {
     // At the end of its 7 days it reads to Kai exactly like a vouched request nobody
     // answered, and it moves to Past at the same time.
     const control = await kai.api.createIntroRequest({ mutual_id: lea.id, message: 'Who knows fundraising?', tags: ['startups'] });
-    await lea.api.submitVouch({ request_id: control, target_id: noa.id, note: 'Kai is sharp.' });
+    await lea.api.submitVouch({ request_id: control, targets: [{ target_id: noa.id, note: 'Kai is sharp.' }] });
     for (const r of [id, control]) await ageRequest(r, 6.99);
     expect(strip(await item(kai, id))).toEqual(strip(await item(kai, control)));
     expect((await item(kai, id))?.status).toBe('waiting');
@@ -374,8 +367,8 @@ describe('a block cannot test who the target is (security review p2)', () => {
     const ola = await createUser('Ola');
     const kaiAsk = await askLea(kai);
     const olaAsk = await askLea(ola);
-    await lea.api.submitVouch({ request_id: kaiAsk, target_id: mia.id, note: 'Kai is sharp.' });
-    await lea.api.submitVouch({ request_id: olaAsk, target_id: noa.id, note: 'Ola is sharp.' });
+    await lea.api.submitVouch({ request_id: kaiAsk, targets: [{ target_id: mia.id, note: 'Kai is sharp.' }] });
+    await lea.api.submitVouch({ request_id: olaAsk, targets: [{ target_id: noa.id, note: 'Ola is sharp.' }] });
     const steps: [TestUser, string][] = [[kai, kaiAsk], [ola, olaAsk]];
     const views: unknown[][] = [[], []];
     for (const [n, [u, id]] of steps.entries()) {
@@ -400,8 +393,8 @@ describe('cannot scan each other', () => {
     await expectApiError(sam.api.redeemQrToken(agrimCode.token), 'not_allowed');
     const samCode = await sam.api.createQrToken();
     await expectApiError(agrim.api.redeemQrToken(samCode.token), 'not_allowed');
-    await expect(stranger.api.redeemQrToken(agrimCode.token)).resolves.toMatchObject({ id: agrim.id });
-    await expect(stranger.api.redeemQrToken(samCode.token)).resolves.toMatchObject({ id: sam.id });
+    await expect(stranger.api.redeemQrToken(agrimCode.token)).resolves.toMatchObject({ contact: { id: agrim.id } });
+    await expect(stranger.api.redeemQrToken(samCode.token)).resolves.toMatchObject({ contact: { id: sam.id } });
     // No notification for the refused scans.
     const kinds = (await agrim.api.listNotifications()).filter((n) => n.actor_id === sam.id).map((n) => n.kind);
     expect(kinds).toEqual(['connected']); // only the original meeting

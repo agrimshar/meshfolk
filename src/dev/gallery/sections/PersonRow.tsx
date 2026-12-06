@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Avatar, Button, PersonRow, Text } from '@/components';
+import { Avatar, Button, PersonRow, Text, TimedStatus } from '@/components';
 import { formatTagLine } from '@/lib/tags';
 
 import { defineSection } from '../types';
@@ -22,13 +22,56 @@ function PersonRowSection() {
             title="Dev"
             subtitle="2 people can help"
             trailing={<Button label="Ask Dev" size="sm" haptic onPress={noop} />}
-            accessibilityLabel="Dev knows 2 people who can help. Ask Dev for an introduction."
+            accessibilityLabel="Dev knows 2 people who can help. Ask for an introduction."
           />
           <PersonRow
             leading={<Avatar face={1} />}
             title="Sam"
             subtitle={formatTagLine(['fundraising', 'startups'])}
             trailing={<Button label="Message" variant="outline" size="sm" accessibilityLabel="Message Sam" onPress={noop} />}
+          />
+          <PersonRow
+            leading={<Avatar face={2} weakTie />}
+            title="Priya"
+            subtitle="Introduced by Sam"
+            subtitleLines={2}
+            trailing={<Button label="Message" variant="outline" size="sm" accessibilityLabel="Message Priya" onPress={noop} />}
+          />
+        </View>
+      </Sample>
+      <Sample label="wrapTrailing: a long pill moves under the text when the row is narrow (F24; narrow the window to 320)">
+        <View style={{ maxWidth: 240 }}>
+          <PersonRow
+            first
+            wrapTrailing
+            leading={<Avatar face={1} />}
+            title="Sam"
+            subtitle="2 people can help"
+            subtitleOneLine={false}
+            trailing={<Button label="Ask again at 12:40" size="sm" disabled onPress={noop} />}
+            accessibilityLabel="Sam knows 2 people who can help. Ask for an introduction."
+          />
+        </View>
+      </Sample>
+      <Sample label="stackOnNarrow: request rows put the time and status under the text below 375 wide (F25, F27; narrow the window to 320)">
+        <View>
+          <PersonRow
+            first
+            leading={<Avatar face={1} />}
+            title="You asked Sam"
+            subtitle="Someone who knows fundraising"
+            subtitleLines={2}
+            trailing={<TimedStatus status="waiting" time="9:41" />}
+            stackOnNarrow
+            onPress={noop}
+          />
+          <PersonRow
+            leading={<Avatar face={0} />}
+            title="You vouched for Agrim"
+            subtitle="Priya: Waiting. Ravi: Closed."
+            subtitleOneLine={false}
+            trailing={<TimedStatus status="waiting" time="Tue" />}
+            stackOnNarrow
           />
         </View>
       </Sample>

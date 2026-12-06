@@ -7,7 +7,7 @@ import { defineSection } from '../types';
 function NoteCardSection() {
   return (
     <View style={{ gap: 12 }}>
-      <NoteCard icon={icons.introduce} title="Sam can introduce you" sub="Ask Sam and Sam picks who to introduce." />
+      <NoteCard icon={icons.introduce} title="Sam can introduce you" sub="Say what you need. Sam picks the right person." />
       <NoteCard
         icon={icons.notConnected}
         title="Not connected yet"

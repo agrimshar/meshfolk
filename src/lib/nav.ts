@@ -15,6 +15,12 @@ export type Navigator = {
   replace: (href: string) => void;
   /** Back if there is history, else replace with `fallback` (the logical parent; default Network). */
   back: (fallback?: string) => void;
+  /**
+   * Close every screen above the one `href` names and show it there (a tab with its query, such
+   * as Inbox on Chats); if it is not in the history, replace the current screen with it. For a
+   * chat that ends (Block, Delete chat, Remove from network: fixes F14, F20).
+   */
+  dismissTo: (href: string) => void;
 };
 
 let override: Navigator | null = null;
@@ -44,6 +50,10 @@ export const nav: Navigator = {
     const target = backTarget(state ? hasScreenBelow(state) : router.canGoBack(), fallback);
     if (target === null) router.back();
     else router.replace(target as Href);
+  },
+  dismissTo(href) {
+    if (override) return override.dismissTo(href);
+    router.dismissTo(href as Href);
   },
 };
 

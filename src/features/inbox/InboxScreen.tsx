@@ -9,7 +9,6 @@ import {
   Button,
   Card,
   EmptyState,
-  Figure,
   icons,
   PersonRow,
   RequestCard,
@@ -17,10 +16,11 @@ import {
   ScreenHeader,
   SectionLabel,
   SegmentedControl,
-  StatusPill,
   TabScrollView,
   Text,
+  TimedStatus,
 } from '@/components';
+import { useTourTarget } from '@/features/tour/targets';
 import { useReducedMotion } from '@/lib/accessibility';
 import { useTheme } from '@/theme';
 
@@ -34,13 +34,16 @@ type SegmentValue = Segment | 'none';
 /**
  * Inbox tab (21 to 25, 28 to 32, 50, 56, 58, 64). Route: app/(tabs)/inbox/index.tsx.
  *
- * Fixed at the top: the serif title, the Requests / Chats segments, the offline banner and
- * the notice of a queued answer that failed. Under them the chosen segment scrolls under
- * the tab bar (.mf-scroll). The answer popups (Vouch, Pass, Ignore) open over it.
+ * Fixed at the top: the serif title, the Chats / Requests segments (fixes F15), the offline
+ * banner and the notice of a queued answer that failed. Under them the chosen segment
+ * scrolls under the tab bar (.mf-scroll). The answer popups (Vouch, Pass, Ignore) and the
+ * request popup of one of my own requests open over it.
  */
 export function InboxScreen() {
   const theme = useTheme();
   const m = useInbox();
+  // The guided tour (F17) points at the segments.
+  const segmentsRef = useTourTarget('inboxSegments');
 
   // The notice stays until it is tapped or the person leaves Inbox having seen it.
   const dismissNotice = useRef(m.dismissNotice);
@@ -59,7 +62,7 @@ export function InboxScreen() {
   return (
     <Screen top={56} padX={16}>
       <ScreenHeader kind="title" title={m.title} />
-      <View style={{ marginTop: theme.space[4] }}>
+      <View ref={segmentsRef} collapsable={false} testID="tour-inbox-segments" style={{ marginTop: theme.space[4] }}>
         <SegmentedControl<SegmentValue>
           segments={m.segments}
           value={m.segment ?? 'none'}
@@ -121,8 +124,8 @@ function RequestsSegment({ requests: r }: { requests: InboxModel['requests'] }) 
   }
 
   const needs = r.needsAnswer;
-  // 21: the requester waits and nothing needs an answer: the hourglass under the rows.
-  const waiting = !needs && (r.mine?.rows.some((row) => row.status === 'waiting') ?? false);
+  // Fixes F27: no hourglass under rows (one scene per screen, in its empty state; the empty
+  // Requests segment keeps the airplane of frame 29, design decision 22).
   const openRow = (id: string) => {
     r.openRow(id);
     list.current?.scrollTo({ y: 0, animated: !reduceMotion });
@@ -172,9 +175,11 @@ function RequestsSegment({ requests: r }: { requests: InboxModel['requests'] }) 
                 leading={<Avatar face={row.face} />}
                 title={row.title}
                 subtitle={row.subtitle}
-                trailing={<StatusPill status={row.status} />}
+                subtitleLines={2}
+                trailing={<TimedStatus status={row.status} time={row.time} />}
+                stackOnNarrow
                 accessibilityLabel={row.accessibilityLabel}
-                onPress={row.href ? () => r.openMine(row) : undefined}
+                onPress={() => r.openMine(row)}
               />
             ))}
           </Card>
@@ -189,7 +194,6 @@ function RequestsSegment({ requests: r }: { requests: InboxModel['requests'] }) 
           style={{ marginTop: theme.space[1] }}
         />
       ) : null}
-      {waiting ? <Figure scene="hourglass" height={150} style={{ alignSelf: 'center', marginTop: theme.space[12] }} /> : null}
     </TabScrollView>
   );
 }

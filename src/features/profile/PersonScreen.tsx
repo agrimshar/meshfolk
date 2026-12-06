@@ -1,5 +1,5 @@
 import { useLocalSearchParams } from 'expo-router';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import {
@@ -14,8 +14,11 @@ import {
   Text,
   usePopupSwitch,
 } from '@/components';
+import { RequestPopup } from '@/features/inbox/popups/RequestPopup';
+import { AskButton } from '@/features/network/AskButton';
 import { AskPopup } from '@/features/network/popups/AskPopup';
 import { BlockConfirmPopup } from '@/features/safety/popups/BlockConfirmPopup';
+import { RemoveConnectionPopup } from '@/features/safety/popups/RemoveConnectionPopup';
 import { ReportPopup } from '@/features/safety/popups/ReportPopup';
 import { useTheme } from '@/theme';
 
@@ -37,23 +40,30 @@ const ASK_FLEX = 1.15;
  *
  * <Screen top 56, bottom 40, padX 16>: glass Back and More, then a scrolling column (the
  * letter scene, the serif name, "Met in person, Nov 12", their sentence when they have
- * one, their tags with shared ones filled, "Sam can introduce you"), then Message (tonal)
- * and "Ask Sam for help" (the one filled button), pinned to the bottom so they stay in
- * reach on a small phone.
+ * one, their tags with shared ones filled, "Sam can introduce you" (a flat card, F19)), then
+ * Message (tonal) and "Ask Sam for help" (the one filled button), pinned to the bottom so
+ * they stay in reach on a small phone. When Sam cannot introduce me (person.canIntroduce
+ * false: Sam removed me from his network, F20) there is no card and no Ask button, and
+ * Message fills the row.
  *
  * Loading, not available and failed show only Back, so nothing about a person I may not
- * see is shown. Popups (menu, Ask, Report, Block) go one at a time through usePopupSwitch.
- * Blocks and reports are silent; after a block the hook goes to All people.
+ * see is shown. Popups (menu, Ask, Remove, Report, Block) go one at a time through
+ * usePopupSwitch. Blocks, removals and reports are silent; after a block (also Done on
+ * "Report sent" with "Also block") or a removal the hook closes this screen.
  */
 export function PersonScreen() {
   const params = useLocalSearchParams<{ id: string }>();
   const id = (Array.isArray(params.id) ? params.id[0] : params.id) ?? '';
   const m = usePerson(id);
   const popup = usePopupSwitch(m.popup);
+  // The request popup of the "Asked" button (fixes F24, F25): its own state, one at a time
+  // with the others because only the Asked button opens it.
+  const [requestId, setRequestId] = useState<string | null>(null);
+  const request = usePopupSwitch(requestId);
 
   let body: ReactNode;
   if (m.status === 'ready' && m.person) {
-    body = <PersonBody m={m} person={m.person} />;
+    body = <PersonBody m={m} person={m.person} onAsked={setRequestId} />;
   } else if (m.status === 'unavailable' || m.status === 'error') {
     body = <ProfileProblem text={m.error ?? ''} onRetry={m.status === 'error' ? m.retry : undefined} />;
   } else {
@@ -80,12 +90,28 @@ export function PersonScreen() {
           onBlocked={m.onBlocked}
         />
       ) : null}
+      {popup.mounted === 'remove' ? (
+        <RemoveConnectionPopup
+          visible={popup.visible}
+          person={m.safetyPerson}
+          onClose={m.closePopup}
+          onRemoved={m.onRemoved}
+        />
+      ) : null}
       {popup.mounted === 'block' ? (
         <BlockConfirmPopup
           visible={popup.visible}
           person={m.safetyPerson}
           onClose={m.closePopup}
           onBlocked={m.onBlocked}
+        />
+      ) : null}
+      {request.mounted ? (
+        <RequestPopup
+          key={request.mounted}
+          visible={request.visible}
+          requestId={request.mounted}
+          onClose={() => setRequestId(null)}
         />
       ) : null}
     </Screen>
@@ -102,7 +128,7 @@ function Header({ m, showMore }: { m: PersonModel; showMore: boolean }) {
   );
 }
 
-function PersonBody({ m, person }: { m: PersonModel; person: PersonVM }) {
+function PersonBody({ m, person, onAsked }: { m: PersonModel; person: PersonVM; onAsked: (requestId: string) => void }) {
   const theme = useTheme();
   const { space } = theme;
   return (
@@ -129,9 +155,11 @@ function PersonBody({ m, person }: { m: PersonModel; person: PersonVM }) {
               ))}
             </ChipRow>
           ) : null}
-          <View style={{ marginTop: NOTE_TOP }}>
-            <NoteCard icon={icons.introduce} title={person.note.title} sub={person.note.sub} />
-          </View>
+          {person.canIntroduce ? (
+            <View style={{ marginTop: NOTE_TOP }}>
+              <NoteCard icon={icons.introduce} title={person.note.title} sub={person.note.sub} />
+            </View>
+          ) : null}
         </View>
       </ScrollView>
 
@@ -155,7 +183,16 @@ function PersonBody({ m, person }: { m: PersonModel; person: PersonVM }) {
           onPress={m.message}
           style={styles.fill}
         />
-        <Button label={person.askLabel} haptic onPress={m.openAsk} style={{ flex: ASK_FLEX }} />
+        {/* Fixes F24: "Ask Sam for help", an outlined "Asked" (opens the request popup) or "Ask again at 9:40". */}
+        {person.canIntroduce && m.askTarget ? (
+          <AskButton
+            mutual={{ id: m.askTarget.mutual.id, firstName: person.firstName }}
+            where="profile"
+            onAsk={m.openAsk}
+            onAsked={onAsked}
+            style={{ flex: ASK_FLEX }}
+          />
+        ) : null}
       </View>
     </>
   );

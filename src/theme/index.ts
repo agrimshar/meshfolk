@@ -8,3 +8,7 @@ export { ThemeProvider, useTheme } from './ThemeProvider';
 export { MAX_FONT_SCALE, textVariants } from './type';
 export type { TextVariant } from './type';
 export { webRootCss } from './web';
+export { setThemePreference, useThemePreference, useThemePreferenceReady } from './preference';
+export { THEME_PREFERENCE_KEY } from './schemePreference';
+export type { ThemePreference } from './schemePreference';
+export { themeBootScript, webGround, webShellStyleId, webViewport } from './web';

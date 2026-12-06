@@ -32,7 +32,7 @@ export const legalCopy = {
 
 export const termsPage: LegalPage = {
   title: 'Terms',
-  lastUpdated: 'December 5, 2026',
+  lastUpdated: 'December 6, 2026',
   intro: [
     'These are the rules for using meshfolk. By continuing past Sign in, you agree to them. The Privacy Policy says what the app stores and who can see it.',
   ],
@@ -40,8 +40,8 @@ export const termsPage: LegalPage = {
     {
       heading: 'What meshfolk is',
       blocks: [
-        'This app helps you meet people in person, then reach the people they know, with a vouch. You connect by scanning a live code face to face. When you need help, you ask a connection. They choose whom to introduce and vouch for you, and that person accepts or ignores.',
-        "The app does not check who people are or what they say about themselves. A connection shows only that one of you scanned the other's live code. Use your own judgement when you meet someone.",
+        'This app helps you meet people in person, then reach the people they know, with a vouch. You connect face to face, by scanning a live code or by bumping phones. When you need help, you ask a connection. They choose whom to introduce and vouch for you, and that person accepts or ignores.',
+        "The app does not check who people are or what they say about themselves. A connection shows only that one of you scanned the other's live code, or that your two phones felt a bump at the same moment. Use your own judgement when you meet someone.",
       ],
     },
     {
@@ -66,6 +66,7 @@ export const termsPage: LegalPage = {
             'Connect only with people you meet in person.',
             'Show your code only to the person in front of you. Do not post it or send a picture of it.',
             'One scan connects you both. A code opened as a link asks first, and connects only when you tap Connect.',
+            'A bump connects you both when you each tap Bump and then bump fists, phone in hand. The app pairs two bumps by time only, so bump only with the person in front of you.',
           ],
         },
       ],
@@ -76,9 +77,10 @@ export const termsPage: LegalPage = {
         {
           list: [
             'Ask for an introduction when you need help, and say plainly what you need.',
-            'Vouch only for people you know. The person you introduce reads your note, and it becomes the first message in the group chat.',
-            'You can pass on a request, or ignore an introduction, without giving a reason. The others see only that the request closed.',
-            "An introduced person is not a full connection and cannot vouch onward. To connect fully, meet and scan each other's code.",
+            'Vouch only for people you know. You can introduce someone to up to three people at once. Each of them reads your note to them, and it becomes the first message in their group chat.',
+            'You can pass on a request, ignore an introduction, or cancel your own request while it waits, without giving a reason. The others see only that the request closed.',
+            'You can ask each connection once at a time, and again 12 hours after your last ask. You can have 5 requests open, and make 10 in a day.',
+            "An introduced person is not a full connection and cannot vouch onward. To connect fully, meet and scan each other's code, or bump phones.",
             'The AI helper can draft an ask or a note. Read the draft and change it as you like. You send it, so it is yours.',
           ],
         },
@@ -115,7 +117,7 @@ export const termsPage: LegalPage = {
         {
           list: [
             'You can block anyone, at any time. They are not told. They leave your network, open requests between you close, and they can no longer message you, ask you for introductions or see you in search.',
-            "Unblocking does not bring the connection back. You need to scan each other's code again.",
+            "Unblocking does not bring the connection back. You need to scan each other's code or bump phones again.",
             'Report anyone who breaks these rules. They are not told who reported. Only the meshfolk team sees a report.',
             'Leaving a group chat is final. The others see that you left.',
           ],
@@ -131,7 +133,7 @@ export const termsPage: LegalPage = {
 
 export const privacyPage: LegalPage = {
   title: 'Privacy Policy',
-  lastUpdated: 'December 5, 2026',
+  lastUpdated: 'December 6, 2026',
   intro: [
     'This page says what meshfolk stores, who can see it, and what stays on your phone. It covers the app on iPhone, Android and the web.',
   ],
@@ -142,7 +144,7 @@ export const privacyPage: LegalPage = {
         {
           list: [
             'There is no public page about you, no public list of your connections and no directory.',
-            'Your first name, picture and tags are shown only to your connections, and to the people in an introduction you are part of.',
+            'Your first name and picture are shown only to your connections, and to the people in an introduction you are part of. Your tags are shown to them too. Other people see your tags only without your name, as "Who can see what" says.',
             'Your one sentence is shown only to people you met in person.',
             'Blocking and reporting are silent. The other person is never told.',
             'The app shows no ads and contains no analytics or ad tracking code.',
@@ -161,10 +163,11 @@ export const privacyPage: LegalPage = {
             'If you sign in with Google, Supabase Auth also keeps the details Google sends, such as your name. If you sign in with Apple, the name Apple sends stays on your phone, to fill in your first name, until you finish signing up.',
             'Your first name, the monster picture you chose, your one sentence and your tags.',
             'Your connections: who they are, whether you met in person or were introduced, who introduced you, and when.',
-            'Introduction requests: who asked whom, the ask and its tags, the vouch note, who was chosen, and each step with its time.',
-            'Chats: who is in each chat, every message and when it was sent, when you last read each chat, whether you muted it, and whether you left.',
+            'Introduction requests: who asked whom, the ask and its tags, each person chosen with their vouch note and their answer, who cancelled or closed it, and each step with its time.',
+            'Chats: who is in each chat, every message and when it was sent, when you last read each chat, whether you muted it, whether you left, and when you last deleted a direct chat from your view.',
             'Blocks and reports: who you blocked and when, and each report you send, with its reason and your note.',
-            'Small records that keep the app running: a one-way hash of each code you show on Meet, alerts that tell your phone about a new connection or request (ids only, no names and no text), the first-time tips you closed, and the times of your recent blocks and AI helper calls, which the app counts to apply limits.',
+            'Bumps: the time each of your bumps reached the server and, when it found a match, who it matched. "Bumping phones" says how long.',
+            'Small records that keep the app running: a one-way hash of each code you show on Meet, alerts that tell your phone about a new connection or request (ids only, no names and no text), the first-time tips you closed, when you finished or skipped the guided tour, and the times of your recent blocks and AI helper calls, which the app counts to apply limits.',
           ],
         },
         'Your email address is never shown to other people.',
@@ -176,9 +179,11 @@ export const privacyPage: LegalPage = {
         {
           list: [
             'People you met in person see your first name, picture, tags, your one sentence and the day you met.',
+            'If you remove someone from your network and leave yourself in theirs, they still see all of this, but they can no longer ask you for introductions or reach anyone through you. If you remove yourself from their network too, they no longer see you. They are not told either way.',
             'People you were introduced to see your first name, picture and tags. They do not see your sentence.',
             'People your connections met, but you have not, never see your name, picture or sentence. If your tags match their search, you count toward a line such as "knows 2 people who can help". Your name is not in it.',
             'If someone asks one of your connections for an introduction, that connection may see you in a private list of their own connections who match. Only they see that list.',
+            'When someone asks one of your connections for an introduction, the app may suggest what to ask from the tags of that connection\'s contacts, yours included, with no names. It suggests nothing when there are fewer than two such contacts.',
             'Nobody else can find you in the app.',
           ],
         },
@@ -190,10 +195,11 @@ export const privacyPage: LegalPage = {
         {
           list: [
             'When you ask a connection for an introduction, only that connection sees the request at first: your first name, picture, the ask and its tags.',
-            'If they vouch, the person they chose sees your first name and picture, the ask and the vouch note.',
-            'You learn who was chosen only if that person accepts. You never see who else could have been chosen.',
-            'If the person accepts, a group chat opens with all three of you, and the vouch note is its first message. You and that person become introduced connections.',
-            'A pass, an ignore, a block and the end of the 7 days all look the same to the others: the request shows "Closed", with no reason.',
+            'If they vouch, they may choose up to three people. Each person chosen sees your first name and picture, the ask and their own vouch note. They do not see who else was chosen.',
+            'You learn who was chosen only when someone accepts, and then only who accepted. You never see who else was or could have been chosen, or how many.',
+            'Each person who accepts gets a group chat with you and the connection who vouched, and their vouch note is its first message. You and that person become introduced connections.',
+            'You can cancel your request while it waits. The connection you asked, and anyone chosen who has not answered, see only that it closed.',
+            'A pass, an ignore, a cancel, a block, a removal from a network and the end of the 7 days all look the same to the others: the request shows "Closed", with no reason.',
           ],
         },
       ],
@@ -208,6 +214,8 @@ export const privacyPage: LegalPage = {
             'While you type, they see typing dots. What you type is sent only when you tap send.',
             'If you leave a group chat, the others see that you left. You can still read what was sent before you left.',
             'You cannot edit or delete one message after you send it. Deleting your account deletes all of them.',
+            'Delete chat hides a direct chat\'s messages from your own view only. The other person keeps them. A new message brings the chat back.',
+            'In a direct chat, you can both send while either of you has the other in their network. If neither does, the chat stays, but nobody can send until you scan each other\'s code or bump phones again.',
           ],
         },
       ],
@@ -217,9 +225,9 @@ export const privacyPage: LegalPage = {
       blocks: [
         {
           list: [
-            'When you block someone, they are not told. You leave each other\'s network, open requests between you close, and they can no longer find you, message you, scan your code or ask you for introductions.',
+            'When you block someone, they are not told. You leave each other\'s network, open requests between you close, and they can no longer find you, message you, scan your code, match a bump with you or ask you for introductions.',
             'In a group chat you both stay in, neither of you sees what the other sends.',
-            "Unblocking does not bring the connection back. To connect again, you scan each other's code in person.",
+            "Unblocking does not bring the connection back. To connect again, you scan each other's code or bump phones, in person.",
             'When you report someone, they are not told who reported. Only the meshfolk team sees a report.',
           ],
         },
@@ -234,22 +242,44 @@ export const privacyPage: LegalPage = {
       ],
     },
     {
+      heading: 'The microphone',
+      blocks: [
+        'The app uses the microphone only after you tap the mic in a text field, so you can say the words instead of typing them. It stops when you tap stop, 2 seconds after you stop talking, after 6 seconds if it hears nothing, or after 30 seconds. On iPhone and Android it asks for access the first time you tap the mic.',
+        "Your phone or your browser turns the speech into text, not meshfolk. On iPhone and Android, the phone does it on the phone when it can. When it cannot, it sends the audio to its own speech service: Apple's on iPhone, and on Android usually Google's. In a browser, the browser's maker does it, for example Google for Chrome and Apple for Safari. meshfolk never receives, saves or sends the audio.",
+        'The text goes into the field. When you say your sentence, the text then goes to the AI helper to be tidied (see The AI helper). The sentence is stored on the server only when you finish onboarding or tap Save, as a typed sentence is.',
+        "You can turn microphone access off in your phone's settings. You can still type.",
+      ],
+    },
+    {
+      heading: 'Bumping phones',
+      blocks: [
+        "Bump is a second way to connect in person, on iPhone. The app reads your phone's motion sensor only after you tap Bump on Meet, to feel the moment of the bump. It stops reading at the bump, when you tap Bump again, when you leave Meet or the app, or after 10 seconds.",
+        'The readings stay on your phone. They are not saved and not sent. The server learns only that your phone felt a bump, and notes the time that message arrived.',
+        'The server pairs two bumps from two people that arrive within 1.5 seconds of each other, and connects those two people as a scan does. It pairs them by time only. It does not use your location or anything else about where you are, so bump only with the person in front of you.',
+        "If someone else's bump reaches the server at the same moment, it can be matched with yours in place of the one you meant. The Connected popup shows who you connected with, and you can remove or block them.",
+        'The server keeps the time of each bump, and who it matched, to pair bumps and to count them (60 in 10 minutes at most). Each time anyone bumps, it deletes the bump records older than 10 minutes.',
+        'You never need to bump. Scan works the same as before.',
+      ],
+    },
+    {
       heading: 'Your code',
       blocks: [
-        'The code on Meet is a link with a random key. It works for 60 seconds, and only once. The server keeps only a one-way hash of the key, and deletes your used and old codes when your phone asks for a new one.',
+        'The code on Meet is a link with a random key. It works for 60 seconds, and only once. When your phone shows a newer code, the older one stops working 5 seconds later. The server keeps only a one-way hash of each key, for one hour, to count the codes you make (90 an hour at most).',
         'Anyone who scans your code while it works can connect with you. A code opened as a link asks "Connect with this person?" before it connects.',
       ],
     },
     {
       heading: 'The AI helper',
       blocks: [
-        'An AI model suggests tags and drafts an ask or a vouch note. Each request goes from the meshfolk server to OpenRouter, a service that passes it to an AI model provider. What is sent, and when:',
+        'An AI model suggests tags, tidies a sentence you said with the mic, and drafts an ask or a vouch note. Each request goes from the meshfolk server to OpenRouter, a service that passes it to an AI model provider. What is sent, and when:',
         {
           list: [
             'When you write your one sentence, or add a tag: the sentence.',
+            'When you say your sentence with the mic: the words your phone or browser heard, up to 1,000 characters.',
             'When you search your network: the words you typed, and the tags held by people within two steps of you, with no names.',
             "When you ask a connection for an introduction: the ask and that connection's first name.",
             'When you vouch: the ask, the first name of the person who asked, and the first name of the person you chose.',
+            'When you ask a connection for an introduction, for suggested asks: their first name, your one sentence, and the tags of the people they can introduce you to, with no names.',
           ],
         },
         'Your email address, ids, pictures, chats and who knows whom are never sent.',
@@ -266,10 +296,12 @@ export const privacyPage: LegalPage = {
             'Your sign-in session.',
             'A copy of what you last loaded, such as your network, requests and chats. A copy older than one day is not used.',
             'Answers and messages that wait to send while you are offline.',
-            'A few drafts: your answers while you sign up, a code link you opened before signing in, the last Connected popup, and the tips you closed.',
+            'A few drafts: your answers while you sign up, a code link you opened before signing in, and the last Connected popup.',
+            'Whether you finished or skipped the guided tour, so it does not start again.',
+            'Your Appearance choice: System, Light or Dark.',
           ],
         },
-        'Signing out clears all of it from that phone or browser, and so does deleting your account. If someone else signs in on the same phone, your copy is cleared first.',
+        'Signing out clears all of it except your Appearance choice from that phone or browser, and so does deleting your account. If someone else signs in on the same phone, your copy is cleared first.',
       ],
     },
     {
@@ -277,7 +309,8 @@ export const privacyPage: LegalPage = {
       blocks: [
         {
           list: [
-            'A code works for 60 seconds.',
+            'A code works for 60 seconds, or until 5 seconds after a newer one. Its hash is kept for one hour.',
+            'A bump record is kept for 10 minutes, then deleted the next time anyone bumps.',
             'An open request closes 7 days after it was asked.',
             'A finished request stays in Inbox for 7 days, then moves to Past requests.',
             'A saved copy on your phone is used for one day at most.',
@@ -293,10 +326,10 @@ export const privacyPage: LegalPage = {
         {
           list: [
             'Your first name, picture, sentence and tags are deleted.',
-            'Your connections are deleted, and so is every introduction request you took part in, whatever your part in it.',
+            'Your connections are deleted, and so is every introduction request you made or were asked to vouch on. Where you were one of the people chosen, your part is deleted and the request stays for the others.',
             'Every message you sent is deleted, in every chat. A direct chat with you is deleted for both people, with all its messages. A group chat stays for the others, without you, your messages and the lines that name you.',
             'Blocks and reports are deleted, both the ones you made and the ones about you.',
-            'The small records that keep the app running are deleted: your codes, alerts, tips and the counts for limits.',
+            'The small records that keep the app running are deleted: your codes, bump records, alerts, tips and the counts for limits.',
             'Where you introduced two people, they stay introduced, and the app no longer says who introduced them.',
           ],
         },
@@ -313,9 +346,13 @@ export const privacyPage: LegalPage = {
           list: [
             'Change your picture, sentence and tags at any time. Tap your face at the top of Network.',
             'Pass on a request or ignore an introduction. Nobody is told why.',
+            'Cancel your own request while it waits.',
+            'Remove someone from your network, and choose whether to leave yourself in theirs. They are not told.',
+            'Delete a direct chat from your own view.',
             'Mute or leave a group chat.',
             'Block or report someone at any time.',
             "Turn camera access off in your phone's settings.",
+            "Turn microphone access off in your phone's settings.",
             'Sign out to clear the app from a phone or browser.',
             'Delete your account and your data. Tap your face at the top of Network, then Delete account.',
           ],
@@ -330,6 +367,7 @@ export const privacyPage: LegalPage = {
             "Supabase stores the app's data and runs sign in.",
             'OpenRouter passes AI helper requests to an AI model provider.',
             'Apple and Google, if you choose to sign in with them.',
+            "The speech service of your phone or your browser (for example Apple's or Google's), when you use the mic and your speech is not turned into text on your device.",
           ],
         },
       ],

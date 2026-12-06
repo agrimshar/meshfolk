@@ -1,14 +1,15 @@
 // Inbox: copy and pure view models for Requests, Past requests and the answer popups.
 //
 // Coded against the request shape without done_at: a request reads `closed` to everyone the
-// moment it closes, and both lists come back sorted by asked_at (requester, mutual) or
-// vouched_at (target), newest first. The sectioning below sorts again by the same key so it
-// never depends on the server's order.
+// moment it closes. The server sorts (fixes F27): get_inbox() puts what needs my answer
+// first, then my requests Waiting, Accepted, Closed, newest activity first; get_past_requests()
+// sorts by the time each row shows (asked_at, or vouched_at for a target), newest first.
+// Nothing here sorts strings. Past requests merges two server lists, so it orders that merge
+// by the shown time as a number, keeping the server's order for ties.
 import type { ChatListItem, InboxRequest, RequestStatus, VouchCandidate } from '@/lib/api.types';
 import { OFFLINE_BANNER } from '@/lib/errors';
-import { monthKey, monthLabel, possessive, relativeDay, relativeTime, shortDate } from '@/lib/format';
+import { joinNames, listTime, listTimeSpoken, monthKey, monthLabel, possessive, relativeTime } from '@/lib/format';
 import { routes } from '@/lib/routes';
-import { formatTag } from '@/lib/tags';
 
 /** A request as both lists return it. (done_at is going away; nothing here reads it.) */
 export type Req = Omit<InboxRequest, 'done_at'>;
@@ -42,21 +43,50 @@ export const inboxCopy = {
     /** Not drawn: decided here. */
     empty: 'Nothing here yet.',
   },
+  /** The toast on a 4th Vouch toggle (fixes F26). */
+  pickLimit: 'Pick up to 3',
 } as const;
 
-/** The time a request is sorted and dated by: when it was asked, or (target) vouched. */
+/** The most people a mutual may vouch to at once (fixes F26; submit_vouch takes 1 to 3). */
+export const MAX_VOUCH = 3;
+
+/** The time a request shows (and the server sorts Past requests by): when it was asked, or (target) vouched. */
 export function requestTime(r: Pick<Req, 'role' | 'asked_at' | 'vouched_at'>): string {
   return (r.role === 'target' ? (r.vouched_at ?? r.asked_at) : (r.asked_at ?? r.vouched_at)) ?? new Date(0).toISOString();
 }
 
-export function sortNewest<T extends Pick<Req, 'role' | 'asked_at' | 'vouched_at'>>(list: readonly T[]): T[] {
-  return [...list].sort((a, b) => (requestTime(a) < requestTime(b) ? 1 : requestTime(a) > requestTime(b) ? -1 : 0));
+/**
+ * Newest first by the shown time, compared as numbers (never as strings: the server's
+ * timestamps vary in their fraction digits). Stable: ties keep the order given.
+ */
+export function newestFirst<T extends Pick<Req, 'role' | 'asked_at' | 'vouched_at'>>(list: readonly T[]): T[] {
+  return list
+    .map((r, i) => ({ r, i, t: Date.parse(requestTime(r)) || 0 }))
+    .sort((a, b) => b.t - a.t || a.i - b.i)
+    .map((x) => x.r);
 }
 
-/** "Fundraising. Today" (first tag and the day it was asked); just the day with no tags. */
-export function topicLine(tags: readonly string[], at: string, now: Date): string {
-  const day = relativeDay(at, now);
-  return tags[0] ? `${formatTag(tags[0])}. ${day}` : day;
+/**
+ * The lead-ins of a drafted request that say nothing about the ask (the AI-off draft "I am
+ * looking for…", the AI's "could you introduce me to…"). Taken off the row's preview only.
+ */
+const LEAD_IN = /^(?:(?:could|would|can|will)\s+you\s+(?:please\s+)?(?:introduce|connect)\s+me\s+(?:to|with)\s+|i\s+am\s+looking\s+for\s+|i['\u2019]m\s+looking\s+for\s+)/iu;
+
+/**
+ * The ask as a row shows it (fixes F25): its first line, with the drafted greeting to the
+ * mutual and a lead-in taken off ("Hi Sam, I am looking for someone who knows fundraising."
+ * -> "Someone who knows fundraising."; "Hi Sam, could you introduce me to an angel
+ * investor?" -> "An angel investor?"). The server keeps only the message as sent, so this is
+ * the closest to the ask itself. The row cuts it with an ellipsis.
+ */
+export function askPreview(message: string, mutualName: string): string {
+  const first = message.split(/\r?\n/).find((line) => line.trim().length > 0)?.trim() ?? '';
+  const name = mutualName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const rest = first
+    .replace(new RegExp(`^(?:(?:hi|hey|hello|dear)\\s+)?${name}\\s*[,!:.\u2014-]\\s*`, 'iu'), '')
+    .replace(LEAD_IN, '');
+  if (!rest || rest === first) return first;
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
 }
 
 /** An answer queued or in flight, by request id (from the offline queue). */
@@ -105,15 +135,20 @@ export type CompactRowVM = {
   accessibilityLabel: string;
 };
 
-/** One of my own requests (21, 28, 30): "You asked Sam" / "Fundraising. Today" / pill. */
+/**
+ * One of my own requests (21, 28, 30; fixes F25): "You asked Sam" / the ask's first line /
+ * the time caption over the pill (<TimedStatus>).
+ */
 export type MyRequestRowVM = {
   id: string;
   face: number;
   title: string;
   subtitle: string;
   status: 'waiting' | 'accepted' | 'closed';
+  /** "9:41", "Tue", "Nov 28". */
+  time: string;
   accessibilityLabel: string;
-  /** Accepted and I am still in it: tapping opens the group chat. */
+  /** Accepted and I am still in it: tapping opens the newest group chat. Otherwise the request popup. */
   href: string | null;
 };
 
@@ -170,16 +205,29 @@ export function compactRow(r: Req, now: Date): CompactRowVM {
 export function myRequestRow(r: Req, now: Date): MyRequestRowVM {
   const status = pillStatus(r.status);
   const title = `You asked ${r.mutual.first_name}`;
-  const subtitle = topicLine(r.tags, requestTime(r), now);
+  const subtitle = askPreview(r.message, r.mutual.first_name);
+  const at = requestTime(r);
   return {
     id: r.id,
     face: r.mutual.avatar,
     title,
     subtitle,
     status,
-    accessibilityLabel: `${title}. ${subtitle}. ${statusWord[status]}`,
+    time: listTime(at, now),
+    accessibilityLabel: rowLabel(title, subtitle, status, listTimeSpoken(at, now)),
     href: status === 'accepted' && r.conversation_id ? routes.chat(r.conversation_id) : null,
   };
+}
+
+/** Parts read as sentences: ". " between them, or a space after a part that ends its own sentence. */
+function sentences(parts: readonly string[]): string {
+  return parts
+    .filter((part) => part.length > 0)
+    .reduce((acc, part) => (acc ? `${acc}${/[.?!\u2026]$/u.test(acc) ? ' ' : '. '}${part}` : part), '');
+}
+
+function rowLabel(title: string, subtitle: string, status: 'waiting' | 'accepted' | 'closed', time: string): string {
+  return sentences([title, subtitle, statusWord[status], time]);
 }
 
 export type RequestSections = {
@@ -191,10 +239,11 @@ export type RequestSections = {
 };
 
 /**
- * The Requests segment (RequestCard README, frames 21 to 30):
+ * The Requests segment (RequestCard README, frames 21 to 30), in the server's order:
  * 1. Needs an answer: the newest is a full card, or the one the person tapped open
  *    (`expandedId`); the rest are compact rows in one card under it.
- * 2. Your requests: every request I asked, newest first, with Waiting, Accepted or Closed.
+ * 2. Your requests: every request I asked, Waiting, then Accepted, then Closed, newest
+ *    activity first in each (get_inbox, fixes F27).
  * Requests I answered as mutual or target leave the Inbox at once (frame 25 -> 29: after
  * Ignore the Inbox is empty) and show in Past requests. A queued Vouch, Pass or Ignore takes
  * the request out of "Needs an answer" at once; a queued Accept keeps the card with a
@@ -205,7 +254,7 @@ export function sectionRequests(
   options: { pending?: ReadonlyMap<string, PendingAnswer>; expandedId?: string | null; now: Date },
 ): RequestSections {
   const pending = options.pending ?? new Map<string, PendingAnswer>();
-  const sorted = sortNewest(list);
+  const sorted = list;
   const needs = sorted.filter((r) => {
     if (r.status !== 'needs_answer') return false;
     const p = pending.get(r.id);
@@ -313,50 +362,73 @@ export function answerPopupStep(input: {
   return input.answeredHere ? 'close' : 'closeAndTell';
 }
 
-/** One row of Past requests (46). */
+/** One row of Past requests (46; fixes F25, F26, F27): the time moves to the caption over the pill. */
 export type PastRowVM = {
   id: string;
   face: number;
   title: string;
   subtitle: string;
+  /** The subtitle has no line limit: each person I vouched to, with their status (two or more). */
+  subtitleWraps: boolean;
   status: 'waiting' | 'accepted' | 'closed';
+  /** "9:41", "Tue", "Nov 28". */
+  time: string;
   accessibilityLabel: string;
+  /** An accepted request I am still in: its (newest) group chat. */
   href: string | null;
+  /** My own request: with no chat to open, the row opens the request popup. */
+  mine: boolean;
 };
 
+/** "Priya: Accepted. Dev: Waiting." Each person I vouched to, in the order I picked them (fixes F26). */
+export function targetsLine(targets: readonly { person: { first_name: string }; status: 'waiting' | 'accepted' | 'closed' }[]): string {
+  return targets.map((t) => `${t.person.first_name}: ${statusWord[t.status]}.`).join(' ');
+}
+
 export function pastRow(r: Req, now: Date): PastRowVM {
-  const date = shortDate(requestTime(r), now);
+  const at = requestTime(r);
   const status = pillStatus(r.status);
+  const ask = askPreview(r.message, r.mutual.first_name);
   let face: number;
   let title: string;
   let subtitle: string;
+  let subtitleWraps = false;
   if (r.role === 'requester') {
     face = r.mutual.avatar;
     title = `You asked ${r.mutual.first_name}`;
-    subtitle = r.tags[0] ? `${formatTag(r.tags[0])}. ${date}` : date;
+    subtitle = ask;
   } else if (r.role === 'mutual') {
     face = r.requester.avatar;
-    if (r.outcome === 'vouched') {
+    const targets = r.targets ?? [];
+    if (r.outcome === 'vouched' && targets.length > 0) {
+      // Frame 46: "You vouched for Leo" over "To Priya". F26: two or more people, each with
+      // their own status ("Priya: Accepted. Dev: Waiting."), which names them all.
       title = `You vouched for ${r.requester.first_name}`;
-      subtitle = r.target ? `To ${r.target.first_name}. ${date}` : date;
+      subtitle = targets.length > 1 ? targetsLine(targets) : `To ${targets[0].person.first_name}`;
+      subtitleWraps = targets.length > 1;
+    } else if (r.outcome === 'vouched') {
+      title = `You vouched for ${r.requester.first_name}`;
+      subtitle = r.target ? `To ${r.target.first_name}` : ask;
     } else {
       title = `${r.requester.first_name} asked for an intro`;
-      subtitle = r.outcome === 'passed' ? `You passed. ${date}` : date;
+      subtitle = r.outcome === 'passed' ? 'You passed' : ask;
     }
   } else {
     face = r.mutual.avatar;
     title = `${r.mutual.first_name} vouched for ${r.requester.first_name}`;
-    subtitle =
-      r.status === 'accepted' ? `You accepted. ${date}` : r.outcome === 'ignored' ? `You ignored. ${date}` : date;
+    subtitle = r.status === 'accepted' ? 'You accepted' : r.outcome === 'ignored' ? 'You ignored' : ask;
   }
   return {
     id: r.id,
     face,
     title,
     subtitle,
+    subtitleWraps,
     status,
-    accessibilityLabel: `${title}. ${subtitle}. ${statusWord[status]}`,
+    time: listTime(at, now),
+    accessibilityLabel: rowLabel(title, subtitle, status, listTimeSpoken(at, now)),
     href: status === 'accepted' && r.conversation_id ? routes.chat(r.conversation_id) : null,
+    mine: r.role === 'requester',
   };
 }
 
@@ -375,7 +447,7 @@ export function pastSections(past: readonly Req[], handled: readonly Req[], now:
     all.push(r);
   }
   const sections: PastSection[] = [];
-  for (const r of sortNewest(all)) {
+  for (const r of newestFirst(all)) {
     const at = requestTime(r);
     const key = monthKey(at);
     let section = sections.find((s) => s.key === key);
@@ -388,20 +460,77 @@ export function pastSections(past: readonly Req[], handled: readonly Req[], now:
   return sections;
 }
 
-/** Vouch: confirm (23). */
-export function vouchConfirmCopy(requester: string, target: string) {
+/**
+ * Vouch: confirm (23; fixes F26 for 1 to 3 people, in pick order). One person: frame 23's
+ * words. Several: the title names them all, and the body says none of them sees the others.
+ */
+export function vouchConfirmCopy(requester: string, targets: readonly string[]) {
+  const names = joinNames(targets);
   return {
-    title: `Vouch for ${requester} to ${target}?`,
-    body: `${target} will see your name, the ask and your note. This cannot be undone.`,
-    fieldLabel: `Your note to ${target}, drafted for you. Edit or clear it.`,
+    title: `Vouch for ${requester} to ${names}?`,
+    body:
+      targets.length > 1
+        ? `${names} will each see your name, the ask and your note to them, but not each other. This cannot be undone.`
+        : `${names} will see your name, the ask and your note. This cannot be undone.`,
+    fieldLabel: (target: string) => `Your note to ${target}, drafted for you. Edit or clear it.`,
     confirm: `Vouch for ${requester}`,
     cancel: 'Not yet',
   };
 }
 
+/** The card's filled button (fixes F26): "Vouch for Agrim", "Vouch for Agrim (2)". */
+export function vouchButtonLabel(requester: string, picked: number): string {
+  return picked > 1 ? `Vouch for ${requester} (${picked})` : `Vouch for ${requester}`;
+}
+
+/**
+ * A tap on a candidate's Vouch toggle (fixes F26): picks or unpicks them, keeping the pick
+ * order. A 4th pick changes nothing and returns full: true (the toast "Pick up to 3").
+ */
+export function togglePick(picked: readonly string[], id: string): { picked: string[]; full: boolean } {
+  if (picked.includes(id)) return { picked: picked.filter((x) => x !== id), full: false };
+  if (picked.length >= MAX_VOUCH) return { picked: [...picked], full: true };
+  return { picked: [...picked, id], full: false };
+}
+
 /** The vouch note when AI is unavailable: true for any met contact, and editable. */
 export function fallbackVouchNote(requester: string, target: string): string {
   return `${target}, meet ${requester}. We met in person, and I think you two should talk.`;
+}
+
+/**
+ * The request popup (fixes F25): one of my own requests, opened from its row in Inbox or
+ * Past requests, or from the "Asked" pill. Cancel only while it reads Waiting.
+ */
+export type RequestPopupVM = {
+  title: string;
+  mutual: { firstName: string; face: number };
+  ask: string;
+  status: 'waiting' | 'accepted' | 'closed';
+  canCancel: boolean;
+};
+
+export function requestPopupVM(r: Req): RequestPopupVM {
+  const status = pillStatus(r.status);
+  return {
+    title: `You asked ${r.mutual.first_name}`,
+    mutual: { firstName: r.mutual.first_name, face: r.mutual.avatar },
+    ask: r.message,
+    status,
+    canCancel: r.role === 'requester' && status === 'waiting',
+  };
+}
+
+/** The request popup's words, and its own confirm (fixes F25, word for word). */
+export function requestPopupCopy(mutual: string) {
+  return {
+    cancel: 'Cancel request',
+    close: 'Close',
+    confirmTitle: 'Cancel this request?',
+    confirmBody: `${mutual} will only see that it closed.`,
+    confirm: 'Cancel request',
+    keep: 'Keep it',
+  };
 }
 
 /** Ignore: confirm (25). */

@@ -2,7 +2,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useRef, useState, type ReactNode } from 'react';
 import { FlatList, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 
-import { Banner, ChatHeader, Composer, icons, Screen, useFrameInsets } from '@/components';
+import { Banner, ChatHeader, Composer, icons, Screen, SystemLine, useFrameInsets } from '@/components';
 import { OFFLINE_BANNER } from '@/lib/errors';
 import { useTheme } from '@/theme';
 
@@ -18,10 +18,17 @@ import { ChatLoading, ChatProblem } from './states';
  * <Screen top 56, padX 0>: the header, the offline banner when offline, then the thread
  * (ChatThread, an inverted list that fills the rest and runs under the composer). The
  * glass composer floats 28px above the bottom; after I left a group chat there is none.
- * Group chats add the menu and the Leave confirm (ChatPopups).
+ * In a direct chat where I may not send (a both-ways removal or a block, fixes F20 and
+ * brief 03 D15) the composer's place holds one SystemLine, "You're not connected. Scan each
+ * other's code in person to connect again.", in the flow under the thread, 8px below it and
+ * 28px above the bottom; the history stays readable. ChatPopups holds the menus (group 41,
+ * direct F14), "People in this chat", Report, Remove, Block, Delete chat and Leave.
  *
  * Keyboard: on iOS and Android a KeyboardAvoidingView lifts the whole screen, set so the
- * composer rests 8px above the keyboard. On web the browser handles the keyboard.
+ * composer rests 8px above the keyboard. On web the page is as tall as what shows above
+ * the keyboard (Chrome on Android by itself, iOS Safari through followWebKeyboard in
+ * src/theme/web.ts): the header stays at the top, the composer rests its 28px above the
+ * keyboard or Safari's address pill, and the thread keeps the newest message above it.
  */
 export function ChatScreen() {
   const params = useLocalSearchParams<{ id: string }>();
@@ -39,7 +46,12 @@ export function ChatScreen() {
     theme.layout.composerClearance - theme.layout.composerBottom - theme.space[4],
   );
   const composer = m.status === 'ready' ? m.composerProps : null;
-  const bottomClearance = composer ? composerBottom + composerHeight + theme.space[4] : composerBottom;
+  const notConnected = m.status === 'ready' ? m.notConnectedLine : null;
+  const bottomClearance = composer
+    ? composerBottom + composerHeight + theme.space[4]
+    : notConnected
+      ? theme.space[2]
+      : composerBottom;
 
   let body: ReactNode;
   if (m.status === 'ready') {
@@ -50,6 +62,7 @@ export function ChatScreen() {
         topLine={m.topLine}
         typing={m.typing}
         retry={m.retry}
+        openPerson={m.openPerson}
         loadOlder={m.loadOlder}
         loadingOlder={m.loadingOlder}
         bottomClearance={bottomClearance}
@@ -77,6 +90,11 @@ export function ChatScreen() {
           </View>
         ) : null}
         {body}
+        {notConnected ? (
+          <View style={{ paddingHorizontal: theme.space[4], paddingTop: theme.space[2], paddingBottom: composerBottom - theme.space[2] }}>
+            <SystemLine text={notConnected} />
+          </View>
+        ) : null}
         {composer ? (
           <View style={[StyleSheet.absoluteFill, styles.passThrough]}>
             <Composer

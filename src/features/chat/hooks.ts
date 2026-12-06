@@ -1,4 +1,4 @@
-// One chat: messages, sending (queued offline), retry, typing, read receipts, the group menu.
+// One chat: messages, sending (queued offline), retry, typing, read receipts, the menus.
 // The Chats list itself is in src/features/inbox/hooks.ts (useInbox().chats).
 //
 // ─── Reference for screen writers ───────────────────────────────────────────────────────
@@ -6,8 +6,9 @@
 //   status ('loading' | 'ready' | 'unavailable' | 'error'; 'unavailable' also for an id that
 //     is not a uuid, with no request; 'error' when either load fails), error,
 //   reload() ("Try again" after a failed load: loads the chat and its messages again),
-//   headerProps (spread into <ChatHeader>; onPressTitle only in a group chat; onMore only in
-//     a group chat I am still in: after I left there is no More button),
+//   headerProps (spread into <ChatHeader>; onPressTitle: a direct chat opens their profile, a
+//     group chat opens "People in this chat" (F14); onMore in a chat I am still in: after I
+//     left a group chat there is no More button),
 //   topLine (direct chat before the first message: <SystemLine> at the top of the thread,
 //     i.e. the inverted list's ListFooterComponent; else null),
 //   items (ChatItemVM[], newest first: render with an inverted FlatList, keyExtractor
@@ -18,15 +19,29 @@
 //   retry(retryKey),
 //   typing ({ name } -> <TypingDots name> as the inverted list's ListHeaderComponent, i.e.
 //     under the newest message; or null),
-//   composerProps (spread into <Composer>; null after I left: show no composer),
+//   composerProps (spread into <Composer>; null after I left, and while I may not send:
+//     show no composer),
+//   notConnectedLine ("You're not connected. Scan each other's code in person to connect
+//     again." in place of the composer in a direct chat where I may not send (F20, D15); else
+//     null),
 //   hasOlder, loadOlder() (onEndReached), loadingOlder,
-//   popup ('menu' | 'report' | 'leave' | null), closePopup(),
+//   popup ('menu' | 'people' | 'report' | 'leave' | 'remove' | 'block' | 'delete' | null),
+//   closePopup(),
 //   menu (group chat I am still in, else null: labels for the four MenuItems, muted (true:
-//     the chat is muted now; pick the mute icon from it), viewProfile(), toggleMute(),
-//     openReport(), openLeave(); error line or null),
+//     the chat is muted now; pick the mute icon from it), viewProfile() (opens "People in this
+//     chat", F14), toggleMute(), openReport(), openLeave(); error line or null),
+//   directMenu (direct chat I am still in, else null (F14): DirectMenuVM, muted,
+//     viewProfile(), toggleMute(), openRemove() (only when remove is set), openReport(),
+//     openBlock(), openDelete(); error line or null),
+//   people (ChatPersonVM[]: the rows of "People in this chat"), openPerson(href) (closes the
+//     popup, then opens that profile),
 //   leave ({ title, body, confirmLabel, cancelLabel, confirm(), pending, error }: the Leave
 //     confirm popup; after leaving: back, or Inbox on Chats with no history),
-//   reportPerson ({ id, firstName } for the Report popup: useReport(reportPerson, ...)) }.
+//   deleteChat ({ title, body, confirmLabel, cancelLabel, confirm(), pending, error }: the
+//     Delete chat confirm (F14); after deleting: Inbox on Chats, the chat gone from the list),
+//   reportPerson ({ id, firstName } for the Report, Remove and Block popups),
+//   onBlocked, onRemoved (direct chat: close the chat, Inbox on Chats; group chat: undefined,
+//     the chat stays) }.
 //   While open and focused it marks the chat read, so others see "Read 12:41".
 // useOpenDirectChat()       { open(contactId, before?), pendingId, error, clearError() }
 //                           (src/features/chat/open.ts).
@@ -49,6 +64,7 @@ import type { ChatDetail, ChatListItem, ConversationChannel, Message } from '@/l
 import { api } from '@/lib/backend';
 import { errorCode, errorText } from '@/lib/errors';
 import { tidy } from '@/lib/format';
+import { haptics } from '@/lib/haptics';
 import { newClientId } from '@/lib/ids';
 import { nav, routes } from '@/lib/nav';
 import { offlineKeys } from '@/lib/offlineQueue';
@@ -60,19 +76,24 @@ import { isRouteId } from '@/lib/routes';
 import {
   chatCopy,
   chatHeader,
+  chatPeople,
+  deleteChatCopy,
+  directMenu,
   firstHelloLine,
   focusMember,
   groupMenu,
   threadItems,
   typingName,
   type ChatItemVM,
+  type ChatPersonVM,
+  type DirectMenuVM,
   type GroupMenuVM,
   type LocalMessage,
 } from './model';
 import type { SendMessageVariables } from './offline';
 
 export { useOpenDirectChat } from './open';
-export type { BubbleItemVM, ChatItemVM, GroupMenuVM, SystemItemVM } from './model';
+export type { BubbleItemVM, ChatItemVM, ChatPersonVM, DirectMenuVM, GroupMenuVM, SystemItemVM } from './model';
 
 const PAGE = 50;
 const MAX_MESSAGE = 2000;
@@ -98,11 +119,13 @@ export type ChatModel = {
   retry: (retryKey: string | null) => void;
   typing: { name: string } | null;
   composerProps: ComposerProps | null;
+  /** In place of the composer: a direct chat where I may not send (F20, D15). */
+  notConnectedLine: string | null;
   hasOlder: boolean;
   loadingOlder: boolean;
   loadOlder: () => void;
   offline: boolean;
-  popup: 'menu' | 'report' | 'leave' | null;
+  popup: 'menu' | 'people' | 'report' | 'leave' | 'remove' | 'block' | 'delete' | null;
   closePopup: () => void;
   menu:
     | (GroupMenuVM & {
@@ -115,6 +138,29 @@ export type ChatModel = {
         error: string | null;
       })
     | null;
+  directMenu:
+    | (DirectMenuVM & {
+        muted: boolean;
+        viewProfile: () => void;
+        toggleMute: () => void;
+        openRemove: () => void;
+        openReport: () => void;
+        openBlock: () => void;
+        openDelete: () => void;
+        error: string | null;
+      })
+    | null;
+  people: ChatPersonVM[];
+  openPerson: (href: string) => void;
+  deleteChat: {
+    title: string;
+    body: string;
+    confirmLabel: string;
+    cancelLabel: string;
+    confirm: () => void;
+    pending: boolean;
+    error: string | null;
+  };
   leave: {
     title: string;
     body: string;
@@ -125,6 +171,10 @@ export type ChatModel = {
     error: string | null;
   };
   reportPerson: { id: string; firstName: string } | null;
+  /** Direct chat: after a block (Block confirm, or Done on "Report sent" with "Also block"). */
+  onBlocked: (() => void) | undefined;
+  /** Direct chat: after Remove from network. */
+  onRemoved: (() => void) | undefined;
 };
 
 type Pages = InfiniteData<Message[], number | undefined>;
@@ -162,9 +212,11 @@ export function useChat(conversationId: string): ChatModel {
   const localStates = useMutationState({
     filters: {
       mutationKey: offlineKeys.sendMessage,
+      // A send the server refused (not_allowed: a block or a both-ways removal, D15) is never
+      // shown: chat/offline.ts drops it and the composer gives way to notConnectedLine.
       predicate: (m) =>
         (m.state.variables as SendMessageVariables | undefined)?.conversation_id === conversationId &&
-        (m.state.status === 'pending' || m.state.status === 'error'),
+        (m.state.status === 'pending' || (m.state.status === 'error' && errorCode(m.state.error) !== 'not_allowed')),
     },
     select: (m) => {
       const v = m.state.variables as SendMessageVariables;
@@ -311,6 +363,7 @@ export function useChat(conversationId: string): ChatModel {
       client_id: newClientId(),
       sent_at: new Date().toISOString(),
     });
+    haptics.light();
   };
 
   const retry = (retryKey: string | null) => {
@@ -333,6 +386,11 @@ export function useChat(conversationId: string): ChatModel {
   const [menuError, setMenuError] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [leaveError, setLeaveError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  // A direct chat that ends (Block, Delete chat, Remove from network): Inbox on Chats (F14).
+  const closeChat = () => nav.dismissTo(routes.inboxChats);
 
   const openProfile = () => {
     if (!focus) return;
@@ -373,6 +431,25 @@ export function useChat(conversationId: string): ChatModel {
 
   // After I left (read only): no menu, since Mute, Report and Leave would fail there.
   const menuVM = d?.kind === 'intro' && focus && isMember ? groupMenu(focus, d.me.muted) : null;
+  // Remove from network only while they are in my network (F20: met and introduced alike).
+  const directVM = d?.kind === 'direct' && focus && isMember ? directMenu(focus, d.me.muted, Boolean(contact)) : null;
+  const canSend = Boolean(d && isMember && d.can_send);
+
+  const toggleMute = () => {
+    if (!d) return;
+    const muted = !d.me.muted;
+    setMenuError(null);
+    api
+      .setMuted(conversationId, muted)
+      .then(() => {
+        client.setQueryData(queryKeys.conversation(conversationId), { ...d, me: { ...d.me, muted } });
+        client.setQueryData<ChatListItem[]>(queryKeys.chats, (list) =>
+          list?.map((c) => (c.id === conversationId ? { ...c, muted } : c)),
+        );
+        setPopup(null);
+      })
+      .catch((e: unknown) => setMenuError(errorText(e, 'chat')));
+  };
 
   return {
     status,
@@ -387,15 +464,17 @@ export function useChat(conversationId: string): ChatModel {
       subtitle: header.subtitle,
       faces: header.faces,
       onBack: () => nav.back(routes.inboxChats),
-      ...(d?.kind === 'intro' ? { group: true, onPressTitle: openProfile } : {}),
-      ...(menuVM ? { onMore: () => setPopup('menu') } : {}),
+      ...(d?.kind === 'intro' ? { group: true, onPressTitle: () => setPopup('people') } : {}),
+      // Only while they are in my network: else there is no profile to open (F14, F20).
+      ...(d?.kind === 'direct' && contact ? { onPressTitle: openProfile } : {}),
+      ...(menuVM || directVM ? { onMore: () => setPopup('menu') } : {}),
     },
     topLine: firstHello && focus ? firstHelloLine(focus.first_name, contact) : null,
     items,
     retry,
     typing: typing ? { name: typing } : null,
     composerProps:
-      d && isMember
+      canSend
         ? {
             value,
             onChangeText: (text: string) => setDraft(text.slice(0, MAX_MESSAGE)),
@@ -404,6 +483,7 @@ export function useChat(conversationId: string): ChatModel {
             autoFocus: Boolean(prefill),
           }
         : null,
+    notConnectedLine: d?.kind === 'direct' && isMember && !d.can_send ? chatCopy.notConnected : null,
     hasOlder: Boolean(messages.hasNextPage),
     loadingOlder: messages.isFetchingNextPage,
     loadOlder: () => {
@@ -416,27 +496,59 @@ export function useChat(conversationId: string): ChatModel {
       ? {
           ...menuVM,
           muted: Boolean(d?.me.muted),
-          viewProfile: openProfile,
-          toggleMute: () => {
-            if (!d) return;
-            const muted = !d.me.muted;
-            setMenuError(null);
-            api
-              .setMuted(conversationId, muted)
-              .then(() => {
-                client.setQueryData(queryKeys.conversation(conversationId), { ...d, me: { ...d.me, muted } });
-                client.setQueryData<ChatListItem[]>(queryKeys.chats, (list) =>
-                  list?.map((c) => (c.id === conversationId ? { ...c, muted } : c)),
-                );
-                setPopup(null);
-              })
-              .catch((e: unknown) => setMenuError(errorText(e, 'chat')));
-          },
+          // F14: the group menu's "View Agrim's profile" opens "People in this chat".
+          viewProfile: () => setPopup('people'),
+          toggleMute,
           openReport: () => setPopup('report'),
           openLeave: () => setPopup('leave'),
           error: menuError,
         }
       : null,
+    directMenu: directVM
+      ? {
+          ...directVM,
+          muted: Boolean(d?.me.muted),
+          viewProfile: openProfile,
+          toggleMute,
+          openRemove: () => setPopup('remove'),
+          openReport: () => setPopup('report'),
+          openBlock: () => setPopup('block'),
+          openDelete: () => setPopup('delete'),
+          error: menuError,
+        }
+      : null,
+    people: d ? chatPeople(d.members) : [],
+    openPerson: (href: string) => {
+      setPopup(null);
+      nav.push(href);
+    },
+    deleteChat: {
+      ...deleteChatCopy(focus?.first_name ?? ''),
+      confirmLabel: deleteChatCopy('').confirm,
+      cancelLabel: deleteChatCopy('').cancel,
+      pending: deleting,
+      error: deleteError,
+      confirm: () => {
+        if (deleting) return;
+        setDeleting(true);
+        setDeleteError(null);
+        stopTyping();
+        api
+          .deleteConversation(conversationId)
+          .then(() => {
+            haptics.warning();
+            setPopup(null);
+            client.setQueryData<ChatListItem[]>(queryKeys.chats, (list) => list?.filter((c) => c.id !== conversationId));
+            closeChat();
+            // After the way out: the older messages must not show if the chat opens again.
+            client.removeQueries({ queryKey: queryKeys.messages(conversationId), exact: true });
+            client.removeQueries({ queryKey: queryKeys.conversation(conversationId), exact: true });
+            void client.invalidateQueries({ queryKey: queryKeys.chats });
+          })
+          .catch((e: unknown) => setDeleteError(errorText(e, 'chat')))
+          .finally(() => setDeleting(false));
+      },
+    },
     leave: {
       ...chatCopy.leaveConfirm,
       confirmLabel: chatCopy.leaveConfirm.confirm,
@@ -452,11 +564,12 @@ export function useChat(conversationId: string): ChatModel {
         api
           .leaveConversation(conversationId)
           .then(() => {
+            haptics.warning();
             // Mark me as left: isMember turns false, so the channel effect leaves my private
             // channel and never joins it again (the chat reopens read only). The server sends
             // nothing to a member who left, so no other step is needed.
             client.setQueryData<ChatDetail>(queryKeys.conversation(conversationId), (old) =>
-              old ? { ...old, me: { ...old.me, left_at: new Date().toISOString() } } : old,
+              old ? { ...old, can_send: false, me: { ...old.me, left_at: new Date().toISOString() } } : old,
             );
             void client.invalidateQueries({ queryKey: queryKeys.chats });
             void client.invalidateQueries({ queryKey: queryKeys.inbox });
@@ -468,6 +581,8 @@ export function useChat(conversationId: string): ChatModel {
       },
     },
     reportPerson: focus ? { id: focus.id, firstName: focus.first_name } : null,
+    onBlocked: d?.kind === 'direct' ? closeChat : undefined,
+    onRemoved: d?.kind === 'direct' ? closeChat : undefined,
   };
 }
 

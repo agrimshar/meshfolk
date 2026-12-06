@@ -3,27 +3,37 @@
 //
 // What each event refreshes (an invalidated list refetches now if on screen, else when next
 // shown; All people and the bloom are the network list):
-//   notification connected       network and search (a new met contact, or an introduced
-//     (both people)              one now met); that contact's page (introduced -> met);
+//   notification connected,      network and search (a new met contact, or an introduced
+//     upgraded (both people)     one now met); that contact's page (introduced -> met);
 //                                vouch candidates (a new met contact can be one);
-//                                appEvents.connected -> the Connected popup and a new code on
-//                                Meet (src/features/meet)
+//                                appEvents.connected -> the Connected popup (upgraded: with
+//                                "You've met in person...") and a new code on Meet, unless it
+//                                is the echo of my own scan (src/features/meet/connected.ts)
+//   notification already_        appEvents.connected (outcome 'already') -> a new code on
+//     connected (the owner)      Meet and, when live, the toast "Already connected with Sam."
+//                                Nothing else changed, so no list is refreshed.
 //   notification intro_request   inbox (Sam: "Agrim asks for an introduction"). Its vouch
 //     (the mutual)               candidates load fresh when its card shows.
 //   notification intro_vouched   inbox (Priya: "Sam vouches for Agrim")
 //     (the target)
+//   notification intro_closed    inbox (the card that waited for me leaves "Needs an answer";
+//     (the mutual, waiting       a cancel, a block and a removal look the same)
+//     targets)
 //   notification intro_accepted  inbox, past requests, chats (the new group chat), network
 //     (requester and mutual)     and search (the requester's new introduced contact moves
 //                                from "Through your connections" to "Already connected"),
 //                                vouch candidates (the mutual: the two are connected now, so
 //                                another request from the requester must not offer the
 //                                target). The target refreshes the same lists after her own
-//                                Accept (src/features/inbox/offline.ts).
+//                                Accept (src/features/inbox/offline.ts). My ask status (an
+//                                accepted request is no longer open).
 //   message (any chat I am in)   that chat's cached messages (inserted in place), the Chats
 //                                list (last message, unread), and the chat's members after a
 //                                system line ("Priya left")
-// No event: Pass, Ignore, an expiry, a block, a deleted account (the publication carries
-// inserts only). Inbox, Chats and the network list are fetched again each time their screen
+// No event: Pass, Ignore, an expiry, a deleted account (the publication carries inserts only).
+// A cancel, a block or a removal comes only as intro_closed, to the people it leaves waiting.
+// Unknown kinds are ignored, so an older build keeps working with newer kinds.
+// Inbox, Chats and the network list are fetched again each time their screen
 // gains focus and after a restart, and catchUp() below refetches Inbox, Chats, my own
 // profile row (which signs this device out if my account was deleted elsewhere), and the
 // chat details and network list on screen (which drop a person whose account was deleted).
@@ -114,23 +124,34 @@ export function startRealtime(userId: string, client: QueryClient): () => void {
     seen.add(n.id);
     log(`notification ${n.kind}${live ? '' : ' (catch-up)'}`);
     switch (n.kind) {
-      case 'connected': {
-        void client.invalidateQueries({ queryKey: queryKeys.network });
-        void client.invalidateQueries({ queryKey: queryKeys.searchAll });
-        void client.invalidateQueries({ queryKey: queryKeys.vouchCandidatesAll });
-        if (n.actor_id) void client.invalidateQueries({ queryKey: queryKeys.profile(n.actor_id), exact: true });
+      case 'connected':
+      case 'upgraded':
+      case 'already_connected': {
+        if (n.kind !== 'already_connected') {
+          void client.invalidateQueries({ queryKey: queryKeys.network });
+          void client.invalidateQueries({ queryKey: queryKeys.searchAll });
+          void client.invalidateQueries({ queryKey: queryKeys.vouchCandidatesAll });
+          if (n.actor_id) void client.invalidateQueries({ queryKey: queryKeys.profile(n.actor_id), exact: true });
+        }
         const recent = Date.now() - new Date(n.created_at).getTime() < CONNECTED_REPLAY_MS;
         if (n.actor_id && (live || recent)) {
-          appEvents.connected.emit({ contactId: n.actor_id, source: 'notification' });
+          appEvents.connected.emit({
+            contactId: n.actor_id,
+            source: 'notification',
+            outcome: n.kind === 'upgraded' ? 'upgraded' : n.kind === 'already_connected' ? 'already' : 'connected',
+            live,
+          });
         }
         break;
       }
       case 'intro_request':
       case 'intro_vouched':
+      case 'intro_closed':
         void client.invalidateQueries({ queryKey: queryKeys.inbox });
         break;
       case 'intro_accepted':
         void client.invalidateQueries({ queryKey: queryKeys.inbox });
+        void client.invalidateQueries({ queryKey: queryKeys.askStatus });
         void client.invalidateQueries({ queryKey: queryKeys.pastRequests });
         void client.invalidateQueries({ queryKey: queryKeys.chats });
         void client.invalidateQueries({ queryKey: queryKeys.network });

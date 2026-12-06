@@ -20,7 +20,7 @@ export function EmailSignInScreen() {
   const password = useRef<TextInputRef>(null);
 
   return (
-    <Screen top={56} bottom={40} padX={24} keyboard>
+    <Screen top={56} bottom={40} padX={24} keyboard scroll>
       <View style={{ flexDirection: 'row' }}>
         <IconButton icon={icons.back} accessibilityLabel={m.copy.back} onPress={m.back} />
       </View>

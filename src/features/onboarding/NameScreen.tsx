@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { ScrollView, View, type ScrollViewInstance } from 'react-native';
+import { Platform, ScrollView, View, type ScrollViewInstance } from 'react-native';
 
 import {
   Button,
@@ -36,7 +36,8 @@ export function NameScreen() {
         style={{ flex: 1 }}
         contentContainerStyle={{ flexGrow: 1 }}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        /* Web: see Screen (on-drag would blur the field on any scroll). */
+        keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}
         showsVerticalScrollIndicator={false}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>

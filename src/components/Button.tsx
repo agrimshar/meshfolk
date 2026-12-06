@@ -9,9 +9,10 @@ import { useTheme, type ColorToken, type Theme } from '@/theme';
 import { isKeyboardFocus } from './focusVisible';
 import { Glass } from './Glass';
 import { Icon, type LucideIcon } from './Icon';
+import { usePopupDefault } from './popupKeys';
 import { Text } from './Text';
 
-export type ButtonVariant = 'primary' | 'tonal' | 'ink' | 'outline' | 'text' | 'glass';
+export type ButtonVariant = 'primary' | 'tonal' | 'ink' | 'outline' | 'text' | 'glass' | 'dangerText';
 
 export type ButtonProps = {
   /** A verb, sentence case, two or three words at most: "Accept", "Vouch for Agrim". */
@@ -20,10 +21,14 @@ export type ButtonProps = {
   /**
    * - primary (.mf-btn): the one filled button per screen or popup. Continue, Scan, Accept, Vouch, Ask Sam.
    * - tonal (.mf-btn--tonal): the second choice next to it. Ignore, Pass, Message on a profile.
-   * - ink (.mf-btn--ink): confirm of an action that takes something away (Ignore, Block, Send report) and "Got it" in a tip.
+   * - ink (.mf-btn--ink): confirm of an action that takes something away (Ignore, Block, Send report).
    * - outline (.mf-btn--outline): Continue with Google; the small Message pill on a search result.
-   * - text (.mf-btn--text): the quiet way out. Not yet, Keep it, Cancel, Skip all, Past requests.
+   * - text (.mf-btn--text): the quiet way out. Not yet, Keep it, Cancel, Skip tour, Past requests.
    * - glass (.mf-btn--glass): over content. The "All people" pill.
+   * - dangerText: the quiet way into a confirm that ends something of your own ("Cancel
+   *   request" in the request popup, fixes F25). No fill, label in `error` (5.8:1 on the
+   *   popup card in light, 9.1:1 in dark). Not drawn. No haptic, and Enter never presses it.
+   *   Its confirm is `ink`, as for Block, Leave and Delete account.
    * @default 'primary'
    */
   variant?: ButtonVariant;
@@ -40,7 +45,11 @@ export type ButtonProps = {
   disabled?: boolean;
   /** Shows a spinner instead of the icon and blocks presses. The label stays. */
   loading?: boolean;
-  /** Light impact on press. Only Vouch, Accept and Ask (design README: nothing else vibrates). */
+  /**
+   * A light haptic on press. On by default for `primary` (the filled button); off for every
+   * other variant, so an ink confirm (Block, Leave chat) plays only its warning when the
+   * server confirms. `false` turns it off on a primary, `true` on for another variant.
+   */
   haptic?: boolean;
   /** Defaults to `label`. Set when the label alone is ambiguous ("Message Sam"). */
   accessibilityLabel?: string;
@@ -58,6 +67,7 @@ const looks: Record<ButtonVariant, Look> = {
   outline: { fg: 'onSurface', ring: 'onSurface' },
   text: { fg: 'onSurfaceVariant' },
   glass: { fg: 'onSurface' },
+  dangerText: { fg: 'error' },
 };
 
 /**
@@ -79,7 +89,7 @@ export function Button({
   strong = false,
   disabled = false,
   loading = false,
-  haptic = false,
+  haptic,
   accessibilityLabel,
   accessibilityHint,
   style,
@@ -90,6 +100,13 @@ export function Button({
   const height = size === 'sm' ? theme.space[12] : theme.space[14];
   const padX = size === 'sm' ? theme.space[4] : theme.space[6];
   const inactive = disabled || loading;
+  const buzz = haptic ?? variant === 'primary';
+  const press = () => {
+    if (buzz) haptics.light();
+    onPress();
+  };
+  // In a popup, Enter on the card presses the filled button (Popup).
+  usePopupDefault(variant === 'primary' && !inactive, press);
 
   const content = (
     <Content
@@ -116,10 +133,7 @@ export function Button({
 
   return (
     <Pressable
-      onPress={() => {
-        if (haptic) haptics.light();
-        onPress();
-      }}
+      onPress={press}
       disabled={inactive}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}

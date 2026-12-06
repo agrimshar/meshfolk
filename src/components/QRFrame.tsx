@@ -18,9 +18,11 @@ import { Text } from './Text';
  * A column, centred:
  * 1. <Figure scene="peeker-head" height={64}/> with marginBottom -26, drawn behind the
  *    code (zIndex 0; the code zIndex 1), so the monster peeks over its top edge.
- * 2. <QRCode value={link}/> at 240px. When `link` changes, cross-fade the old code out
- *    and the new one in over 240ms (durations.qrCrossFade; Reduce Motion: 120ms fade).
- *    The screen never shows an expired code.
+ * 2. <QRCode value={link}/> at `size` (240 as drawn; Meet passes less on a short window,
+ *    never under layout.meetCodeMin, see src/features/meet/meetLayout.ts). When `link`
+ *    changes, cross-fade the old code out and the new one in over 240ms
+ *    (durations.qrCrossFade; Reduce Motion: 120ms fade). The screen never shows an expired
+ *    code.
  * 3. 16px below, the timer: a row, 8px gap, centred: <CountdownRing
  *    fraction={secondsLeft / 60}/> and <Text variant="captionStrong"
  *    color="onSurfaceVariant">New code in {secondsLeft}s</Text>.
@@ -37,6 +39,8 @@ export type QRFrameProps = {
   link: string;
   /** 0 to 60. */
   secondsLeft: number;
+  /** The code's side. @default 240 */
+  size?: number;
 };
 
 const CODE_SIZE = 240;
@@ -44,7 +48,7 @@ const CODE_SIZE = 240;
 /** A code on screen. `id` counts the codes this frame has shown; id 0 is there from mount. */
 type Shown = { link: string; id: number };
 
-export function QRFrame({ link, secondsLeft }: QRFrameProps): ReactNode {
+export function QRFrame({ link, secondsLeft, size = CODE_SIZE }: QRFrameProps): ReactNode {
   const theme = useTheme();
   const reduceMotion = useReducedMotion();
   const duration = reduceMotion ? theme.motion.durations.reduced : theme.motion.durations.qrCrossFade;
@@ -66,9 +70,9 @@ export function QRFrame({ link, secondsLeft }: QRFrameProps): ReactNode {
   return (
     <View style={{ alignSelf: 'center', alignItems: 'center' }}>
       <Figure scene="peeker-head" height={64} style={{ marginBottom: -26, zIndex: 0 }} />
-      <View style={{ width: CODE_SIZE, height: CODE_SIZE, zIndex: 1 }}>
-        {leaving ? <CodeLayer key={leaving.id} link={leaving.link} fade="out" duration={duration} /> : null}
-        <CodeLayer key={front.id} link={front.link} fade={front.id === 0 ? 'none' : 'in'} duration={duration} />
+      <View style={{ width: size, height: size, zIndex: 1 }}>
+        {leaving ? <CodeLayer key={leaving.id} link={leaving.link} fade="out" duration={duration} size={size} /> : null}
+        <CodeLayer key={front.id} link={front.link} fade={front.id === 0 ? 'none' : 'in'} duration={duration} size={size} />
       </View>
       <View
         style={{
@@ -89,7 +93,7 @@ export function QRFrame({ link, secondsLeft }: QRFrameProps): ReactNode {
 }
 
 /** One code, stacked on the others in the same square. `out` is hidden from screen readers. */
-function CodeLayer({ link, fade, duration }: { link: string; fade: 'none' | 'in' | 'out'; duration: number }) {
+function CodeLayer({ link, fade, duration, size }: { link: string; fade: 'none' | 'in' | 'out'; duration: number; size: number }) {
   const theme = useTheme();
   const opacity = useSharedValue(fade === 'in' ? 0 : 1);
 
@@ -107,7 +111,7 @@ function CodeLayer({ link, fade, duration }: { link: string; fade: 'none' | 'in'
       importantForAccessibility={fade === 'out' ? 'no-hide-descendants' : 'auto'}
       style={[StyleSheet.absoluteFill, style]}
     >
-      <QRCode value={link} size={CODE_SIZE} />
+      <QRCode value={link} size={size} />
     </Animated.View>
   );
 }

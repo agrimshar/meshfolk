@@ -64,6 +64,50 @@ export function monthKey(value: DateInput): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+
+/** 12-hour local clock time with no AM or PM: "9:41", "12:05" (fixes F24, F25). */
+export function clock12(value: DateInput): string {
+  const d = toDate(value);
+  return `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/** clock12 for a screen reader: "9:41 AM", "12:05 PM". */
+export function clockSpoken(value: DateInput): string {
+  const d = toDate(value);
+  return `${clock12(d)} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
+}
+
+/**
+ * The small time caption at the right of a request row (fixes F25, F27):
+ *   today (or later: a clock ahead of the server)   "9:41"
+ *   the 6 days before today                         "Tue"
+ *   older                                           "Nov 28" ("Nov 28, 2025" in another year)
+ * "This week" is the 6 days before today, not the calendar week: a weekday name then never
+ * means two dates, and yesterday never jumps to a date because a new week began.
+ */
+export function listTime(value: DateInput, now: DateInput = new Date()): string {
+  const days = calendarDaysAgo(value, now);
+  if (days <= 0) return clock12(value);
+  if (days < 7) return WEEKDAYS[toDate(value).getDay()].slice(0, 3);
+  return shortDate(value, now);
+}
+
+/** listTime for a screen reader: "9:41 AM", "Tuesday", "Nov 28". */
+export function listTimeSpoken(value: DateInput, now: DateInput = new Date()): string {
+  const days = calendarDaysAgo(value, now);
+  if (days <= 0) return clockSpoken(value);
+  if (days < 7) return WEEKDAYS[toDate(value).getDay()];
+  return shortDate(value, now);
+}
+
+/** A time that is coming, for a screen reader: "9:40 PM today", "9:40 AM tomorrow", "9:40 AM Nov 28". */
+export function laterSpoken(value: DateInput, now: DateInput = new Date()): string {
+  const days = calendarDaysAgo(value, now);
+  const day = days >= 0 ? 'today' : days === -1 ? 'tomorrow' : shortDate(value, now);
+  return `${clockSpoken(value)} ${day}`;
+}
+
 /** 24-hour local clock time: "12:41", "09:05" (read receipts). */
 export function clockTime(value: DateInput): string {
   const d = toDate(value);

@@ -20,7 +20,10 @@ import type {
   AiResult,
   ApiErrorCode,
   AppNotification,
+  AskStatus,
+  BioFromSpeech,
   BlockedPerson,
+  BumpResult,
   ChatDetail,
   ChatListItem,
   ConnectedContact,
@@ -31,17 +34,21 @@ import type {
   DraftIntroInput,
   DraftVouchInput,
   InboxRequest,
+  IsoDateTime,
   ListMessagesOptions,
   ListNotificationsOptions,
   Message,
   MyProfile,
   NetworkContact,
   QrToken,
+  RedeemOutcome,
+  RedeemResult,
   ReportInput,
   SearchInput,
   SearchResult,
   SendMessageInput,
   SubmitVouchInput,
+  SuggestAsksInput,
   TipId,
   Unsubscribe,
   UpdateProfileInput,
@@ -76,6 +83,10 @@ const SERVER_CODES: ReadonlySet<string> = new Set<ApiErrorCode>([
   'invalid_input',
   'rate_limited',
   'not_allowed',
+  'ask_open',
+  'ask_cooldown',
+  'ask_open_limit',
+  'ask_daily_limit',
 ]);
 
 // Postgres errors caused by the caller's own input (too long, bad uuid, check constraint).
@@ -219,6 +230,14 @@ export function createApi(client: MeshfolkClient) {
       : undefined;
   const pickText = (data: Record<string, unknown>) =>
     typeof data.text === 'string' ? data.text : undefined;
+  const pickBio = (data: Record<string, unknown>): BioFromSpeech | undefined =>
+    typeof data.bio === 'string' && Array.isArray(data.tags) && data.tags.every((t) => typeof t === 'string')
+      ? { bio: data.bio, tags: data.tags as string[] }
+      : undefined;
+  const pickAsks = (data: Record<string, unknown>) =>
+    Array.isArray(data.asks) && data.asks.length > 0 && data.asks.every((a) => typeof a === 'string')
+      ? (data.asks as string[])
+      : undefined;
 
   return {
     // -- Profile -------------------------------------------------------------
@@ -252,16 +271,45 @@ export function createApi(client: MeshfolkClient) {
       await unwrap<null>(client.rpc('delete_account'));
     },
 
+    /** Onboarded. The guided tour is finished or skipped, on every device. Returns tour_done_at; a repeat call returns the first time. */
+    async markTourDone(): Promise<IsoDateTime> {
+      return unwrap<IsoDateTime>(client.rpc('mark_tour_done'));
+    },
+
     // -- QR -----------------------------------------------------------------
 
-    /** Onboarded. A new code for my Meet screen, valid once for 60 seconds. */
+    /**
+     * Onboarded. A new code for my Meet screen, valid once for 60 seconds. My older codes stop
+     * working 5 seconds later. At most 90 new codes an hour (then rate_limited).
+     */
     async createQrToken(): Promise<QrToken> {
       return unwrap<QrToken>(client.rpc('create_qr_token'));
     },
 
-    /** Onboarded. Redeems a scanned code; returns who I connected with. Expired, used, own or blocked: not_allowed. */
-    async redeemQrToken(token: string): Promise<ConnectedContact> {
-      return unwrap<ConnectedContact>(client.rpc('redeem_qr_token', { p_token: token }));
+    /**
+     * Onboarded. Redeems a scanned code: what the scan did (RedeemOutcome) and who it was.
+     * Expired, used, own or blocked: not_allowed. The server sends the contact's fields and
+     * `outcome` side by side (TestFlight build 1 reads the contact alone); this splits them.
+     */
+    async redeemQrToken(token: string): Promise<RedeemResult> {
+      const { outcome, ...contact } = await unwrap<ConnectedContact & { outcome: RedeemOutcome }>(
+        client.rpc('redeem_qr_token', { p_token: token }),
+      );
+      return { outcome, contact };
+    },
+
+    /**
+     * Onboarded. My phone felt a bump: the server pairs it with another person's bump that
+     * arrives within 1.5 seconds. A match answers like a scan; else `waiting` (ask bumpStatus).
+     * A blocked pair never matches. At most 60 calls in 10 minutes (then rate_limited).
+     */
+    async bumpConnect(): Promise<BumpResult> {
+      return unwrap<BumpResult>(client.rpc('bump_connect'));
+    },
+
+    /** Onboarded. What became of my last bump (the last 10 seconds): the match, or `waiting`. */
+    async bumpStatus(): Promise<BumpResult> {
+      return unwrap<BumpResult>(client.rpc('bump_status'));
     },
 
     // -- Network ------------------------------------------------------------
@@ -276,6 +324,14 @@ export function createApi(client: MeshfolkClient) {
       return unwrap<ContactProfile>(client.rpc('get_profile', { p_contact: contactId }));
     },
 
+    /**
+     * Onboarded. Remove a contact from my network (fixes F20): my row only, or with `both` theirs
+     * too. Nobody is told. Open requests through the two of us close. Not connected: not_allowed.
+     */
+    async removeConnection(contactId: Uuid, both: boolean): Promise<void> {
+      await unwrap<null>(client.rpc('remove_connection', { p_contact: contactId, p_both: both }));
+    },
+
     /** Onboarded. Keyword (and optional tag) search: contacts by name, second hop as counts per mutual. */
     async searchNetwork(input: SearchInput): Promise<SearchResult> {
       return unwrap<SearchResult>(
@@ -285,7 +341,11 @@ export function createApi(client: MeshfolkClient) {
 
     // -- Introduction requests ----------------------------------------------
 
-    /** Onboarded. Ask a met contact for an introduction. At most 20 per hour. Returns the request id. */
+    /**
+     * Onboarded. Ask a met contact for an introduction. Returns the request id; the same ask
+     * again returns the open request. Limits (fixes F24): ask_open, ask_cooldown,
+     * ask_open_limit, ask_daily_limit. Draw them first with getAskStatus().
+     */
     async createIntroRequest(input: CreateIntroRequestInput): Promise<Uuid> {
       return unwrap<Uuid>(
         client.rpc('create_intro_request', {
@@ -296,18 +356,39 @@ export function createApi(client: MeshfolkClient) {
       );
     },
 
+    /** Onboarded. My limits on asking, and the mutuals I may not ask now (fixes F24). */
+    async getAskStatus(): Promise<AskStatus> {
+      return unwrap<AskStatus>(client.rpc('get_ask_status'));
+    },
+
+    /**
+     * Onboarded. Up to 20 tags that the people a met contact can introduce me to hold, most
+     * common first, for suggested asks (fixes F23). [] when fewer than 2 such people. Not a
+     * contact I can ask: not_allowed.
+     */
+    async getAskTopics(mutualId: Uuid): Promise<string[]> {
+      return unwrap<string[]>(client.rpc('get_ask_topics', { p_mutual: mutualId }));
+    },
+
+    /**
+     * The requester, while the request reads Waiting to them (fixes F25). It closes for
+     * everyone and reads like any other ending. After an accept, or once closed: not_allowed.
+     */
+    async cancelIntroRequest(requestId: Uuid): Promise<void> {
+      await unwrap<null>(client.rpc('cancel_intro_request', { p_request: requestId }));
+    },
+
     /** The request's mutual, while it waits for them. Their contacts who may be introduced. */
     async getVouchCandidates(requestId: Uuid): Promise<VouchCandidate[]> {
       return unwrap<VouchCandidate[]>(client.rpc('get_vouch_candidates', { p_request: requestId }));
     },
 
-    /** The request's mutual, while it waits for them. Vouch for the requester to one contact. */
+    /** The request's mutual, while it waits for them. Vouch for the requester to 1 to 3 contacts, each with a note. All or nothing. */
     async submitVouch(input: SubmitVouchInput): Promise<void> {
       await unwrap<null>(
         client.rpc('submit_vouch', {
           p_request: input.request_id,
-          p_target: input.target_id,
-          p_note: input.note,
+          p_targets: input.targets.map((t) => ({ target: t.target_id, note: t.note })),
         }),
       );
     },
@@ -317,7 +398,7 @@ export function createApi(client: MeshfolkClient) {
       await unwrap<null>(client.rpc('pass_on_request', { p_request: requestId }));
     },
 
-    /** The request's target, while it waits for them. Accept returns the group chat id; ignore returns null. */
+    /** A target, while their introduction waits for them. Accept returns the group chat id; ignore returns null. */
     async respondToIntro(requestId: Uuid, accept: boolean): Promise<{ conversation_id: Uuid | null }> {
       return unwrap<{ conversation_id: Uuid | null }>(
         client.rpc('respond_to_intro', { p_request: requestId, p_accept: accept }),
@@ -326,13 +407,14 @@ export function createApi(client: MeshfolkClient) {
 
     /**
      * Onboarded. My open requests in every role, and finished ones for 7 days, masked for my
-     * role. Needs-answer first, then newest by asked_at (vouched_at for the target).
+     * role. Sorted by the server (fixes F27): needs my answer, waiting, accepted, closed; newest
+     * activity first inside each group. Keep this order.
      */
     async getInbox(): Promise<InboxRequest[]> {
       return unwrap<InboxRequest[]>(client.rpc('get_inbox'));
     },
 
-    /** Onboarded. Requests that finished more than 7 days ago, masked the same way, newest first. */
+    /** Onboarded. Requests that finished more than 7 days ago, masked the same way, newest asked first (at most 200). */
     async getPastRequests(): Promise<InboxRequest[]> {
       return unwrap<InboxRequest[]>(client.rpc('get_past_requests'));
     },
@@ -352,6 +434,14 @@ export function createApi(client: MeshfolkClient) {
     /** A member. The chat screen: members with roles and read_at, and my own state. */
     async getChat(conversationId: Uuid): Promise<ChatDetail> {
       return unwrap<ChatDetail>(client.rpc('get_chat', { p_conversation: conversationId }));
+    },
+
+    /**
+     * A current member of a direct chat (fixes F14). Hides its messages so far from me only; a
+     * new message brings the chat back. Group chats: not_allowed (use leaveConversation).
+     */
+    async deleteConversation(conversationId: Uuid): Promise<void> {
+      await unwrap<null>(client.rpc('delete_conversation', { p_conversation: conversationId }));
     },
 
     /** A member. Messages newest first (for an inverted list). (Direct read.) */
@@ -464,14 +554,16 @@ export function createApi(client: MeshfolkClient) {
       );
     },
 
-    // -- First-time tips ------------------------------------------------------
+    // -- First-time tips (build 1) ---------------------------------------------
+    // The app no longer calls these: the guided tour replaced the tips (fixes F17). Kept
+    // while build 1 is in use; tests/backend covers them.
 
     /** Signed in. The tips I already closed, on any device. */
     async getTips(): Promise<TipId[]> {
       return unwrap<TipId[]>(client.rpc('get_tips'));
     },
 
-    /** Signed in. "Got it" passes one tip; "Skip all" passes all three. Returns the closed set. */
+    /** Signed in. Closes these tips (build 1 passed one, or all three). Returns the closed set. */
     async dismissTips(tips: TipId[]): Promise<TipId[]> {
       return unwrap<TipId[]>(client.rpc('dismiss_tips', { p_tips: tips }));
     },
@@ -482,6 +574,13 @@ export function createApi(client: MeshfolkClient) {
       /** Signed in. 3 to 6 tags from my one sentence (at most 120 characters). */
       tagsFromBio(sentence: string): Promise<AiResult<string[]>> {
         return invokeAi({ action: 'tags_from_bio', sentence }, pickTags);
+      },
+      /**
+       * Signed in (no profile needed). A spoken sentence (at most 1,000 characters) tidied to
+       * one sentence of at most 120, with up to 6 tags (fixes F5).
+       */
+      bioFromSpeech(transcript: string): Promise<AiResult<BioFromSpeech>> {
+        return invokeAi({ action: 'bio_from_speech', transcript }, pickBio);
       },
       /** Signed in. The tags in my two hop network that fit the ask. Use them in searchNetwork({ tags }). */
       tagsFromAsk(ask: string): Promise<AiResult<string[]>> {
@@ -494,6 +593,10 @@ export function createApi(client: MeshfolkClient) {
       /** Signed in. A one line vouch note. Editable; never sent without a tap. */
       draftVouch(input: DraftVouchInput): Promise<AiResult<string>> {
         return invokeAi({ action: 'draft_vouch', ...input }, pickText);
+      },
+      /** Onboarded. 1 to 3 short asks (60 characters at most) for the Ask popup's chips (fixes F23). */
+      suggestAsks(input: SuggestAsksInput): Promise<AiResult<string[]>> {
+        return invokeAi({ action: 'suggest_asks', ...input }, pickAsks);
       },
     },
 

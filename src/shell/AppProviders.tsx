@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { ToastProvider } from '@/components';
 import { SessionProvider } from '@/features/auth/session';
 import { registerOfflineMutations } from '@/lib/offline';
 import { persistOptions, queryClient, refreshAfterRestore } from '@/lib/query';
@@ -30,7 +31,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
               }}
             >
               <SessionProvider>
-                <PhoneColumn>{children}</PhoneColumn>
+                <PhoneColumn>
+                  <ToastProvider>{children}</ToastProvider>
+                </PhoneColumn>
               </SessionProvider>
             </PersistQueryClientProvider>
           </SystemBackground>

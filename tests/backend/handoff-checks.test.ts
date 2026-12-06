@@ -65,7 +65,7 @@ describe('Backend checks from the handoff', () => {
     });
     expect(await everythingVisibleTo(agrim)).not.toMatch(new RegExp(`${priya.id}|Priya`));
 
-    await sam.api.submitVouch({ request_id: requestId, target_id: priya.id, note: 'Agrim is great.' });
+    await sam.api.submitVouch({ request_id: requestId, targets: [{ target_id: priya.id, note: 'Agrim is great.' }] });
     // Vouched, not yet accepted: still nothing about Priya, not even the note.
     const visible = await everythingVisibleTo(agrim);
     expect(visible).not.toMatch(new RegExp(`${priya.id}|Priya`));
@@ -131,10 +131,10 @@ describe('Backend checks from the handoff', () => {
     const passed = await ask();
     await s.api.passOnRequest(passed);
     const ignored = await ask();
-    await s.api.submitVouch({ request_id: ignored, target_id: p.id, note: 'Good person.' });
+    await s.api.submitVouch({ request_id: ignored, targets: [{ target_id: p.id, note: 'Good person.' }] });
     await p.api.respondToIntro(ignored, false);
     const blocked = await ask();
-    await s.api.submitVouch({ request_id: blocked, target_id: p.id, note: 'Good person.' });
+    await s.api.submitVouch({ request_id: blocked, targets: [{ target_id: p.id, note: 'Good person.' }] });
     await p.api.blockUser(a.id);
     const expired = await ask();
     const all = [passed, ignored, expired, blocked];
@@ -154,7 +154,7 @@ describe('Backend checks from the handoff', () => {
       role: 'requester', status: 'closed', outcome: null,
       requester: expect.objectContaining({ id: a.id }), mutual: expect.objectContaining({ id: s.id }),
       target: null, message, tags: ['fundraising'], vouch_note: null,
-      asked_at: expect.any(String), vouched_at: null, conversation_id: null,
+      asked_at: expect.any(String), vouched_at: null, conversation_id: null, targets: null,
     };
 
     // At once: a pass, an ignore and a block read "closed", as identical whole items.
@@ -208,7 +208,7 @@ describe('Backend checks from the handoff', () => {
     // Own code: rejected the same way, and not used up by the attempt.
     const own = await kai.api.createQrToken();
     await expectApiError(kai.api.redeemQrToken(own.token), 'not_allowed');
-    await expect(agrim.api.redeemQrToken(own.token)).resolves.toMatchObject({ id: kai.id });
+    await expect(agrim.api.redeemQrToken(own.token)).resolves.toMatchObject({ contact: { id: kai.id } });
 
     // Made up, empty and absurd tokens: the same answer.
     await expectApiError(agrim.api.redeemQrToken('A'.repeat(43)), 'not_allowed');
@@ -279,7 +279,7 @@ describe('Backend checks from the handoff', () => {
 
     for (const id of [requestId, uuid()]) {
       await expectApiError(outsider.api.getVouchCandidates(id), 'not_allowed');
-      await expectApiError(outsider.api.submitVouch({ request_id: id, target_id: agrim.id, note: 'x' }), 'not_allowed');
+      await expectApiError(outsider.api.submitVouch({ request_id: id, targets: [{ target_id: agrim.id, note: 'x' }] }), 'not_allowed');
       await expectApiError(outsider.api.passOnRequest(id), 'not_allowed');
       await expectApiError(outsider.api.respondToIntro(id, true), 'not_allowed');
       await expectApiError(outsider.api.respondToIntro(id, false), 'not_allowed');
@@ -314,7 +314,7 @@ describe('Backend checks from the handoff', () => {
     expect((await sam.api.getProfile(priya.id)).bio).toBe("Raised two seed rounds, knows Toronto's angel investors.");
   });
 
-  it('A blocked person cannot message, request, find or scan the blocker, and gets no sign of the block', async () => {
+  it('A blocked person cannot message, request, find or scan the blocker, and learns nothing a both-ways removal would not tell', async () => {
     const zara = await createUser('Zara', { tags: ['legal', 'incorporation'] });
     const theo = await createUser('Theo', { tags: ['security'] });
     const omar = await createUser('Omar', { tags: ['legal'] });
@@ -327,12 +327,13 @@ describe('Backend checks from the handoff', () => {
 
     await zara.api.blockUser(theo.id);
 
-    // Message: a new chat is refused exactly like for a stranger; in the old chat Theo's
-    // message "sends" (no sign) but never reaches Zara.
+    // Message: a new chat is refused exactly like for a stranger. In the old chat Theo's
+    // message is refused exactly as after a both-ways removal (fixes F20): no connection row
+    // is left either way, so the composer gives way to "You're not connected."
     await expectApiError(theo.api.openDirectChat(zara.id), 'not_allowed');
     await expectApiError(theo.api.openDirectChat(stranger.id), 'not_allowed');
-    const ghost = await theo.api.sendMessage({ conversation_id: chat, body: 'Are you there?' });
-    expect(ghost.body).toBe('Are you there?');
+    await expectApiError(theo.api.sendMessage({ conversation_id: chat, body: 'Are you there?' }), 'not_allowed');
+    expect((await theo.api.getChat(chat)).can_send).toBe(false);
     expect((await zara.api.listMessages(chat)).map((m) => m.body)).not.toContain('Are you there?');
     expect((await zara.api.getChats()).map((c) => c.id)).not.toContain(chat);
     expect((await theo.api.getChats()).map((c) => c.id)).toContain(chat);
@@ -354,7 +355,7 @@ describe('Backend checks from the handoff', () => {
     // Scan: refused like an expired code, and the code is not used up.
     const code = await zara.api.createQrToken();
     await expectApiError(theo.api.redeemQrToken(code.token), 'not_allowed');
-    await expect(stranger.api.redeemQrToken(code.token)).resolves.toMatchObject({ id: zara.id });
+    await expect(stranger.api.redeemQrToken(code.token)).resolves.toMatchObject({ contact: { id: zara.id } });
 
     // No sign: no notification of any kind, and Theo's view of the old chat is unchanged.
     await sleep(200);

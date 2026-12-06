@@ -29,10 +29,13 @@ describe('Done means', () => {
     const connected = await sam.api.redeemQrToken(token);
     // Sam's phone: the Connected popup data comes back from the call.
     expect(connected).toMatchObject({
-      id: priya.id,
-      first_name: 'Priya',
-      bio: "Raised two seed rounds, knows Toronto's angel investors.",
-      tags: ['fundraising', 'angel-investing', 'startups'],
+      outcome: 'connected',
+      contact: {
+        id: priya.id,
+        first_name: 'Priya',
+        bio: "Raised two seed rounds, knows Toronto's angel investors.",
+        tags: ['fundraising', 'angel-investing', 'startups'],
+      },
     });
     // Priya's phone: a "connected" notification with Sam's id, under 1 second.
     const note = await waitFor(() => priyaHeard.find((n) => n.kind === 'connected'), 1000, 5);
@@ -53,7 +56,7 @@ describe('Done means', () => {
       const { token } = await sam.api.createQrToken();
       return agrim.api.redeemQrToken(token);
     })();
-    expect(connected.first_name).toBe('Sam');
+    expect(connected.contact.first_name).toBe('Sam');
     expect((await agrim.api.getNetwork()).map((c) => c.first_name)).toEqual(['Sam']);
   });
 
@@ -103,11 +106,7 @@ describe('Done means', () => {
     ]);
     await expectApiError(agrim.api.getVouchCandidates(requestId), 'not_allowed');
 
-    await sam.api.submitVouch({
-      request_id: requestId,
-      target_id: priya.id,
-      note: 'Agrim is sharp and easy to work with. Worth twenty minutes.',
-    });
+    await sam.api.submitVouch({ request_id: requestId, targets: [{ target_id: priya.id, note: 'Agrim is sharp and easy to work with. Worth twenty minutes.' }] });
     const [mine] = await agrim.api.getInbox();
     expect(mine).toMatchObject({ status: 'waiting', target: null, vouch_note: null });
   });

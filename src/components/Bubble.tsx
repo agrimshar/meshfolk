@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import { useTheme, type ColorToken } from '@/theme';
 
 import { Avatar } from './Avatar';
+import { focusRing } from './Button';
 import { Text } from './Text';
 
 /**
@@ -23,7 +24,12 @@ import { Text } from './Text';
  * color="onSurfaceVariant">, 2px below. With `senderFace` (intro only) a 16px
  * <Avatar size="by"/> sits before the name, 4px gap.
  * `failed`: the whole bubble at opacity 0.6; put <NotSentNotice/> right under it.
+ * `onPressSender` (fixes F14, group chats): the sender line (face and name) is a button that
+ *   opens their profile, label `senderLabel` ("View Sam's profile"), its touch area grown to
+ *   the bubble's top and side edges (hitSlop 12 / 16). Pressed: opacity 0.7.
  * Accessibility: one text, "{senderName}: {text}" when there is a sender, else the text.
+ *   With `onPressSender` the bubble is not one element (a button inside it must be
+ *   reachable): the sender button, then the text with the label "{senderName}: {text}".
  *
  * Thread layout (not this component): an inverted FlatList, 8px between items, padding
  * 16, paddingBottom theme.layout.composerClearance (108). <SystemLine/> on top.
@@ -37,6 +43,10 @@ export type BubbleProps = {
   senderName?: string;
   senderFace?: number;
   failed?: boolean;
+  /** Group chats: the sender line opens their profile (F14). */
+  onPressSender?: () => void;
+  /** With onPressSender: "View Sam's profile". */
+  senderLabel?: string;
 };
 
 type Look = { bg: ColorToken; fg: ColorToken; align: 'flex-start' | 'flex-end'; ring?: boolean };
@@ -48,15 +58,38 @@ const looks: Record<BubbleProps['kind'], Look> = {
   card: { bg: 'surfaceContainer', fg: 'onSurface', align: 'flex-start', ring: true },
 };
 
-export function Bubble({ text, kind, senderName, senderFace, failed = false }: BubbleProps): ReactNode {
+/** The sender line's touch area reaches the bubble's padding (12 top, 16 each side). */
+const SENDER_SLOP = { top: 12, bottom: 4, left: 16, right: 16 };
+
+export function Bubble({
+  text,
+  kind,
+  senderName,
+  senderFace,
+  failed = false,
+  onPressSender,
+  senderLabel,
+}: BubbleProps): ReactNode {
   const theme = useTheme();
   const look = looks[kind];
+  const label = senderName ? `${senderName}: ${text}` : text;
+  const linked = Boolean(senderName && onPressSender);
+
+  const sender = senderName ? (
+    <>
+      {senderFace !== undefined ? <Avatar face={senderFace} size="by" /> : null}
+      <Text variant="captionStrong" color="onSurfaceVariant">
+        {senderName}
+      </Text>
+    </>
+  ) : null;
+  const senderRow = { flexDirection: 'row', alignItems: 'center', gap: theme.space[1], marginBottom: 2 } as const;
 
   return (
     <View
-      accessible
-      accessibilityRole="text"
-      accessibilityLabel={senderName ? `${senderName}: ${text}` : text}
+      accessible={!linked}
+      accessibilityRole={linked ? undefined : 'text'}
+      accessibilityLabel={linked ? undefined : label}
       style={{
         alignSelf: look.align,
         maxWidth: '80%',
@@ -68,15 +101,25 @@ export function Bubble({ text, kind, senderName, senderFace, failed = false }: B
         opacity: failed ? 0.6 : 1,
       }}
     >
-      {senderName ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.space[1], marginBottom: 2 }}>
-          {senderFace !== undefined ? <Avatar face={senderFace} size="by" /> : null}
-          <Text variant="captionStrong" color="onSurfaceVariant">
-            {senderName}
-          </Text>
-        </View>
+      {linked ? (
+        <Pressable
+          onPress={onPressSender}
+          accessibilityRole="button"
+          accessibilityLabel={senderLabel ?? senderName}
+          hitSlop={SENDER_SLOP}
+          style={(state) => [
+            senderRow,
+            { alignSelf: 'flex-start' },
+            focusRing(theme, (state as { focused?: boolean }).focused),
+            { opacity: state.pressed ? 0.7 : 1 },
+          ]}
+        >
+          {sender}
+        </Pressable>
+      ) : sender ? (
+        <View style={senderRow}>{sender}</View>
       ) : null}
-      <Text variant="body" color={look.fg}>
+      <Text variant="body" color={look.fg} accessibilityLabel={linked ? label : undefined}>
         {text}
       </Text>
     </View>

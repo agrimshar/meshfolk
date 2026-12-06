@@ -45,7 +45,7 @@ describe('roles', () => {
     const id = await ask();
     for (const user of [agrim, priya, dev]) {
       await expectApiError(user.api.getVouchCandidates(id), 'not_allowed');
-      await expectApiError(user.api.submitVouch({ request_id: id, target_id: priya.id, note: 'x' }), 'not_allowed');
+      await expectApiError(user.api.submitVouch({ request_id: id, targets: [{ target_id: priya.id, note: 'x' }] }), 'not_allowed');
       await expectApiError(user.api.passOnRequest(id), 'not_allowed');
     }
     expect(await status(id)).toBe('pending_vouch');
@@ -53,12 +53,12 @@ describe('roles', () => {
 
   it('only the target can accept or ignore', async () => {
     const id = await ask();
-    await sam.api.submitVouch({ request_id: id, target_id: priya.id, note: 'Good egg.' });
+    await sam.api.submitVouch({ request_id: id, targets: [{ target_id: priya.id, note: 'Good egg.' }] });
     for (const user of [agrim, sam, dev]) {
       await expectApiError(user.api.respondToIntro(id, true), 'not_allowed');
       await expectApiError(user.api.respondToIntro(id, false), 'not_allowed');
     }
-    expect(await status(id)).toBe('pending_acceptance');
+    expect(await status(id)).toBe('vouched');
   });
 
   it('the requester must have met the mutual; strangers and introduced contacts cannot be asked', async () => {
@@ -77,8 +77,8 @@ describe('status and order', () => {
 
   it('no step can be taken twice (replays)', async () => {
     const id = await ask();
-    await sam.api.submitVouch({ request_id: id, target_id: priya.id, note: 'Good egg.' });
-    await expectApiError(sam.api.submitVouch({ request_id: id, target_id: dev.id, note: 'Other.' }), 'not_allowed');
+    await sam.api.submitVouch({ request_id: id, targets: [{ target_id: priya.id, note: 'Good egg.' }] });
+    await expectApiError(sam.api.submitVouch({ request_id: id, targets: [{ target_id: dev.id, note: 'Other.' }] }), 'not_allowed');
     await expectApiError(sam.api.passOnRequest(id), 'not_allowed');
 
     const first = await priya.api.respondToIntro(id, true);
@@ -96,14 +96,14 @@ describe('status and order', () => {
     const id = await ask();
     await sam.api.passOnRequest(id);
     await expectApiError(sam.api.passOnRequest(id), 'not_allowed');
-    await expectApiError(sam.api.submitVouch({ request_id: id, target_id: priya.id, note: 'x' }), 'not_allowed');
+    await expectApiError(sam.api.submitVouch({ request_id: id, targets: [{ target_id: priya.id, note: 'x' }] }), 'not_allowed');
     await expectApiError(sam.api.getVouchCandidates(id), 'not_allowed');
     expect(await status(id)).toBe('closed');
   });
 
   it('an ignored request cannot be accepted afterwards', async () => {
     const id = await ask();
-    await sam.api.submitVouch({ request_id: id, target_id: priya.id, note: 'Good egg.' });
+    await sam.api.submitVouch({ request_id: id, targets: [{ target_id: priya.id, note: 'Good egg.' }] });
     await priya.api.respondToIntro(id, false);
     await expectApiError(priya.api.respondToIntro(id, true), 'not_allowed');
     expect(await status(id)).toBe('closed');
@@ -113,10 +113,12 @@ describe('status and order', () => {
   it('the database refuses backward and skipping moves even from a privileged writer', async () => {
     const id = await ask();
     await expect(sql(`update public.intro_requests set status = 'accepted' where id = $1`, [id])).rejects.toThrow();
-    await sam.api.submitVouch({ request_id: id, target_id: priya.id, note: 'Good egg.' });
-    await expect(sql(`update public.intro_requests set status = 'pending_vouch', target_id = null, vouch_note = null, vouched_at = null where id = $1`, [id])).rejects.toThrow(/cannot move|immutable/);
+    await sam.api.submitVouch({ request_id: id, targets: [{ target_id: priya.id, note: 'Good egg.' }] });
+    await expect(sql(`update public.intro_requests set status = 'pending_vouch', vouched_at = null where id = $1`, [id])).rejects.toThrow(/cannot move|immutable/);
+    await expect(sql(`update public.intro_targets set vouch_note = 'changed' where request_id = $1`, [id])).rejects.toThrow(/immutable/);
     await priya.api.respondToIntro(id, true);
-    await expect(sql(`update public.intro_requests set status = 'closed', close_reason = 'ignored', closed_at = now() where id = $1`, [id])).rejects.toThrow(/cannot move|cannot change/);
+    await expect(sql(`update public.intro_requests set status = 'closed', close_reason = 'answered', closed_at = now() where id = $1`, [id])).rejects.toThrow(/cannot move|cannot change/);
+    await expect(sql(`update public.intro_targets set status = 'pending', answered_at = null, conversation_id = null where request_id = $1`, [id])).rejects.toThrow(/cannot move|cannot change/);
     await expect(sql(`update public.intro_requests set message = 'changed' where id = $1`, [id])).rejects.toThrow(/immutable/);
   });
 });
@@ -160,7 +162,7 @@ describe('the same ask twice', () => {
     expect(await ask(['fundraising'])).not.toBe(passed);
 
     const ignored = await ask(['backend']);
-    await sam.api.submitVouch({ request_id: ignored, target_id: dev.id, note: 'Good egg.' });
+    await sam.api.submitVouch({ request_id: ignored, targets: [{ target_id: dev.id, note: 'Good egg.' }] });
     await dev.api.respondToIntro(ignored, false);
     expect(await ask(['backend'])).not.toBe(ignored);
 
@@ -169,7 +171,7 @@ describe('the same ask twice', () => {
     expect(await ask(['postgres'])).not.toBe(expired);
 
     const accepted = await ask(['angel-investing']);
-    await sam.api.submitVouch({ request_id: accepted, target_id: priya.id, note: 'Good egg.' });
+    await sam.api.submitVouch({ request_id: accepted, targets: [{ target_id: priya.id, note: 'Good egg.' }] });
     await priya.api.respondToIntro(accepted, true);
     expect(await ask(['angel-investing'])).not.toBe(accepted);
 
@@ -185,7 +187,7 @@ describe('the same ask twice', () => {
     // Sam vouches, then Priya ignores.
     const vouched = await ask(['startups']);
     expect(await ask(['startups'])).toBe(vouched);
-    await sam.api.submitVouch({ request_id: vouched, target_id: priya.id, note: 'Good egg.' });
+    await sam.api.submitVouch({ request_id: vouched, targets: [{ target_id: priya.id, note: 'Good egg.' }] });
     expect(await statusOf(vouched)).toBe('waiting');
     expect(await ask(['startups'])).toBe(vouched); // after the vouch: still the same request
     expect(await myRequests()).toBe('1');
@@ -218,12 +220,12 @@ describe('expiry (7 days from asking)', () => {
   it('an expired request accepts no step and reads closed to everyone', async () => {
     const waitingForVouch = await ask();
     const waitingForAnswer = await ask(['startups']); // other tags: not the same ask
-    await sam.api.submitVouch({ request_id: waitingForAnswer, target_id: priya.id, note: 'Good egg.' });
+    await sam.api.submitVouch({ request_id: waitingForAnswer, targets: [{ target_id: priya.id, note: 'Good egg.' }] });
     await ageRequest(waitingForVouch, 7.01);
     await ageRequest(waitingForAnswer, 7.01);
 
     await expectApiError(sam.api.getVouchCandidates(waitingForVouch), 'not_allowed');
-    await expectApiError(sam.api.submitVouch({ request_id: waitingForVouch, target_id: priya.id, note: 'x' }), 'not_allowed');
+    await expectApiError(sam.api.submitVouch({ request_id: waitingForVouch, targets: [{ target_id: priya.id, note: 'x' }] }), 'not_allowed');
     await expectApiError(sam.api.passOnRequest(waitingForVouch), 'not_allowed');
     await expectApiError(priya.api.respondToIntro(waitingForAnswer, true), 'not_allowed');
 
@@ -239,19 +241,20 @@ describe('expiry (7 days from asking)', () => {
     const id = await ask();
     await ageRequest(id, 6.99);
     expect((await inboxItem(sam, id))?.status).toBe('needs_answer');
-    await sam.api.submitVouch({ request_id: id, target_id: priya.id, note: 'Good egg.' });
+    await sam.api.submitVouch({ request_id: id, targets: [{ target_id: priya.id, note: 'Good egg.' }] });
   });
 
   it('finished requests stay in Inbox for 7 days after they finish, then move to Past requests', async () => {
     const accepted = await ask();
-    await sam.api.submitVouch({ request_id: accepted, target_id: priya.id, note: 'Good egg.' });
+    await sam.api.submitVouch({ request_id: accepted, targets: [{ target_id: priya.id, note: 'Good egg.' }] });
     await priya.api.respondToIntro(accepted, true);
     const passed = await ask();
     await sam.api.passOnRequest(passed);
     const expiring = await ask();
 
     for (const id of [accepted, passed, expiring]) await ageRequest(id, 6);
-    expect((await agrim.api.getInbox()).map((r) => r.id)).toEqual([expiring, passed, accepted]); // newest ask first
+    // Waiting, then Accepted, then Closed (fixes F27).
+    expect((await agrim.api.getInbox()).map((r) => r.id)).toEqual([expiring, accepted, passed]);
     expect(await agrim.api.getPastRequests()).toEqual([]);
 
     // Accepted and passed 8 days ago: past. The third expired at day 7, one day ago: still Inbox.
@@ -277,15 +280,15 @@ describe('who can be introduced', () => {
   it('the target must be the mutual\'s met contact, not the requester, and not already connected to the requester', async () => {
     const id = await ask();
     const stranger = await createUser('Kai', { tags: ['fundraising'] });
-    await expectApiError(sam.api.submitVouch({ request_id: id, target_id: stranger.id, note: 'x' }), 'not_allowed');
-    await expectApiError(sam.api.submitVouch({ request_id: id, target_id: agrim.id, note: 'x' }), 'not_allowed');
-    await expectApiError(sam.api.submitVouch({ request_id: id, target_id: sam.id, note: 'x' }), 'not_allowed');
-    await expectApiError(sam.api.submitVouch({ request_id: id, target_id: uuid(), note: 'x' }), 'not_allowed');
+    await expectApiError(sam.api.submitVouch({ request_id: id, targets: [{ target_id: stranger.id, note: 'x' }] }), 'not_allowed');
+    await expectApiError(sam.api.submitVouch({ request_id: id, targets: [{ target_id: agrim.id, note: 'x' }] }), 'not_allowed');
+    await expectApiError(sam.api.submitVouch({ request_id: id, targets: [{ target_id: sam.id, note: 'x' }] }), 'not_allowed');
+    await expectApiError(sam.api.submitVouch({ request_id: id, targets: [{ target_id: uuid(), note: 'x' }] }), 'not_allowed');
 
     await meet(priya, agrim); // Agrim now knows Priya himself
     expect((await sam.api.getVouchCandidates(id)).map((c) => c.id)).not.toContain(priya.id);
-    await expectApiError(sam.api.submitVouch({ request_id: id, target_id: priya.id, note: 'x' }), 'not_allowed');
-    await sam.api.submitVouch({ request_id: id, target_id: dev.id, note: 'Dev is great.' });
+    await expectApiError(sam.api.submitVouch({ request_id: id, targets: [{ target_id: priya.id, note: 'x' }] }), 'not_allowed');
+    await sam.api.submitVouch({ request_id: id, targets: [{ target_id: dev.id, note: 'Dev is great.' }] });
   });
 
   it('a contact blocked either way with the requester is never a candidate and cannot be picked', async () => {
@@ -294,8 +297,8 @@ describe('who can be introduced', () => {
     await priya.api.blockUser(agrim.id);
     await agrim.api.blockUser(dev.id);
     expect(await sam.api.getVouchCandidates(id)).toEqual([]);
-    await expectApiError(sam.api.submitVouch({ request_id: id, target_id: priya.id, note: 'x' }), 'not_allowed');
-    await expectApiError(sam.api.submitVouch({ request_id: id, target_id: dev.id, note: 'x' }), 'not_allowed');
+    await expectApiError(sam.api.submitVouch({ request_id: id, targets: [{ target_id: priya.id, note: 'x' }] }), 'not_allowed');
+    await expectApiError(sam.api.submitVouch({ request_id: id, targets: [{ target_id: dev.id, note: 'x' }] }), 'not_allowed');
   });
 
   it('candidates: tag matches first; an ask with no tags matches its words; with no match, every eligible contact', async () => {
@@ -321,7 +324,7 @@ describe('who can be introduced', () => {
     await priya.api.updateProfile({ tags: ['startups'] });
     const after = await sam.api.getVouchCandidates(tagged);
     expect(after.map((c) => c.first_name).sort()).toEqual(['Dev', 'Priya']);
-    await sam.api.submitVouch({ request_id: tagged, target_id: priya.id, note: 'Still the right person.' });
+    await sam.api.submitVouch({ request_id: tagged, targets: [{ target_id: priya.id, note: 'Still the right person.' }] });
   });
 });
 
@@ -331,7 +334,7 @@ describe('what each person sees', () => {
     expect(await inboxItem(agrim, id)).toMatchObject({ role: 'requester', status: 'waiting', outcome: null, target: null });
     expect(await inboxItem(priya, id)).toBeUndefined(); // not her request until the vouch
 
-    await sam.api.submitVouch({ request_id: id, target_id: priya.id, note: 'Good egg.' });
+    await sam.api.submitVouch({ request_id: id, targets: [{ target_id: priya.id, note: 'Good egg.' }] });
     expect(await inboxItem(agrim, id)).toMatchObject({ status: 'waiting', target: null, vouch_note: null, vouched_at: null });
     expect(await inboxItem(sam, id)).toMatchObject({ status: 'waiting', outcome: 'vouched', target: { id: priya.id }, vouch_note: 'Good egg.' });
     const priyaCard = await inboxItem(priya, id);
@@ -351,7 +354,7 @@ describe('what each person sees', () => {
       for (const item of await user.api.getInbox()) {
         expect(Object.keys(item).sort()).toEqual([
           'asked_at', 'conversation_id', 'id', 'message', 'mutual', 'outcome', 'requester', 'role',
-          'status', 'tags', 'target', 'vouch_note', 'vouched_at',
+          'status', 'tags', 'target', 'targets', 'vouch_note', 'vouched_at',
         ]);
       }
     }
@@ -362,8 +365,8 @@ describe('what each person sees', () => {
     const first = await ask(['fundraising']);
     const second = await ask(['startups']);
     const third = await ask(['fundraising', 'startups']);
-    await sam.api.submitVouch({ request_id: third, target_id: priya.id, note: 'Good egg.' });
-    await sam.api.submitVouch({ request_id: first, target_id: priya.id, note: 'Good egg.' });
+    await sam.api.submitVouch({ request_id: third, targets: [{ target_id: priya.id, note: 'Good egg.' }] });
+    await sam.api.submitVouch({ request_id: first, targets: [{ target_id: priya.id, note: 'Good egg.' }] });
     const ids = async (user: TestUser) => (await user.api.getInbox()).map((r) => r.id);
     expect(await ids(agrim)).toEqual([third, second, first]); // by asked_at
     expect(await ids(sam)).toEqual([second, third, first]); // needs-answer, then by asked_at
@@ -374,7 +377,7 @@ describe('what each person sees', () => {
 
   it('accepted: everyone gets the chat; the requester now sees the target and the note', async () => {
     const id = await ask();
-    await sam.api.submitVouch({ request_id: id, target_id: priya.id, note: 'Good egg.' });
+    await sam.api.submitVouch({ request_id: id, targets: [{ target_id: priya.id, note: 'Good egg.' }] });
     const { conversation_id } = await priya.api.respondToIntro(id, true);
     for (const user of [agrim, sam, priya]) {
       expect(await inboxItem(user, id)).toMatchObject({ status: 'accepted', conversation_id });
@@ -390,7 +393,7 @@ describe('notifications along the way', () => {
 
     const id = await ask();
     expect(await kinds(sam)).toEqual([['intro_request', id, null]]);
-    await sam.api.submitVouch({ request_id: id, target_id: priya.id, note: 'Good egg.' });
+    await sam.api.submitVouch({ request_id: id, targets: [{ target_id: priya.id, note: 'Good egg.' }] });
     expect(await kinds(priya)).toEqual([['intro_vouched', id, null]]);
     expect(await kinds(agrim)).toEqual([]);
     const { conversation_id } = await priya.api.respondToIntro(id, true);
@@ -400,7 +403,7 @@ describe('notifications along the way', () => {
     const passed = await ask();
     await sam.api.passOnRequest(passed);
     const ignored = await ask();
-    await sam.api.submitVouch({ request_id: ignored, target_id: dev.id, note: 'Dev.' });
+    await sam.api.submitVouch({ request_id: ignored, targets: [{ target_id: dev.id, note: 'Dev.' }] });
     await dev.api.respondToIntro(ignored, false);
     expect(await kinds(agrim)).toEqual([['intro_accepted', id, conversation_id]]);
   });

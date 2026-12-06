@@ -5,10 +5,13 @@
 //   changeAvatarLabel, openAvatar(), sentenceLabel, sentence ({ text, empty }: <EditCard
 //   text onPress={openSentence}>), tagsLabel, tags (EditableTagVM & { remove() }: TagChip
 //   tone "outline" onRemove), canAddTag (false at 12 tags: hide the AddChip), openAddTag(),
-//   error (a failed tag removal, or null), signInMethod ({ label, caption }: SettingRow),
-//   signOutLabel, signOut(), signingOut, deleteAccountLabel, openDeleteAccount() (the row
-//   under Sign out: <SettingRow inset>), blocked (useBlockedList(): show its rows only when
-//   not empty), popup ('avatar' | 'sentence' | 'addTag' | 'deleteAccount' | null), closePopup() }.
+//   error (a failed tag removal, or null), appearance ({ label, segments, value, select(key) }:
+//   <SegmentedControl kind="choice">, the first row of the foot), signInMethod ({ label, caption,
+//   mark ('google' | 'apple': SettingRow glyph; 'email': icons.signInEmail) }), blocked ({ label
+//   "Blocked", count ("2"; null: no row), open() }: the row under the sign-in method, F7),
+//   signOutLabel, signOut(), signingOut, deleteAccountLabel, openDeleteAccount() (the last row:
+//   icons.deleteAccount, danger), popup ('avatar' | 'sentence' | 'addTag' | 'deleteAccount' |
+//   null), closePopup() }.
 // useDeleteAccount({ onClose })     Delete account confirm (not drawn; pattern of 40).
 //   { title, body, confirmLabel, cancelLabel, confirm(), pending, error } for <ConfirmPopup>.
 //   Needs the server, never queued: offline it fails at once with the offline line. On
@@ -17,7 +20,8 @@
 //   (AvatarGrid value/onChange), saveLabel, canSave, saving, error, save(), closeLabel }.
 // useEditSentence({ onClose })      Edit your sentence (45). { title, fieldLabel, value,
 //   setValue, hint, counter ("68 / 120": Field showCount uses maxLength), maxLength,
-//   saveLabel, canSave, saving, error, save(), closeLabel }.
+//   saveLabel, canSave, saving, error, save(), closeLabel, speech (voice input: <Field
+//   speech={m.speech}>; Save waits while it listens or tidies) }.
 // useProfileAddTag({ onClose })     Add a tag on Your profile (44). See AddTagModel below.
 // useAddTag({ tags, sentence, save, onClose })  The same popup for any tag list (onboarding
 //   step 3: useOnboardingAddTag in src/features/onboarding/hooks.ts). AddTagModel: { title, fieldLabel, value,
@@ -31,9 +35,11 @@
 //   moreLabel, person (PersonVM: firstName, face, metLine, bio, tags (TagChip tone),
 //   note (NoteCard), askLabel, messageLabel) or null, message(), messagePending, openAsk(),
 //   askTarget (for the Ask popup: useAskPopup(askTarget, { onClose: closePopup })), popup
-//   ('menu' | 'ask' | 'report' | 'block' | null), openMenu(), closePopup(), menu
-//   (profileMenuCopy + openReport(), openBlock()), safetyPerson (for useReport / useBlock),
-//   onBlocked() (pass to useReport and useBlock: goes to All people, frame 40) }.
+//   ('menu' | 'ask' | 'report' | 'block' | 'remove' | null), openMenu(), closePopup(), menu
+//   (profileMenuCopy + openRemove(), openReport(), openBlock()), safetyPerson (for useReport,
+//   useBlock, useRemoveConnection), onBlocked() and onRemoved() (pass to them: back to the
+//   screen underneath, Network when there is none, F6 and F20) }. person.canIntroduce false:
+//   no NoteCard and no "Ask Sam for help" (F19).
 //   An introduced contact's id goes to /intro/<id> by itself.
 // useIntroducedContact(id)   Introduced contact (27, 34, 63). { status, error, retry() (all
 //   three as in usePerson), backLabel,
@@ -44,28 +50,32 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 
-import { signInMethodLine, signInProvider } from '@/features/auth/model';
+import { signInMethodLine, signInProvider, type SignInProvider } from '@/features/auth/model';
 import { useSession } from '@/features/auth/session';
 import { signOut } from '@/features/auth/signIn';
 import { useOpenDirectChat } from '@/features/chat/open';
 import type { AskTarget } from '@/features/network/model';
 import { useNetworkQuery } from '@/features/network/queries';
-import { useBlockedList, type BlockedListModel, type SafetyPerson } from '@/features/safety/hooks';
+import { useBlockedCount, type SafetyPerson } from '@/features/safety/hooks';
 import { profileMenuCopy } from '@/features/safety/model';
 import type { ContactProfile, MyProfile, UpdateProfileInput } from '@/lib/api.types';
 import { api } from '@/lib/backend';
 import { errorCode, errorText } from '@/lib/errors';
 import { tidy } from '@/lib/format';
+import { haptics } from '@/lib/haptics';
 import { nav, routes } from '@/lib/nav';
 import { queryKeys } from '@/lib/queryKeys';
 import { isRouteId } from '@/lib/routes';
+import { useSpeechInput, type SpeechInput } from '@/lib/speech';
 import { suggestTagsFromText } from '@/lib/tagSuggest';
 import { MAX_TAGS, formatTag } from '@/lib/tags';
+import { setThemePreference, useThemePreference, type ThemePreference } from '@/theme';
 
 import {
   FACES,
   MAX_SENTENCE,
   addTagCopy,
+  appearanceSegments,
   avatarCopy,
   deleteAccountCopy,
   capTagInput,
@@ -86,7 +96,7 @@ import {
   type IntroducedVM,
   type PersonVM,
 } from './model';
-import { useBioTags } from './suggest';
+import { bioFromSpeech, useBioTags } from './suggest';
 
 export type { EditableTagVM, IntroducedVM, PersonVM, ProfileTagVM } from './model';
 
@@ -159,13 +169,22 @@ export type MyProfileModel = {
   canAddTag: boolean;
   openAddTag: () => void;
   error: string | null;
-  signInMethod: { label: string; caption: string };
+  /** Appearance (handoff F1): the row above the sign-in method. A tap applies and stores at once. */
+  appearance: {
+    label: string;
+    segments: readonly { key: ThemePreference; label: string }[];
+    value: ThemePreference;
+    select: (key: ThemePreference) => void;
+  };
+  /** mark: the brand glyph (google, apple) or icons.signInEmail (email) in the icon column (F4). */
+  signInMethod: { label: string; caption: string; mark: SignInProvider };
+  /** The row that opens the Blocked screen (F7). count null: no row. */
+  blocked: { label: string; count: string | null; open: () => void };
   signOutLabel: string;
   signOut: () => void;
   signingOut: boolean;
   deleteAccountLabel: string;
   openDeleteAccount: () => void;
-  blocked: BlockedListModel;
   popup: ProfilePopup;
   closePopup: () => void;
 };
@@ -173,10 +192,12 @@ export type MyProfileModel = {
 export function useMyProfileScreen(): MyProfileModel {
   const { profile, session } = useSession();
   const save = useSaveProfile();
-  const blocked = useBlockedList();
+  const blockedCount = useBlockedCount();
   const [popup, setPopup] = useState<ProfilePopup>(null);
   const [signingOut, setSigningOut] = useState(false);
   const tags = profile?.tags ?? [];
+  const appearance = useThemePreference();
+  const provider = signInProvider(session?.user);
 
   return {
     title: profileCopy.title,
@@ -198,7 +219,14 @@ export function useMyProfileScreen(): MyProfileModel {
     canAddTag: tags.length < MAX_TAGS,
     openAddTag: () => setPopup('addTag'),
     error: save.error ? errorText(save.error, 'profile') : null,
-    signInMethod: signInMethodLine(signInProvider(session?.user)),
+    appearance: {
+      label: profileCopy.appearance,
+      segments: appearanceSegments,
+      value: appearance,
+      select: setThemePreference,
+    },
+    signInMethod: { ...signInMethodLine(provider), mark: provider },
+    blocked: { label: profileCopy.blockedLabel, count: blockedCount, open: () => nav.push(routes.blocked) },
     signOutLabel: profileCopy.signOut,
     signingOut,
     signOut: () => {
@@ -209,7 +237,6 @@ export function useMyProfileScreen(): MyProfileModel {
     },
     deleteAccountLabel: profileCopy.deleteAccount,
     openDeleteAccount: () => setPopup('deleteAccount'),
-    blocked,
     popup,
     closePopup: () => setPopup(null),
   };
@@ -235,6 +262,7 @@ export function useDeleteAccount({ onClose }: { onClose: () => void }): DeleteAc
   const mutation = useMutation({
     mutationFn: () => api.deleteAccount(),
     onSuccess: () => {
+      haptics.warning();
       onClose();
       void signOut();
     },
@@ -284,7 +312,15 @@ export function useAvatarPicker({ onClose }: { onClose: () => void }): AvatarPic
     save: () => {
       if (save.isPending) return;
       if (value === current) return onClose();
-      save.mutate({ avatar: value }, { onSuccess: onClose });
+      save.mutate(
+        { avatar: value },
+        {
+          onSuccess: () => {
+            haptics.success();
+            onClose();
+          },
+        },
+      );
     },
     closeLabel: avatarCopy.close,
   };
@@ -304,6 +340,8 @@ export type EditSentenceModel = {
   error: string | null;
   save: () => void;
   closeLabel: string;
+  /** Voice input (F5): the mic in the field. Pass to <Field speech>. */
+  speech: SpeechInput;
 };
 
 /** One sentence: no line breaks, at most 120 characters. */
@@ -313,9 +351,15 @@ export function capSentence(text: string): string {
 
 export function useEditSentence({ onClose }: { onClose: () => void }): EditSentenceModel {
   const { profile } = useSession();
+  const client = useQueryClient();
   const save = useSaveProfile();
   const current = profile?.bio ?? '';
   const [value, setValue] = useState(current);
+  // The spoken words, tidied (or cut to 120), replace the field's text. Saved only by Save.
+  const speech = useSpeechInput({
+    onResult: (text) => setValue(capSentence(text)),
+    tidy: (words) => bioFromSpeech(client, words),
+  });
   return {
     title: sentenceCopy.title,
     fieldLabel: sentenceCopy.fieldLabel,
@@ -325,17 +369,26 @@ export function useEditSentence({ onClose }: { onClose: () => void }): EditSente
     counter: sentenceCounter(value),
     maxLength: MAX_SENTENCE,
     saveLabel: sentenceCopy.save,
-    canSave: !save.isPending,
+    canSave: !save.isPending && !speech.busy,
     saving: save.isPending,
     error: save.error ? errorText(save.error, 'sentence') : null,
     save: () => {
-      if (save.isPending) return;
+      if (save.isPending || speech.busy) return;
       const next = tidy(value);
       if (next === tidy(current)) return onClose();
       // '' clears the sentence (update_profile).
-      save.mutate({ bio: next }, { onSuccess: onClose });
+      save.mutate(
+        { bio: next },
+        {
+          onSuccess: () => {
+            haptics.success();
+            onClose();
+          },
+        },
+      );
     },
     closeLabel: sentenceCopy.close,
+    speech,
   };
 }
 
@@ -418,7 +471,7 @@ export function useProfileAddTag({ onClose }: { onClose: () => void }): AddTagMo
   return useAddTag({
     tags: current,
     sentence: profile?.bio ?? '',
-    save: (tags) => save.mutateAsync({ tags, base: current }),
+    save: (tags) => save.mutateAsync({ tags, base: current }).then(() => haptics.success()),
     onClose,
   });
 }
@@ -461,7 +514,7 @@ function contactError(status: 'loading' | 'ready' | 'unavailable' | 'error', err
 }
 const NOT_ALLOWED = { code: 'not_allowed' } as const;
 
-export type PersonPopup = 'menu' | 'ask' | 'report' | 'block' | null;
+export type PersonPopup = 'menu' | 'ask' | 'report' | 'block' | 'remove' | null;
 
 export type PersonModel = {
   status: 'loading' | 'ready' | 'unavailable' | 'error';
@@ -480,9 +533,12 @@ export type PersonModel = {
   popup: PersonPopup;
   openMenu: () => void;
   closePopup: () => void;
-  menu: ReturnType<typeof profileMenuCopy> & { openReport: () => void; openBlock: () => void };
+  menu: ReturnType<typeof profileMenuCopy> & { openRemove: () => void; openReport: () => void; openBlock: () => void };
   safetyPerson: SafetyPerson | null;
+  /** After a block (Block confirm, or Done on "Report sent" with "Also block"). */
   onBlocked: () => void;
+  /** After Remove from network (F20). */
+  onRemoved: () => void;
 };
 
 export function usePerson(id: string): PersonModel {
@@ -501,6 +557,7 @@ export function usePerson(id: string): PersonModel {
 
   const person = data && data.kind === 'met' ? personVM(data, me?.tags ?? []) : null;
   const name = data?.first_name ?? '';
+  const leave = () => nav.back(routes.network);
 
   return {
     status,
@@ -516,20 +573,25 @@ export function usePerson(id: string): PersonModel {
     messagePending: chat.pendingId === id,
     messageError: chat.error,
     openAsk: () => setPopup('ask'),
-    askTarget: data
-      ? { mutual: { id, firstName: data.first_name, face: data.avatar }, count: null, ask: '', tags: [] }
-      : null,
+    // Only while they can introduce me (both rows, F20): else no Ask at all.
+    askTarget:
+      data && data.can_introduce
+        ? { mutual: { id, firstName: data.first_name, face: data.avatar }, count: null, ask: '', tags: [] }
+        : null,
     popup,
     openMenu: () => setPopup('menu'),
     closePopup: () => setPopup(null),
     menu: {
       ...profileMenuCopy(name),
+      openRemove: () => setPopup('remove'),
       openReport: () => setPopup('report'),
       openBlock: () => setPopup('block'),
     },
     safetyPerson: data ? { id, firstName: data.first_name } : null,
-    // Frame 40: after Block, All people (the person is gone from it).
-    onBlocked: () => nav.replace(routes.people),
+    // F6, F20: the profile closes and the screen underneath shows (Network, All people, Inbox,
+    // a chat); opened by link with nothing underneath, Network. The person is gone from it.
+    onBlocked: leave,
+    onRemoved: leave,
   };
 }
 
