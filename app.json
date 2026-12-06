@@ -2,6 +2,7 @@
   "expo": {
     "name": "meshfolk",
     "slug": "meshfolk",
+    "owner": "meshfolk",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -9,10 +10,15 @@
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#f4efe4",
     "ios": {
-      "supportsTablet": true,
-      "usesAppleSignIn": true
+      "supportsTablet": false,
+      "bundleIdentifier": "com.meshfolk.app",
+      "usesAppleSignIn": true,
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
+      "package": "com.meshfolk.app",
       "adaptiveIcon": {
         "backgroundColor": "#f4efe4",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -30,7 +36,10 @@
       [
         "expo-router",
         {
-          "sitemap": false
+          "sitemap": false,
+          "headers": {
+            "Content-Security-Policy": "frame-ancestors 'none'"
+          }
         }
       ],
       [
@@ -59,6 +68,11 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "98c92380-e338-4f87-8652-0bcdae101888"
+      }
     }
   }
 }

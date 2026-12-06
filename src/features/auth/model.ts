@@ -24,7 +24,7 @@ export const emailCopy = {
   emailPlaceholder: 'Email',
   passwordLabel: 'Password',
   passwordPlaceholder: 'Password',
-  passwordHint: { signIn: null, signUp: 'At least 6 characters.' },
+  passwordHint: { signIn: null, signUp: 'At least 8 characters.' },
   submit: { signIn: 'Sign in', signUp: 'Create account' },
   switchMode: { signIn: 'New here? Create an account', signUp: 'Have an account? Sign in' },
   back: 'Back',
@@ -32,7 +32,7 @@ export const emailCopy = {
   confirmNotice: 'Check your email for a link to confirm your address. Then sign in here.',
 } as const;
 
-export const MIN_PASSWORD = 6;
+export const MIN_PASSWORD = 8;
 
 export type FieldErrors = { email: string | null; password: string | null; form: string | null };
 
@@ -42,7 +42,7 @@ export const authErrors = {
   emailMissing: 'Enter your email.',
   emailInvalid: 'Check your email address.',
   passwordMissing: 'Enter your password.',
-  passwordShort: 'Use at least 6 characters.',
+  passwordShort: 'Use at least 8 characters.',
   mismatch: "That email and password don't match.",
   tooMany: 'Too many tries. Wait a minute, then try again.',
   offline: "Can't reach meshfolk right now. Check your connection, then try again.",

@@ -453,3 +453,55 @@ enabled = true
 enabled = true
 verify_jwt = true
 entrypoint = "./functions/ai/index.ts"
+
+# Meshfolk: the hosted project. `supabase config diff` previews and `supabase config push`
+# applies this file with the overrides below. Local work never reads this block. The values
+# are the "Hosted" column of the README's "Before launch" table.
+[remotes.hosted]
+project_id = "bwuxfheykkqgihknbotw"
+
+[remotes.hosted.api]
+schemas = ["public"]
+
+[remotes.hosted.auth]
+# The web origin: the same value as EXPO_PUBLIC_WEB_URL in the builds.
+site_url = "https://meshfolk.expo.app"
+additional_redirect_urls = ["https://meshfolk.expo.app", "meshfolk://**"]
+# The app asks for 8 characters (MIN_PASSWORD in src/features/auth/model.ts).
+minimum_password_length = 8
+
+[remotes.hosted.auth.rate_limit]
+sign_in_sign_ups = 30
+
+[remotes.hosted.auth.email]
+# Supabase's own mailer sends only to members of the Supabase team. Other people can confirm an
+# address once [remotes.hosted.auth.email.smtp] holds your own sender.
+enable_confirmations = true
+secure_password_change = true
+max_frequency = "1m0s"
+otp_length = 8
+
+# Native Sign in with Apple on iPhone: the client id is the app's bundle identifier, and no
+# secret is needed. Apple on the web needs a Services ID and a secret key as well.
+[remotes.hosted.auth.external.apple]
+enabled = true
+client_id = "com.meshfolk.app"
+
+[remotes.hosted.auth.external.google]
+enabled = false
+skip_nonce_check = false
+
+# The rest keeps what a new hosted project has, so a push changes nothing there.
+[remotes.hosted.auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
+[remotes.hosted.auth.sms]
+enable_confirmations = true
+
+[remotes.hosted.db.pooler]
+default_pool_size = 15
+max_client_conn = 200
+
+[remotes.hosted.storage.s3_protocol]
+enabled = true
