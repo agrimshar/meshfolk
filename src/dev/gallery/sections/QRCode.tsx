@@ -20,27 +20,33 @@ const QR_SAMPLE_LONG_HOST =
  * `?qr=<link>` (repeatable) adds more codes after the two samples, for scan sweeps over
  * many tokens in one page load. `?qrSize=min` draws every code at Meet's smallest size on a
  * short window (layout.meetCodeMin) instead of 240; the last sample always shows it.
+ *
+ * Each tested code has 24px of the page's ground on every side: the scan test crops the code
+ * with 24px around it, and that crop must hold the ground only. Without the margin the
+ * sample's label is in the picture, and on a wide window the phone column's 1px edge line
+ * too; either one makes jsQR miss some 192px codes in dark at 2x (measured 2026-12-06).
  */
 function QRCodeSection() {
   const theme = useTheme();
   const { qr, qrSize } = useLocalSearchParams<{ qr?: string | string[]; qrSize?: string }>();
   const extra = qr === undefined ? [] : Array.isArray(qr) ? qr : [qr];
   const size = qrSize === 'min' ? theme.layout.meetCodeMin : undefined;
+  const inset = { margin: theme.space[6] };
   return (
     <Row gap={24} align="flex-start">
       <Sample label="Production length, 70 characters">
-        <View testID="qr-production">
+        <View testID="qr-production" style={inset}>
           <QRCode value={QR_SAMPLE_PRODUCTION} size={size} />
         </View>
       </Sample>
       <Sample label="60-character host, 114 characters">
-        <View testID="qr-long-host">
+        <View testID="qr-long-host" style={inset}>
           <QRCode value={QR_SAMPLE_LONG_HOST} size={size} />
         </View>
       </Sample>
       {extra.map((value, i) => (
         <Sample key={`${i}-${value}`} label={`qr param ${i + 1}, ${value.length} characters`}>
-          <View testID={`qr-extra-${i}`}>
+          <View testID={`qr-extra-${i}`} style={inset}>
             <QRCode value={value} size={size} />
           </View>
         </Sample>
