@@ -158,9 +158,10 @@ export function mergeTagEdit(fresh: readonly string[], base: readonly string[], 
   return [...kept, ...added];
 }
 
-/** Typed tag text is capped at the stored length. */
+/** Typed tag text is capped at the stored length, in code points as the database counts. */
 export function capTagInput(text: string): string {
-  return text.slice(0, MAX_TAG_LENGTH);
+  const chars = Array.from(text);
+  return chars.length <= MAX_TAG_LENGTH ? text : chars.slice(0, MAX_TAG_LENGTH).join('');
 }
 
 /** Your profile's sentence card. */

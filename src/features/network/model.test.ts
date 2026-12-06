@@ -147,4 +147,11 @@ describe('midSentence (a tag label inside the drafted request)', () => {
       'Hi Sam, I am looking for someone who knows développement web and café. Would you introduce me to someone you know?',
     );
   });
+
+  it('keeps combining marks in a drafted request', () => {
+    expect(fallbackIntroDraft('', 'Sam', ['विकास', 'việt-nam', 'क्षेत्र'])).toBe(
+      'Hi Sam, I am looking for someone who knows विकास, việt nam and क्षेत्र. Would you introduce me to someone you know?',
+    );
+    expect(midSentence('İstanbul'.normalize('NFD'))).toBe('i̇stanbul'.normalize('NFD'));
+  });
 });

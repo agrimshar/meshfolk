@@ -1,10 +1,15 @@
 // Tags are stored and sent lowercase and hyphenated ("angel-investing"), as the AI
 // functions return them. They are shown in sentence case ("Angel investing")
 // everywhere (design decision 24). These functions are the only conversion.
+//
+// What a tag may hold (letters, digits and combining marks of any script, + # . and hyphens)
+// is the tag rule in ./tagRule.ts, which the database and the `ai` function hold too.
+import { MAX_TAG_LENGTH, isTagValid, normalizeTag } from './tagRule';
 
-/** At most 12 tags per person, 30 characters each (handoff, security requirement 9). */
+export { MAX_TAG_LENGTH, isTagValid, normalizeTag };
+
+/** At most 12 tags per person, 30 code points each (handoff, security requirement 9). */
 export const MAX_TAGS = 12;
-export const MAX_TAG_LENGTH = 30;
 
 // Words that sentence case would spoil. The frames write "ML hiring", "ML research",
 // "PyTorch", "SQL", "UX research". Anything not listed here follows plain sentence case.
@@ -35,7 +40,11 @@ const KEEP_CASE: Readonly<Record<string, string>> = {
   vcs: 'VCs',
 };
 
-/** "angel-investing" -> "Angel investing"; "ml-hiring" -> "ML hiring". Display only; never send the result. */
+/**
+ * "angel-investing" -> "Angel investing"; "ml-hiring" -> "ML hiring"; "क्षेत्र-विकास" -> "क्षेत्र विकास"
+ * (marks stay as stored). Display only; never send the result. The capital goes on the first
+ * code point, so a letter outside the BMP ("𐐼" -> "𐐔") is never cut in two.
+ */
 export function formatTag(tag: string): string {
   const words = tag
     .trim()
@@ -47,27 +56,8 @@ export function formatTag(tag: string): string {
     .map((word) => KEEP_CASE[word] ?? word);
   const text = words.join(' ');
   if (!words[0] || KEEP_CASE[words[0].toLowerCase()]) return text;
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-/**
- * What a person typed or the AI returned -> the stored form: "Angel Investing " ->
- * "angel-investing", "Café" -> "café", "C++" -> "c++". The database's rule
- * (private.tags_valid), which the `ai` function also follows: letters of any language, digits
- * and + # . in lowercase, words joined by single hyphens, starting with a letter or digit,
- * at most 30 characters.
- */
-export function normalizeTag(input: string): string {
-  const tag = input
-    .normalize('NFC')
-    .trim()
-    .toLowerCase()
-    .replace(/[\s_]+/g, '-')
-    .replace(/[^\p{L}\p{N}+#.-]/gu, '')
-    .replace(/-+/g, '-')
-    .replace(/^[-+#.]+|-$/g, '');
-  // Counted in characters, as the database counts: never cut a letter outside the BMP in two.
-  return Array.from(tag).slice(0, MAX_TAG_LENGTH).join('').replace(/-$/, '');
+  const first = Array.from(text)[0];
+  return first.toUpperCase() + text.slice(first.length);
 }
 
 /**

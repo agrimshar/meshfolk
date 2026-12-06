@@ -1,11 +1,14 @@
-// The `ai` Edge Function's logic, with no Deno APIs and no imports, so the backend tests can
-// load it directly and drive it with a stubbed OpenRouter (tests/backend/ai-core.test.ts).
-// index.ts wires it to Deno, the caller's session and the database.
+// The `ai` Edge Function's logic, with no Deno APIs, so the backend tests can load it directly
+// and drive it with a stubbed OpenRouter (tests/backend/ai-core.test.ts). Its one import is the
+// tag rule (tagRule.ts, a copy of the app's src/lib/tagRule.ts). index.ts wires it to Deno,
+// the caller's session and the database.
 //
 // Handoff AI rules: AI only turns words into tags and drafts text (rule 1); JSON output is
 // required and validated, and tags that do not exist are rejected (rule 2); only first names
 // and tags are sent, never the graph (rule 3); 4 second timeout (rule 5); the model comes from
 // OPENROUTER_MODEL (rule 6). Nothing here logs content.
+
+import { normalizeTag as storedForm } from './tagRule.ts';
 
 export type AiAction = 'tags_from_bio' | 'tags_from_ask' | 'draft_intro' | 'draft_vouch';
 
@@ -114,19 +117,26 @@ export function parseRequest(body: unknown): AiRequest | null {
 // Output validation
 // ---------------------------------------------------------------------------
 
-// The same rule as private.tags_valid in the database.
-const TAG_PATTERN = /^[\p{Ll}\p{Lo}\p{N}][\p{Ll}\p{Lo}\p{N}+#.]*(-[\p{Ll}\p{Lo}\p{N}+#.]+)*$/u;
-
+/**
+ * A model's tag in its stored form, or null if it is malformed. The stored form is the app's
+ * normalizeTag (the same code: tagRule.ts), so the app, this function and the database
+ * (private.tag_valid) agree on every tag. A model's tag is only tidied, never repaired: case,
+ * NFC, spaces and underscores (as hyphens), and hyphens at the ends. If the stored form would
+ * have to drop or cut anything more (punctuation, an emoji, a mark with no letter before it,
+ * a 31st code point), the tag is malformed and dropped, so no model text becomes a tag that
+ * the model did not write ("Priya's email" is dropped, not stored as "priyas-email").
+ */
 export function normalizeTag(value: unknown): string | null {
   if (typeof value !== 'string') return null;
-  const tag = value
+  const tidied = value
+    .normalize('NFC')
     .trim()
     .toLowerCase()
     .replace(/[\s_]+/g, '-')
-    .replace(/-{2,}/g, '-')
-    .replace(/^-+|-+$/g, '');
-  if (tag.length < 1 || tag.length > 30 || !TAG_PATTERN.test(tag)) return null;
-  return tag;
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+  const tag = storedForm(value);
+  return tag !== '' && tag === tidied ? tag : null;
 }
 
 /**

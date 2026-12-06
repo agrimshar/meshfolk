@@ -1,6 +1,7 @@
 // The `ai` function's rules, run in process against a stubbed OpenRouter (a fake fetch).
 // ai.test.ts runs the same code inside the real edge runtime.
 import { describe, expect, it } from 'vitest';
+import { normalizeTag as appNormalizeTag, isTagValid } from '../../src/lib/tagRule.ts';
 import {
   handle,
   LIMITS,
@@ -136,9 +137,20 @@ describe('the call', () => {
 describe('output validation', () => {
   it('tags_from_bio: normalises, drops malformed and duplicate tags, keeps at most 6', async () => {
     const fake = stub(() => JSON.stringify({
-      tags: ['Pitch Decks', 'pitch_decks', 'storytelling', 42, '', 'no!pe', 'x'.repeat(31), 'a', 'b', 'c', 'd', 'e'],
+      tags: ['Pitch Decks', 'pitch_decks', 'storytelling', 42, '', '💡', 'no!pe', 'x'.repeat(31), 'a', 'b', 'c', 'd', 'e'],
     }));
     expect(await handle(bio, deps(fake.fetch))).toEqual({ status: 'ok', tags: ['pitch-decks', 'storytelling', 'a', 'b', 'c', 'd'] });
+  });
+
+  it('tags_from_bio: tags in scripts with combining marks keep their marks; an emoji makes a tag malformed', async () => {
+    const fake = stub(() => JSON.stringify({ tags: ['विकास', 'Việt Nam'.normalize('NFD'), 'design ❤️', '💡', 'עִבְרִית', 'क्षेत्र'] }));
+    expect(await handle(bio, deps(fake.fetch))).toEqual({ status: 'ok', tags: ['विकास', 'việt-nam', 'עִבְרִית', 'क्षेत्र'] });
+  });
+
+  it('tags_from_ask: a network tag with marks is picked as stored', async () => {
+    const fake = stub(() => '{"tags":["विकास","vikas","क्षेत्र "]}');
+    const networkTags = async () => ['विकास', 'क्षेत्र', 'design'];
+    expect(await handle(ask, deps(fake.fetch, { networkTags }))).toEqual({ status: 'ok', tags: ['विकास', 'क्षेत्र'] });
   });
 
   it('tags_from_ask: tags that do not exist in my network are rejected', async () => {
@@ -217,6 +229,8 @@ describe('output validation', () => {
     expect(normalizeTag('a--b')).toBe('a-b');
     expect(normalizeTag('#hash')).toBeNull();
     expect(normalizeTag('x'.repeat(31))).toBeNull();
+    expect(normalizeTag('💡')).toBeNull();
+    expect(normalizeTag(42)).toBeNull();
   });
 });
 
@@ -299,4 +313,44 @@ describe('timeout', () => {
     expect(elapsed).toBeGreaterThanOrEqual(3900);
     expect(elapsed).toBeLessThan(5000);
   }, 10000);
+});
+
+describe('tag cleaning is the app\'s normalizeTag', () => {
+  const mark = (cp: number) => String.fromCodePoint(cp);
+  // Words a model may write in scripts with marks, and Latin typed decomposed: all well formed.
+  const WELL_FORMED = [
+    'विकास', 'क्षेत्र', 'वेब विकास', 'শিক্ষা', 'தமிழ்', 'ดนตรี', 'น้ำ', 'العَرَبِيَّة', 'עִבְרִית',
+    'Việt Nam'.normalize('NFD'), 'Việt Nam', 'Développement Web', 'Cafe' + mark(0x301), 'ΣΟΦΊΑ', ' -c++- ',
+  ];
+  // What the app repairs (drops a character or cuts) and the function drops as malformed.
+  const MALFORMED = [
+    `${mark(0x93f)}क`, `${mark(0x301)}abc`, '💡 design', 'design ❤️', '1️⃣', '👩‍💻', 'a'.repeat(27) + 'विकास',
+    'a'.repeat(29) + 'कि', 'a'.repeat(28) + 'क्ष', 'x'.repeat(31), '#hash', "Priya's email", '  ', '',
+  ];
+
+  it('gives the same result as the app for the same list, or drops a tag the app would have to repair', () => {
+    for (const typed of WELL_FORMED) {
+      expect(normalizeTag(typed), JSON.stringify(typed)).toBe(appNormalizeTag(typed));
+      expect(appNormalizeTag(typed)).not.toBe('');
+    }
+    expect(normalizeTag('विकास')).toBe('विकास');
+    expect(normalizeTag('Việt Nam'.normalize('NFD'))).toBe('việt-nam');
+    for (const typed of MALFORMED) expect(normalizeTag(typed), JSON.stringify(typed)).toBeNull();
+    // The app keeps what it can of the same text.
+    expect(appNormalizeTag('a'.repeat(27) + 'विकास')).toBe('a'.repeat(27) + 'वि');
+    expect(appNormalizeTag('design ❤️')).toBe('design');
+  });
+
+  it('on every code point, alone and after a letter: the app\'s result or nothing, and every valid NFC tag as it is', () => {
+    const wrong: string[] = [];
+    for (let cp = 0; cp <= 0x10ffff; cp += 1) {
+      if (cp >= 0xd800 && cp <= 0xdfff) continue;
+      for (const typed of [String.fromCodePoint(cp), `a${String.fromCodePoint(cp)}`]) {
+        const tag = normalizeTag(typed);
+        if (tag !== null && tag !== appNormalizeTag(typed)) wrong.push(`differs ${JSON.stringify(typed)}`);
+        if (isTagValid(typed) && typed === typed.normalize('NFC') && tag !== typed) wrong.push(`dropped ${JSON.stringify(typed)}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
 });

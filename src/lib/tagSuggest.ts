@@ -5,12 +5,13 @@
 // fundraising). If that finds fewer than 3, the longest plain words of the sentence fill up
 // ("toronto"). Order follows the sentence. Pure, so it is unit tested.
 //
-// Words are letters of any language (and digits, + and #), so "Développement web et café"
-// gives "développement", never "d" or "veloppement". A word becomes a tag only whole: one
-// longer than a tag may be, or with a combining mark the stored form drops (Devanagari vowel
-// signs, Hebrew points), is not used. Scripts written without spaces (Chinese, Japanese,
-// Thai, Lao, Khmer, Burmese) have no word breaks to split on, so their runs are not used
-// either: the vocabulary still matches, and the person adds the rest.
+// Words are letters and combining marks of any language (and digits, + and #), so
+// "Développement web et café" gives "développement", never "d" or "veloppement", and
+// "वेब विकास" gives "विकास" with its vowel signs. A word becomes a tag only whole: one longer
+// than a tag may be, or one the stored form would change (a character outside the tag rule,
+// a mark with no letter before it), is not used. Scripts written without spaces (Chinese,
+// Japanese, Thai, Lao, Khmer, Burmese) have no word breaks to split on, so their runs are not
+// used either: the vocabulary still matches, and the person adds the rest.
 import { MAX_TAG_LENGTH, normalizeTag } from './tags';
 
 /** Each tag with the word stems that suggest it. A stem matches the start of a word. */
@@ -85,7 +86,7 @@ const STOP_WORDS = new Set(
   ).split(' '),
 );
 
-/** Lowercase words (letters of any language, digits, + and #; "'s" dropped), in order. */
+/** Lowercase words (letters and marks of any language, digits, + and #; "'s" dropped), in order. */
 function words(sentence: string): string[] {
   return sentence
     .normalize('NFC')
@@ -98,7 +99,10 @@ function words(sentence: string): string[] {
 /** Han, kana, Thai, Lao, Burmese, Khmer: scripts written without spaces between words. */
 const NO_SPACES = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
 
-/** A word of the sentence that can be a tag as it is: 5 to 30 characters, nothing dropped. */
+/**
+ * A word of the sentence that can be a tag as it is: 5 to 30 code points, and its stored form
+ * is the word itself (a leading + or # aside, which the stored form drops).
+ */
 function fillWord(word: string, covered: ReadonlySet<string>): boolean {
   const length = Array.from(word).length;
   return (
@@ -106,7 +110,7 @@ function fillWord(word: string, covered: ReadonlySet<string>): boolean {
     length <= MAX_TAG_LENGTH &&
     !STOP_WORDS.has(word) &&
     !/^\d+$/.test(word) &&
-    !/\p{M}/u.test(word) &&
+    normalizeTag(word) === word.replace(/^[+#]+/, '') &&
     !NO_SPACES.test(word) &&
     ![...covered].some((stem) => word.startsWith(stem))
   );

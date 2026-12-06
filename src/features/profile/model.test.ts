@@ -15,6 +15,7 @@ import { closedTips, tipApplies, tipStep } from '../tips/model';
 
 import {
   blockedRow,
+  capTagInput,
   checkNewTag,
   editableTags,
   introducedVM,
@@ -45,6 +46,16 @@ describe('Your profile', () => {
     expect(checkNewTag('Python', ['python']).error).toBe('You already have that tag.');
     expect(checkNewTag('one more', Array.from({ length: 12 }, (_, i) => `t${i}`)).error).toMatch(/up to 12 tags/);
     expect(checkNewTag('  ', [])).toEqual({ tag: null, error: null });
+  });
+  it('adds a tag with combining marks as typed', () => {
+    expect(checkNewTag('वेब विकास', [])).toEqual({ tag: 'वेब-विकास', error: null });
+    expect(checkNewTag('Việt Nam'.normalize('NFD'), ['việt-nam']).error).toBe('You already have that tag.');
+  });
+  it('caps typed tag text at 30 code points, never in the middle of one', () => {
+    expect(capTagInput('a'.repeat(31))).toBe('a'.repeat(30));
+    const deseret = '𐐨'.repeat(31); // 31 code points, 62 UTF-16 units
+    expect(capTagInput(deseret)).toBe('𐐨'.repeat(30));
+    expect(capTagInput('विकास')).toBe('विकास');
   });
   it('suggests AI tags first, then local ones, never one I have, at most three', () => {
     expect(suggestionList(['spark', 'python'], ['data-pipelines', 'mentoring', 'sql'], ['python'])).toEqual([

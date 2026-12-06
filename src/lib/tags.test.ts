@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { suggestTagsFromText } from './tagSuggest';
-import { MAX_TAGS, cleanTags, formatTag, formatTagLine, normalizeTag } from './tags';
+import { MAX_TAGS, cleanTags, formatTag, formatTagLine, isTagValid, normalizeTag } from './tags';
 
 describe('formatTag', () => {
   it.each([
@@ -18,6 +18,17 @@ describe('formatTag', () => {
 
   it('writes a tag line with commas (frame 10)', () => {
     expect(formatTagLine(['product-design', 'branding', 'figma'])).toBe('Product design, Branding, Figma');
+  });
+
+  it('shows tags with combining marks as stored, words split at hyphens', () => {
+    expect(formatTag('क्षेत्र-विकास')).toBe('क्षेत्र विकास');
+    expect(formatTag('việt-nam')).toBe('Việt nam');
+    expect(formatTagLine(['विकास', 'தமிழ்', 'עִבְרִית'])).toBe('विकास, தமிழ், עִבְרִית');
+  });
+
+  it('puts the capital on the first code point, never on half of one', () => {
+    // Deseret: small 𐐼 (U+1043C) has the capital 𐐔 (U+10414), both outside the BMP.
+    expect(formatTag('𐐼𐐯𐑅𐐨𐑉𐐯𐐻')).toBe('𐐔𐐯𐑅𐐨𐑉𐐯𐐻');
   });
 });
 
@@ -56,6 +67,91 @@ describe('normalizeTag and cleanTags', () => {
     expect(cleanTags(['Python', 'python', '', 'SQL'])).toEqual(['python', 'sql']);
     const many = Array.from({ length: 20 }, (_, i) => `tag${i}`);
     expect(cleanTags(many)).toHaveLength(MAX_TAGS);
+  });
+});
+
+describe('normalizeTag in scripts with combining marks', () => {
+  const mark = (cp: number) => String.fromCodePoint(cp);
+  const marks = (text: string) => Array.from(text).filter((c) => /\p{M}/u.test(c)).length;
+
+  // Typed as shown; every mark is kept. Arabic and Hebrew are compared in NFC, the stored form
+  // (NFC puts stacked marks in one canonical order).
+  it.each([
+    ['Devanagari, vowel signs', 'विकास'],
+    ['Devanagari, virama conjunct', 'क्षेत्र'],
+    ['Bengali', 'শিক্ষা'],
+    ['Tamil', 'தமிழ்'],
+    ['Thai, a vowel above', 'ดนตรี'],
+    ['Thai, a tone mark above', 'น้ำ'],
+    ['Arabic with harakat', 'العَرَبِيَّة'],
+    ['Hebrew with niqqud', 'עִבְרִית'],
+  ])('%s: %s is stored whole', (_script, word) => {
+    const stored = normalizeTag(word);
+    expect(stored).toBe(word.normalize('NFC'));
+    expect(marks(stored)).toBe(marks(word.normalize('NFC')));
+    expect(marks(stored)).toBeGreaterThan(0);
+    expect(isTagValid(stored)).toBe(true);
+  });
+
+  it('"विकास" is no longer "वकस", and words still join with one hyphen', () => {
+    expect(normalizeTag('विकास')).not.toBe('वकस');
+    expect(normalizeTag('  वेब   विकास ')).toBe('वेब-विकास');
+    expect(cleanTags(['विकास', 'विकास', 'क्षेत्र'])).toEqual(['विकास', 'क्षेत्र']);
+  });
+
+  it('Vietnamese typed decomposed is the same tag as typed precomposed (NFC)', () => {
+    const decomposed = 'Việt Nam'.normalize('NFD');
+    expect(decomposed).not.toBe('Việt Nam');
+    expect(normalizeTag(decomposed)).toBe('việt-nam');
+    expect(normalizeTag('Việt Nam')).toBe('việt-nam');
+    expect(normalizeTag('việt-nam')).toBe('việt-nam');
+  });
+
+  it('Latin with accents keeps them, precomposed or not', () => {
+    expect(normalizeTag('Développement Web'.normalize('NFD'))).toBe('développement-web');
+    expect(normalizeTag('ÉCOLE')).toBe('école');
+    expect(normalizeTag('Ölförderung')).toBe('ölförderung');
+  });
+
+  it('a mark at the start is dropped (the first character must be a letter or digit)', () => {
+    expect(normalizeTag(`${mark(0x93f)}क`)).toBe('क'); // a vowel sign with no letter before it
+    expect(normalizeTag(`${mark(0x301)}abc`)).toBe('abc');
+    expect(normalizeTag(`-${mark(0x94d)}+abc`)).toBe('abc');
+    expect(normalizeTag(mark(0x301))).toBe('');
+    // isTagValid (and the database) refuse it rather than repair it.
+    expect(isTagValid(`${mark(0x93f)}क`)).toBe(false);
+    expect(isTagValid(`${mark(0x301)}abc`)).toBe(false);
+  });
+
+  it('emoji stay out, with their variation selectors and keycaps, so no tag has an invisible twin', () => {
+    expect(normalizeTag('💡 design')).toBe('design');
+    expect(normalizeTag('design ❤️')).toBe('design'); // U+2764 U+FE0F: the selector goes too
+    expect(normalizeTag('design❤️')).toBe('design');
+    expect(normalizeTag('1️⃣')).toBe('1'); // keycap: 1, U+FE0F, U+20E3
+    expect(normalizeTag('👩‍💻')).toBe('');
+    expect(normalizeTag('👍🏽 ok')).toBe('ok');
+    expect(isTagValid(`design${mark(0xfe0f)}`)).toBe(false);
+    expect(isTagValid(`1${mark(0x20e3)}`)).toBe(false);
+  });
+
+  it('a cut at 30 code points never parts a mark from its letter', () => {
+    // 27 + "विकास" (व ि क ा स) is 32 code points. The 31st is ा, the sign of क: क goes with it.
+    expect(normalizeTag('a'.repeat(27) + 'विकास')).toBe('a'.repeat(27) + 'वि');
+    // 29 + "कि": the 31st is ि, so क goes too.
+    expect(normalizeTag('a'.repeat(29) + 'कि')).toBe('a'.repeat(29));
+    // 28 + "क्ष": the cut falls after the virama, which stays with क (a half form, as typed).
+    expect(normalizeTag('a'.repeat(28) + 'क्ष')).toBe('a'.repeat(28) + 'क्');
+    for (const typed of ['a'.repeat(27) + 'विकास', 'क'.repeat(31), 'कि'.repeat(20)]) {
+      const stored = normalizeTag(typed);
+      expect(Array.from(stored).length).toBeLessThanOrEqual(30);
+      expect(isTagValid(stored)).toBe(true);
+    }
+  });
+
+  it('upper case of any script becomes lower case', () => {
+    expect(normalizeTag('ΣΟΦΊΑ')).toBe('σοφία');
+    expect(normalizeTag('ДИЗАЙН')).toBe('дизайн');
+    expect(isTagValid('Abc')).toBe(false);
   });
 });
 
@@ -130,9 +226,18 @@ describe('suggestTagsFromText in any language (whole words only)', () => {
     expect(suggestTagsFromText(`I know ${word}`)).toEqual([word]);
   });
 
-  it('a word the stored form would change (a combining mark it drops) is not used', () => {
-    // Devanagari vowel signs are marks; the stored form drops them ("विकास" -> "वकस").
-    expect(suggestTagsFromText('मैं वेब विकास सिखाता हूँ')).toEqual([]);
+  it('words with combining marks are words, kept whole with their marks', () => {
+    // "I teach web development": the two longest words, in sentence order.
+    const sentence = 'मैं वेब विकास सिखाता हूँ';
+    const tags = suggestTagsFromText(sentence);
+    expect(tags).toEqual(['विकास', 'सिखाता']);
+    wholeWords(sentence, tags);
+    expect(suggestTagsFromText('אני מלמד עִבְרִית ותכנות')).toContain('עִבְרִית');
+  });
+
+  it('a word the stored form would change is not used (here a mark with no letter before it)', () => {
+    const sentence = `Woodworking and ${String.fromCodePoint(0x301)}sourdough`;
+    expect(suggestTagsFromText(sentence)).toEqual(['woodworking']);
   });
 
   it('scripts written without spaces give no run of words; the vocabulary still matches', () => {
