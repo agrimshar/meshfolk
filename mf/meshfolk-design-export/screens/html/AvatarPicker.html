@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Your profile: change avatar</title>
+
+<link rel="stylesheet" href="meshfolk.css">
+</head>
+<body>
+
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400;500&family=Source+Serif+4:opsz,wght@8..60,600&display=swap">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+</style>
+
+<div class="mf-ground" style="position: relative; width: 390px; height: 844px; box-sizing: border-box; overflow: hidden; padding: 56px 16px 32px; display: flex; flex-direction: column;">
+<div class="mf-topbar"><a class="mf-iconbtn" href="Network.html" aria-label="Back" style="background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none"><svg class="mf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></a><p class="mf-topbar__title">Your profile</p><span></span></div>
+<div style="display: flex; flex-direction: column; align-items: center; margin-top: 16px"><span class="mf-avatar mf-avatar--slate mf-avatar--xl"><img src="../assets/avatar-you.svg" alt=""></span>
+<a class="mf-linkbtn" href="AvatarPicker.html" style="margin-top: 8px"><svg class="mf-icon mf-icon--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></svg>Change avatar</a>
+<h1 class="mf-profile-name" style="margin-top: 4px">Agrim</h1></div>
+<p class="body-strong" style="margin: 24px 0 8px">What people can come to you for</p>
+<a class="mf-edit-card" href="EditSentence.html" style="display: block; text-decoration: none">Help with data pipelines, and honest feedback on hackathon projects.<svg class="mf-icon mf-icon--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"></path><path d="m15 5 4 4"></path></svg></a>
+<p class="body-strong" style="margin: 24px 0 8px">Your tags</p>
+<div class="mf-chips"><button class="mf-chip mf-chip--outline" aria-label="Remove Data engineering">Data engineering <svg class="mf-icon mf-icon--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button><button class="mf-chip mf-chip--outline" aria-label="Remove Hackathons">Hackathons <svg class="mf-icon mf-icon--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button><button class="mf-chip mf-chip--outline" aria-label="Remove Python">Python <svg class="mf-icon mf-icon--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button><a class="mf-chip mf-chip--add" href="AddTag.html"><svg class="mf-icon mf-icon--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>Add</a></div>
+<div style="margin-top: auto">
+<div class="mf-setting" style="flex-direction: column; align-items: flex-start; gap: 0"><span>Signed in with Apple</span><span class="caption mf-quiet">Use the same method on every device</span></div>
+<a class="mf-setting" href="Main.html"><svg class="mf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" x2="9" y1="12" y2="12"></line></svg>Sign out</a>
+</div><div class="mf-scrim" style="position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; justify-content: center">
+<div class="mf-popup" role="dialog"><a class="mf-popup__close" aria-label="Close" href="Tags.html"><svg class="mf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></a>
+<h2 class="mf-popup__title">Pick your monster</h2>
+<p class="mf-popup__body" style="margin: 6px 0 20px">This is how people see you everywhere in meshfolk.</p>
+<div class="mf-avatar-grid"><button class="mf-avatar-pick" aria-pressed="true" aria-label="Monster 1"><span class="mf-avatar mf-avatar--slate mf-avatar--lg"><img src="../assets/avatar-you.svg" alt=""></span></button><button class="mf-avatar-pick" aria-pressed="false" aria-label="Monster 2"><span class="mf-avatar mf-avatar--pine mf-avatar--lg"><img src="../assets/avatar-sam.svg" alt=""></span></button><button class="mf-avatar-pick" aria-pressed="false" aria-label="Monster 3"><span class="mf-avatar mf-avatar--fog mf-avatar--lg"><img src="../assets/avatar-priya.svg" alt=""></span></button><button class="mf-avatar-pick" aria-pressed="false" aria-label="Monster 4"><span class="mf-avatar mf-avatar--mist mf-avatar--lg"><img src="../assets/avatar-ari.svg" alt=""></span></button><button class="mf-avatar-pick" aria-pressed="false" aria-label="Monster 5"><span class="mf-avatar mf-avatar--fog mf-avatar--lg"><img src="../assets/avatar-mae.svg" alt=""></span></button><button class="mf-avatar-pick" aria-pressed="false" aria-label="Monster 6"><span class="mf-avatar mf-avatar--slate mf-avatar--lg"><img src="../assets/avatar-omar.svg" alt=""></span></button><button class="mf-avatar-pick" aria-pressed="false" aria-label="Monster 7"><span class="mf-avatar mf-avatar--pine mf-avatar--lg"><img src="../assets/avatar-jun.svg" alt=""></span></button><button class="mf-avatar-pick" aria-pressed="false" aria-label="Monster 8"><span class="mf-avatar mf-avatar--mist mf-avatar--lg"><img src="../assets/avatar-lena.svg" alt=""></span></button></div>
+<div class="mf-popup__actions" style="margin-top: 24px"><a class="mf-btn mf-btn--block" href="Tags.html">Save</a></div>
+</div>
+</div>
+</div>
+
+
+</body>
+</html>
