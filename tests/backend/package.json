@@ -5,7 +5,8 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "seed": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON seed-dev.ts"
+    "seed": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON seed-dev.ts",
+    "seed:review": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON seed-review.ts"
   },
   "devDependencies": {
     "@supabase/supabase-js": "^2.120.0",
