@@ -4,7 +4,14 @@
 // How: a small vocabulary maps common words and phrases to tags ("raised two seed rounds" ->
 // fundraising). If that finds fewer than 3, the longest plain words of the sentence fill up
 // ("toronto"). Order follows the sentence. Pure, so it is unit tested.
-import { normalizeTag } from './tags';
+//
+// Words are letters of any language (and digits, + and #), so "Développement web et café"
+// gives "développement", never "d" or "veloppement". A word becomes a tag only whole: one
+// longer than a tag may be, or with a combining mark the stored form drops (Devanagari vowel
+// signs, Hebrew points), is not used. Scripts written without spaces (Chinese, Japanese,
+// Thai, Lao, Khmer, Burmese) have no word breaks to split on, so their runs are not used
+// either: the vocabulary still matches, and the person adds the rest.
+import { MAX_TAG_LENGTH, normalizeTag } from './tags';
 
 /** Each tag with the word stems that suggest it. A stem matches the start of a word. */
 const VOCABULARY: readonly (readonly [tag: string, stems: readonly string[]])[] = [
@@ -78,13 +85,31 @@ const STOP_WORDS = new Set(
   ).split(' '),
 );
 
-/** Lowercase words (letters, digits, apostrophes dropped), in order. */
+/** Lowercase words (letters of any language, digits, + and #; "'s" dropped), in order. */
 function words(sentence: string): string[] {
   return sentence
+    .normalize('NFC')
     .toLowerCase()
-    .replace(/['’]s\b/g, '')
-    .split(/[^a-z0-9+#]+/)
+    .replace(/['’]s(?![\p{L}\p{M}\p{N}])/gu, '')
+    .split(/[^\p{L}\p{M}\p{N}+#]+/u)
     .filter(Boolean);
+}
+
+/** Han, kana, Thai, Lao, Burmese, Khmer: scripts written without spaces between words. */
+const NO_SPACES = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+
+/** A word of the sentence that can be a tag as it is: 5 to 30 characters, nothing dropped. */
+function fillWord(word: string, covered: ReadonlySet<string>): boolean {
+  const length = Array.from(word).length;
+  return (
+    length >= 5 &&
+    length <= MAX_TAG_LENGTH &&
+    !STOP_WORDS.has(word) &&
+    !/^\d+$/.test(word) &&
+    !/\p{M}/u.test(word) &&
+    !NO_SPACES.test(word) &&
+    ![...covered].some((stem) => word.startsWith(stem))
+  );
 }
 
 /**
@@ -129,15 +154,9 @@ export function suggestTagsFromText(
 
   // Too few: fill with the sentence's own longer words, longest first, kept in sentence order.
   if (out.length < Math.min(3, max)) {
-    const candidates = tokens.filter(
-      (w) =>
-        w.length >= 5 &&
-        !STOP_WORDS.has(w) &&
-        !/^\d+$/.test(w) &&
-        ![...covered].some((stem) => w.startsWith(stem)),
-    );
-    const unique = [...new Set(candidates)];
-    const longest = [...unique].sort((a, b) => b.length - a.length).slice(0, Math.min(3, max) - out.length);
+    const unique = [...new Set(tokens.filter((w) => fillWord(w, covered)))];
+    const size = (w: string) => Array.from(w).length;
+    const longest = [...unique].sort((a, b) => size(b) - size(a)).slice(0, Math.min(3, max) - out.length);
     for (const w of unique) if (longest.includes(w)) add(w);
   }
   return out;

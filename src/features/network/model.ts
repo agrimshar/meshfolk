@@ -196,10 +196,17 @@ export function askCountLine(mutualName: string, count: number | null): string {
   return count === null ? picks : `${mutualName} knows ${countPeople(count)} who can help. ${picks}`;
 }
 
-/** "Fundraising" -> "fundraising" for use mid-sentence; acronyms ("ML hiring") stay. */
-function midSentence(label: string): string {
+/**
+ * "Fundraising" -> "fundraising", "Développement web" -> "développement web" for use
+ * mid-sentence; acronyms ("ML hiring", "iOS") stay. Letters of any language; counted in
+ * characters, so a letter outside the BMP is never cut in two.
+ */
+export function midSentence(label: string): string {
   const first = label.split(' ')[0] ?? '';
-  return first.length > 1 && /^[A-Z][a-z0-9]*$/.test(first) ? label.charAt(0).toLowerCase() + label.slice(1) : label;
+  const head = Array.from(first)[0] ?? '';
+  return Array.from(first).length > 1 && /^\p{Lu}[\p{Ll}\p{M}\p{N}]*$/u.test(first)
+    ? head.toLowerCase() + label.slice(head.length)
+    : label;
 }
 
 /**

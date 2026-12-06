@@ -86,3 +86,58 @@ describe('suggestTagsFromText (the fallback when AI is unavailable)', () => {
     expect(suggestTagsFromText('Woodworking and sourdough baking').length).toBeGreaterThan(0);
   });
 });
+
+describe('suggestTagsFromText in any language (whole words only)', () => {
+  /** Every suggestion is one whole word of the sentence, or a vocabulary tag. */
+  const wholeWords = (sentence: string, tags: string[], vocabulary: string[] = []) => {
+    const words = sentence.normalize('NFC').toLowerCase().split(/[^\p{L}\p{M}\p{N}+#]+/u);
+    for (const tag of tags) expect(words.includes(tag) || vocabulary.includes(tag), tag).toBe(true);
+  };
+
+  it('"Développement web et café" gives "développement", never a cut word', () => {
+    const sentence = 'Développement web et café';
+    const tags = suggestTagsFromText(sentence);
+    expect(tags).toEqual(['développement']);
+    wholeWords(sentence, tags);
+    // The same sentence typed with combining accents (NFD) gives the same tag.
+    expect(suggestTagsFromText(sentence.normalize('NFD'))).toEqual(['développement']);
+  });
+
+  it('accented words fill up after the vocabulary, in sentence order', () => {
+    const sentence = 'Je suis développeuse mobile à Montréal';
+    expect(suggestTagsFromText(sentence)).toEqual(['mobile', 'développeuse', 'montréal']);
+    const german = 'Ich helfe bei Buchhaltung und Steuern für Startups in München';
+    const tags = suggestTagsFromText(german);
+    expect(tags).toEqual(['startups', 'buchhaltung', 'steuern']);
+    wholeWords(german, tags, ['startups']);
+  });
+
+  it('Cyrillic and Greek words are words', () => {
+    expect(suggestTagsFromText('Помогаю с дизайном и брендингом')).toEqual(['помогаю', 'дизайном', 'брендингом']);
+    expect(suggestTagsFromText('Βοηθάω με σχεδιασμό ιστοσελίδων')).toEqual(['βοηθάω', 'σχεδιασμό', 'ιστοσελίδων']);
+  });
+
+  it('never cuts a word: one longer than 30 characters is not used', () => {
+    const sentence = 'Ich arbeite bei der Donaudampfschifffahrtsgesellschaftskapitän';
+    const tags = suggestTagsFromText(sentence);
+    expect(tags).toEqual(['arbeite']);
+    wholeWords(sentence, tags);
+  });
+
+  it('counts characters, not UTF-16 units: a 16-letter word outside the BMP is kept whole', () => {
+    const word = '𐐨𐐯𐑅𐐨𐑉𐐯𐐻𐐨𐐯𐑅𐐨𐑉𐐯𐐻𐐨𐐯'.slice(0, 32); // 16 Deseret letters, 32 units
+    expect(Array.from(word)).toHaveLength(16);
+    expect(suggestTagsFromText(`I know ${word}`)).toEqual([word]);
+  });
+
+  it('a word the stored form would change (a combining mark it drops) is not used', () => {
+    // Devanagari vowel signs are marks; the stored form drops them ("विकास" -> "वकस").
+    expect(suggestTagsFromText('मैं वेब विकास सिखाता हूँ')).toEqual([]);
+  });
+
+  it('scripts written without spaces give no run of words; the vocabulary still matches', () => {
+    expect(suggestTagsFromText('我在多伦多教陶艺课程')).toEqual([]);
+    expect(suggestTagsFromText('ฉันสอนการออกแบบเว็บไซต์')).toEqual([]);
+    expect(suggestTagsFromText('我教 Python 和 design')).toEqual(['python', 'design']);
+  });
+});

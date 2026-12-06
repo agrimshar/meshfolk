@@ -167,9 +167,24 @@ export interface ChatMessage {
   content: string;
 }
 
+// The one shape accepted besides plain JSON: optional white space, one Markdown code fence
+// (three backticks, optionally "json", then a line break) that holds the whole answer, a
+// line break, three backticks, optional white space. White space is JSON's own (space, tab,
+// line feed, carriage return). Prose around the fence, a second fence, "```JSON", "~~~",
+// four backticks or a fence on one line are refused.
+const FENCED = /^[ \t\r\n]*```(?:json)?[ \t]*\r?\n([\s\S]*)\r?\n```[ \t\r\n]*$/;
+
+/** The body of a fenced answer, or the content as it is (then JSON.parse decides). */
+export function unfence(content: string): string {
+  const match = FENCED.exec(content);
+  if (!match || match[1].includes('```')) return content;
+  return match[1];
+}
+
 /**
- * One chat completion that must return a JSON object. null on any failure: no key or model
- * configured, timeout, HTTP error, or an answer that is not a JSON object.
+ * One chat completion that must return a JSON object (plain, or in one code fence: unfence).
+ * null on any failure: no key or model configured, timeout, HTTP error, or an answer that is
+ * not a JSON object.
  */
 export async function callModel(config: ModelConfig, messages: ChatMessage[]): Promise<unknown | null> {
   if (!config.apiKey || !config.model) return null;
@@ -193,7 +208,7 @@ export async function callModel(config: ModelConfig, messages: ChatMessage[]): P
     const data = (await response.json()) as { choices?: { message?: { content?: unknown } }[] };
     const content = data.choices?.[0]?.message?.content;
     if (typeof content !== 'string') return null;
-    const parsed: unknown = JSON.parse(content);
+    const parsed: unknown = JSON.parse(unfence(content));
     return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed : null;
   } catch {
     return null;

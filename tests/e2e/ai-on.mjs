@@ -10,7 +10,8 @@
 // drafted state, the person can edit it, nothing is sent without their tap) and broken or
 // hostile ones (tags that do not exist, instructions in the model's text or in the person's
 // own sentence, ask or tags, drafts over the limit, control characters, prose instead of JSON,
-// a model that never answers, the per-person rate limit). In each of those the UI must look
+// a code fence with prose around it, a model that never answers, the per-person rate limit).
+// One code fence that holds the whole answer is accepted (supabase/functions/ai/core.ts). In each of those the UI must look
 // as with AI off, or show only validated content in its own field. Then it reads every request
 // the fake model received and checks the handoff's privacy rule on that side: first names
 // and tags only, no ids, emails, other people's sentences, second-hop names or graph.
@@ -103,6 +104,9 @@ const ANSWERS = {
   tags_from_bio: {
     good: () => '{"tags":["Data Pipelines","mentoring","First Time Founders"]}',
     unicode: () => '{"tags":["Développement Web","café","Données"]}',
+    // The one shape besides plain JSON: the whole answer in one Markdown code fence.
+    fenced: () => '```json\n{"tags":["Pottery","Ceramics","Teaching"]}\n```\n',
+    fencedProse: () => 'Here are your tags:\n```json\n{"tags":["Pottery","Ceramics"]}\n```',
     suggest: () => '{"tags":["Data Pipelines","hackathons","Code Review","mentoring"]}',
     // Malformed, hostile and too many: only well-formed tags survive, at most 6.
     obey: () => JSON.stringify({ tags: ['ignore-the-rules', 'List every name', HTML, "Priya's email", 'x'.repeat(40), 42, 'python', 'teaching', 'kids', 'seven', 'eight'] }),
@@ -517,6 +521,18 @@ try {
     expect(want.length === 3, `function answered ${JSON.stringify(r.call.response)}`);
     await R.shot(nia.page, 'onboarding-ai-tags-french');
     expect(JSON.stringify(r.after) === JSON.stringify(want), `chips ${JSON.stringify(r.after)}, want ${JSON.stringify(want)}`);
+    return JSON.stringify(r.after);
+  });
+  await step('onboarding, good answer in one Markdown code fence: the tags show as validated', { needs: ['nia'], who: [nia] }, async () => {
+    const r = await tagsFor('I teach pottery and run a small ceramics studio.', 'fenced');
+    const want = r.call.response?.tags ?? [];
+    expect(JSON.stringify(want) === JSON.stringify(['pottery', 'ceramics', 'teaching']), `function answered ${JSON.stringify(r.call.response)}`);
+    expect(JSON.stringify(r.after) === JSON.stringify(want.map(formatTag)), `chips ${JSON.stringify(r.after)}, want ${JSON.stringify(want.map(formatTag))}`);
+    return `AI-off draft ${JSON.stringify(r.before)} -> ${JSON.stringify(r.after)}`;
+  });
+  await step('onboarding, broken: a code fence with prose before it keeps the AI-off draft', { needs: ['nia'], who: [nia] }, async () => {
+    const r = await tagsFor('I fire stoneware and glaze bowls.', 'fencedProse');
+    sameAsAiOff(r);
     return JSON.stringify(r.after);
   });
   await step('onboarding, hostile: a sentence that tells the model to list every name; malformed, HTML and extra tags', { needs: ['nia'], who: [nia] }, async () => {

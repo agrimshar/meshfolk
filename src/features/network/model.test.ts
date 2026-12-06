@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { NetworkContact, SearchResult } from '@/lib/api.types';
 
-import { askCountLine, bloom, fallbackIntroDraft, mergeSearch, peopleRows, searchVM } from './model';
+import { askCountLine, bloom, fallbackIntroDraft, mergeSearch, midSentence, peopleRows, searchVM } from './model';
 
 const contact = (over: Partial<NetworkContact> & Pick<NetworkContact, 'id' | 'first_name'>): NetworkContact => ({
   avatar: 1,
@@ -118,5 +118,33 @@ describe('Ask popup words', () => {
       'Hi Sam, would you introduce me to someone who can help with this? I need a lawyer.',
     );
     expect(fallbackIntroDraft('', 'Sam', [])).toBe('Hi Sam, ');
+  });
+});
+
+describe('midSentence (a tag label inside the drafted request)', () => {
+  it('lowercases a capitalised first word in any language', () => {
+    expect(midSentence('Fundraising')).toBe('fundraising');
+    expect(midSentence('Développement web')).toBe('développement web');
+    expect(midSentence('Éducation')).toBe('éducation');
+    expect(midSentence('E\u0301ducation')).toBe('e\u0301ducation');
+    expect(midSentence('Ölförderung')).toBe('ölförderung');
+    expect(midSentence('Дизайн')).toBe('дизайн');
+    expect(midSentence('Σχεδιασμός')).toBe('σχεδιασμός');
+    expect(midSentence('Web3')).toBe('web3');
+  });
+
+  it('keeps acronyms, mixed case and single letters', () => {
+    for (const label of ['ML hiring', 'AI', 'iOS', 'PyTorch', 'UX research', 'A', 'É']) expect(midSentence(label)).toBe(label);
+  });
+
+  it('never cuts a letter outside the BMP in two', () => {
+    // Deseret: capital 𐐔 (U+10414) lowercases to 𐐼 (U+1043C).
+    expect(midSentence('𐐔𐐯𐑅𐐨𐑉𐐯𐐻')).toBe('𐐼𐐯𐑅𐐨𐑉𐐯𐐻');
+  });
+
+  it('gives a plain drafted request from accented tags', () => {
+    expect(fallbackIntroDraft('', 'Sam', ['développement-web', 'café'])).toBe(
+      'Hi Sam, I am looking for someone who knows développement web and café. Would you introduce me to someone you know?',
+    );
   });
 });

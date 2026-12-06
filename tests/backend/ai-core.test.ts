@@ -8,6 +8,7 @@ import {
   parseRequest,
   promptFor,
   TIMEOUT_MS,
+  unfence,
   type AiRequest,
   type Deps,
 } from '../../supabase/functions/ai/core.ts';
@@ -216,6 +217,72 @@ describe('output validation', () => {
     expect(normalizeTag('a--b')).toBe('a-b');
     expect(normalizeTag('#hash')).toBeNull();
     expect(normalizeTag('x'.repeat(31))).toBeNull();
+  });
+});
+
+describe('an answer in one Markdown code fence', () => {
+  const tags = '{"tags":["Pitch Decks","storytelling"]}';
+  const fenced = (body: string) => '```json\n' + body + '\n```';
+
+  it('is accepted when the fence holds the whole answer, with optional "json" and white space around', async () => {
+    const good = [
+      fenced(tags),
+      '```\n' + tags + '\n```',
+      ' \n\t' + fenced(tags) + '\n \t',
+      '```json \t\n' + tags + '\n```',
+      '```json\r\n' + tags + '\r\n```\r\n',
+      '```json\n\n  ' + tags + '  \n\n```',
+    ];
+    for (const reply of good) {
+      const fake = stub(() => reply);
+      expect(await handle(bio, deps(fake.fetch)), JSON.stringify(reply)).toEqual({ status: 'ok', tags: ['pitch-decks', 'storytelling'] });
+    }
+    const draft = stub(() => fenced('{"text":"  Agrim is careful and kind.  "}'));
+    expect(await handle(vouch, deps(draft.fetch))).toEqual({ status: 'ok', text: 'Agrim is careful and kind.' });
+  });
+
+  it('is refused in any looser shape', async () => {
+    const bad = [
+      'Here are your tags:\n' + fenced(tags), // prose before
+      fenced(tags) + '\nHope this helps!', // prose after
+      fenced(tags) + '\n' + fenced(tags), // two fences
+      '```JSON\n' + tags + '\n```', // "json" only in lower case
+      '```js\n' + tags + '\n```', // another language
+      '```json5\n' + tags + '\n```',
+      '~~~json\n' + tags + '\n~~~', // tildes
+      '````json\n' + tags + '\n````', // four backticks
+      '```json ' + tags + ' ```', // a fence on one line
+      '```json\n' + tags + '```', // closing fence not on its own line
+      '```json\n' + tags + '\n  ```', // closing fence indented
+      '```json\n' + tags, // never closed
+      tags + '\n```', // never opened
+      '```json\n```', // empty
+      ' ' + fenced(tags), // white space that JSON does not allow
+      fenced('{"tags":["design"],"note":"```"}'), // a fence inside the body
+    ];
+    for (const reply of bad) {
+      const fake = stub(() => reply);
+      expect(await handle(bio, deps(fake.fetch)), JSON.stringify(reply)).toEqual({ status: 'unavailable' });
+    }
+  });
+
+  it('is validated as strictly as plain JSON', async () => {
+    for (const body of ['["design"]', '{"tags":"design"}', '{"labels":["design"]}', '{"tags":[]}', 'design', '']) {
+      const fake = stub(() => fenced(body));
+      expect(await handle(bio, deps(fake.fetch)), body).toEqual({ status: 'unavailable' });
+    }
+    const textBad = stub(() => fenced('{"text":42}'));
+    expect(await handle(intro, deps(textBad.fetch))).toEqual({ status: 'unavailable' });
+    const long = stub(() => fenced(JSON.stringify({ text: 'x'.repeat(LIMITS.draftIntro + 1) })));
+    expect(await handle(intro, deps(long.fetch))).toEqual({ status: 'unavailable' });
+    const refine = stub(() => fenced('{"tags":["crypto","fundraising"]}'));
+    expect(await handle(ask, deps(refine.fetch))).toEqual({ status: 'ok', tags: ['fundraising'] });
+  });
+
+  it('unfence returns anything else unchanged', () => {
+    expect(unfence(tags)).toBe(tags);
+    expect(unfence(fenced(tags))).toBe(tags);
+    expect(unfence('prose')).toBe('prose');
   });
 });
 
