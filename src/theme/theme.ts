@@ -1,0 +1,116 @@
+// The typed theme: Cream (light) and Olive night (dark). Built from tokens.generated.ts
+// (do not edit that file; run `npm run design:sync`) plus the few values the design uses
+// that are not tokens, each with its source.
+//
+// Read it with useTheme() from @/theme. Components never contain a hex value or a font
+// name: everything comes from here.
+import { durations, easings, springs } from './motion';
+import { blurTokens, colorTokens, radiusTokens, shadowTokens, spaceTokens } from './tokens.generated';
+import { MAX_FONT_SCALE, textVariants } from './type';
+
+export type ColorScheme = 'light' | 'dark';
+
+/** Colours that the design uses but tokens.json does not name. */
+const extraColors = {
+  light: {
+    /** Camera screens (Scan, Camera access off) ground: Scan.html, CameraOff.html. Dark in both themes. */
+    cameraGround: '#14170d',
+    /** Icon on the solid accent send button: meshfolk.css .mf-iconbtn--solid. */
+    onAccent: '#f3f7f7',
+  },
+  dark: {
+    cameraGround: '#14170d',
+    onAccent: '#f3f7f7',
+  },
+} as const;
+
+export type ColorToken = keyof (typeof colorTokens)['light'] | keyof (typeof extraColors)['light'];
+export type Colors = Record<ColorToken, string>;
+
+/** Spacing scale, named after the tokens: space[4] is `space-4` (16px). */
+export type SpaceStep = keyof typeof spaceTokens;
+export const space = Object.fromEntries(
+  Object.entries(spaceTokens).map(([k, v]) => [Number(k), v]),
+) as { [K in SpaceStep as K extends `${infer N extends number}` ? N : never]: number };
+
+/** Radii: sm 12, md 16, lg 24, xl 36, pill 999. */
+export const radius = radiusTokens;
+
+/** Layout facts from the design README and the 390 by 844 frames. */
+export const layout = {
+  /** The frames are drawn at this size. */
+  frame: { width: 390, height: 844 },
+  /**
+   * The frames assume an iPhone with a 47px status bar and a 34px home indicator.
+   * Screen pads `designValue + max(0, deviceInset - designInset)`, so a frame's padding
+   * is kept exactly on web and grows only where a device inset is taller.
+   */
+  designInsets: { top: 47, bottom: 34 },
+  /** Web and tablets: the phone layout in a column this wide, centred on `surface`. */
+  phoneColumn: 430,
+  /** Minimum touch target (space-12). */
+  minTouch: spaceTokens['12'],
+  tabBar: {
+    height: 64,
+    /** Distance from the left and right screen edges (space-6). */
+    sideInset: spaceTokens['6'],
+    /** Distance from the bottom of the frame (Meet.html: bottom 28px). */
+    bottom: 28,
+  },
+  /** End padding of lists that scroll under the tab bar (.mf-scroll, .mf-people-list). */
+  tabBarClearance: 132,
+  /** Web only: the fade at the top and bottom of lists under the tab bar (.mf-scroll mask-image). A mask, not a visible gradient. */
+  listFadeMask:
+    'linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - 168px), transparent calc(100% - 72px))',
+  /** Network: the "All people" pill sits this far from the bottom of the frame (.mf-allpeople). */
+  allPeopleBottom: 108,
+  /** Composer floats this far from the bottom (chat HTML: bottom 28px) and the thread ends this far above (padding-bottom 108px). */
+  composerBottom: 28,
+  composerClearance: 108,
+} as const;
+
+/** Lucide icons: 24px, 1.75 stroke, round caps (README, Icons). */
+export const icon = {
+  size: { md: 24, sm: 18, close: 20, empty: 36 },
+  strokeWidth: 1.75,
+} as const;
+
+function buildTheme(scheme: ColorScheme) {
+  const colors: Colors = { ...colorTokens[scheme], ...extraColors[scheme] };
+  const shadow = shadowTokens[scheme];
+  const ring = `0 0 0 1px ${colors.outline}`;
+  return {
+    scheme,
+    colors,
+    type: textVariants,
+    maxFontScale: MAX_FONT_SCALE,
+    space,
+    radius,
+    layout,
+    icon,
+    motion: { durations, easings, springs },
+    /**
+     * Glass recipe (Glass README): fill + backdrop blur + lit top edge + 1px ring,
+     * plus shadow-float when it floats over scrolling content. Strings are CSS
+     * box-shadow syntax, which React Native 0.88 (`boxShadow`) and the web both read.
+     */
+    glass: {
+      blurRadius: blurTokens.glass,
+      /** Backdrop filter on web, exactly as meshfolk.css. */
+      webBackdropFilter: `blur(${blurTokens.glass}px) saturate(160%)`,
+      /** expo-blur tint on iOS. */
+      blurTint: scheme === 'dark' ? ('dark' as const) : ('light' as const),
+      edge: shadow.edge,
+      ring,
+      ringAndFloat: `${ring}, ${shadow.float}`,
+    },
+    shadow,
+  };
+}
+
+export const themes = {
+  light: buildTheme('light'),
+  dark: buildTheme('dark'),
+} as const;
+
+export type Theme = ReturnType<typeof buildTheme>;

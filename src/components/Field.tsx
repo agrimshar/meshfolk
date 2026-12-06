@@ -1,0 +1,253 @@
+import {
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentRef,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+} from 'react';
+import { Platform, TextInput, View, type LayoutChangeEvent, type TextInputProps } from 'react-native';
+
+import { useTheme, type ColorToken } from '@/theme';
+
+import { Icon } from './Icon';
+import { icons } from './icons';
+import { Text } from './Text';
+
+/**
+ * Where people type (.mf-field, .mf-field--line, .mf-field--draft in .mf-draft,
+ * .mf-field__hint). No label above a field: the screen headline is the label, and
+ * `accessibilityLabel` says it to screen readers. Never a red border.
+ *
+ * Shape: minHeight 56 (space-14), padding 16, `radius-md`, text <Text variant="body">
+ * size (16/24) in on-surface, placeholder in on-surface-variant, no focus outline.
+ * Multiline: minHeight = rows x 24 + 32, textAlignVertical top, grows with the text.
+ *
+ * `variant`:
+ * - filled (.mf-field): `surface-container-high`. Onboarding name and sentence (02, 03).
+ * - line (.mf-field--line): `surface-container` with an inset 1.5px `on-surface` ring.
+ *   In popups: Ask message (20, rows 4), Add a tag (44, single line), Edit sentence
+ *   (45, rows 3), Report note (39, rows 2). With `drafted` it also shows the draft's
+ *   pencil (same place and size; `on-surface-variant`, opacity 0.6) and paddingRight 48:
+ *   the Ask message (20) is drafted text. Background, ring and text colour stay.
+ * - draft (.mf-field--draft in .mf-draft): `secondary-container` with
+ *   on-secondary-container text, paddingRight 48, and icons.edit at 18px
+ *   (on-secondary-container, opacity 0.6) absolute top 16 right 16. While `drafted` is
+ *   true the tint shows; the parent sets drafted=false on the first keystroke and the
+ *   field becomes `filled`. The Vouch note (23).
+ *
+ * Hint row (.mf-field__hint), under the field, 8px above, a row with 4px gap:
+ * <Text variant="caption" color="onSurfaceVariant">{hint}</Text>; with `showCount`
+ * the row is space-between with "{length} / {maxLength}" on the right ("68 / 120").
+ * `error` replaces the hint text, in `error` colour, and is announced (role alert).
+ *
+ * Accessibility labels from the frames, word for word: "First name",
+ * "What can people come to you for", "Tag", "Your message to Sam, drafted for you. Edit
+ * anything.", "Your note to Priya, drafted for you. Edit or clear it.",
+ * "Anything else we should know (optional)".
+ *
+ * Used by: 02-OnbName, 03-OnbBio, 20-AskSheet, 23-VouchConfirm, 39-ReportSheet,
+ * 44-AddTag, 45-EditSentence, 61-AskSheetDark.
+ */
+export type FieldProps = Pick<
+  TextInputProps,
+  | 'autoFocus'
+  | 'autoCapitalize'
+  | 'autoComplete'
+  | 'autoCorrect'
+  | 'keyboardType'
+  | 'secureTextEntry'
+  | 'returnKeyType'
+  | 'onSubmitEditing'
+  | 'textContentType'
+  | 'placeholder'
+  | 'onBlur'
+  | 'onFocus'
+  | 'submitBehavior'
+> & {
+  /** The input itself, to move focus to it (the next field after Return). React 19: a plain prop. */
+  ref?: Ref<TextInputRef>;
+  value: string;
+  onChangeText: (text: string) => void;
+  accessibilityLabel: string;
+  /** @default 'filled' */
+  variant?: 'filled' | 'line' | 'draft';
+  /** draft: the text is still the untouched draft. line: the text is drafted for the person (shows the pencil). */
+  drafted?: boolean;
+  multiline?: boolean;
+  /** Visible lines for multiline. @default 1 */
+  rows?: number;
+  hint?: string;
+  error?: string;
+  maxLength?: number;
+  /** Show "{length} / {maxLength}" at the right of the hint row. Needs maxLength. */
+  showCount?: boolean;
+};
+
+export type TextInputRef = ComponentRef<typeof TextInput>;
+
+/** One text line of the body type (16/24): rows x this + 2 x padding is a field's height. */
+const LINE = 24;
+
+/**
+ * Web only: a textarea does not grow with its text (iOS and Android multiline inputs do).
+ * Measures the content after every change and returns the height to set, or undefined
+ * on native. Shared with Composer.
+ */
+export function useWebAutoGrow(ref: RefObject<TextInputRef | null>, value: string, enabled: boolean) {
+  const web = Platform.OS === 'web' && enabled;
+  const [height, setHeight] = useState<number | undefined>(undefined);
+  const [width, setWidth] = useState(0);
+
+  useLayoutEffect(() => {
+    if (!web) return;
+    const node = ref.current as unknown as HTMLTextAreaElement | null;
+    if (!node?.style) return;
+    const inline = node.style.height;
+    node.style.height = '0px';
+    const next = node.scrollHeight;
+    node.style.height = inline;
+    setHeight(next);
+  }, [web, ref, value, width]);
+
+  /** Pass to the input's onLayout: a new width can re-wrap the text. */
+  const onLayout = (e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width);
+  return { height: web ? height : undefined, onLayout };
+}
+
+export function Field({
+  value,
+  onChangeText,
+  accessibilityLabel,
+  variant = 'filled',
+  drafted = false,
+  multiline = false,
+  rows = 1,
+  hint,
+  error,
+  maxLength,
+  showCount = false,
+  autoFocus,
+  autoCapitalize,
+  autoComplete,
+  autoCorrect,
+  keyboardType,
+  secureTextEntry,
+  returnKeyType,
+  onSubmitEditing,
+  textContentType,
+  placeholder,
+  onBlur,
+  onFocus,
+  submitBehavior,
+  ref,
+}: FieldProps): ReactNode {
+  const theme = useTheme();
+  const inputRef = useRef<TextInputRef>(null);
+  useImperativeHandle(ref, () => inputRef.current as TextInputRef, []);
+  const grow = useWebAutoGrow(inputRef, value, multiline);
+
+  // A draft that has been edited is a plain filled field.
+  const look: 'filled' | 'line' | 'draft' = variant === 'draft' && !drafted ? 'filled' : variant;
+  const textColor: ColorToken = look === 'draft' ? 'onSecondaryContainer' : 'onSurface';
+  // The pencil shows on a draft, and on a drafted line field (Ask message).
+  const pencil: ColorToken | null =
+    look === 'draft' ? 'onSecondaryContainer' : look === 'line' && drafted ? 'onSurfaceVariant' : null;
+  const minHeight = multiline ? rows * LINE + 2 * theme.space[4] : theme.space[14];
+
+  const counting = showCount && maxLength !== undefined;
+  const message = error || hint;
+
+  return (
+    <View>
+      <View
+        style={{
+          borderRadius: theme.radius.md,
+          backgroundColor: theme.colors[
+            look === 'draft' ? 'secondaryContainer' : look === 'line' ? 'surfaceContainer' : 'surfaceContainerHigh'
+          ],
+          boxShadow: look === 'line' ? `inset 0 0 0 1.5px ${theme.colors.onSurface}` : undefined,
+        }}
+      >
+        <TextInput
+          ref={inputRef}
+          value={value}
+          onChangeText={onChangeText}
+          accessibilityLabel={accessibilityLabel}
+          placeholder={placeholder}
+          placeholderTextColor={theme.colors.onSurfaceVariant}
+          multiline={multiline}
+          maxLength={maxLength}
+          autoFocus={autoFocus}
+          autoCapitalize={autoCapitalize}
+          autoComplete={autoComplete}
+          autoCorrect={autoCorrect}
+          keyboardType={keyboardType}
+          secureTextEntry={secureTextEntry}
+          returnKeyType={returnKeyType}
+          onSubmitEditing={onSubmitEditing}
+          submitBehavior={submitBehavior}
+          textContentType={textContentType}
+          onBlur={onBlur}
+          onFocus={onFocus}
+          maxFontSizeMultiplier={theme.maxFontScale}
+          onLayout={multiline ? grow.onLayout : undefined}
+          style={[
+            theme.type.body,
+            {
+              color: theme.colors[textColor],
+              minHeight,
+              height: grow.height,
+              padding: theme.space[4],
+              paddingRight: pencil ? theme.space[12] : theme.space[4],
+              borderRadius: theme.radius.md,
+              // The design draws no focus outline on a field.
+              outlineStyle: 'solid',
+              outlineWidth: 0,
+            },
+            multiline ? { textAlignVertical: 'top' } : null,
+          ]}
+        />
+        {pencil ? (
+          <View
+            pointerEvents="none"
+            style={{ position: 'absolute', top: theme.space[4], right: theme.space[4], opacity: 0.6 }}
+          >
+            <Icon icon={icons.edit} size="sm" color={pencil} />
+          </View>
+        ) : null}
+      </View>
+      {message || counting ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: counting ? 'space-between' : 'flex-start',
+            gap: theme.space[1],
+            marginTop: theme.space[2],
+          }}
+        >
+          {message ? (
+            <Text
+              variant="caption"
+              color={error ? 'error' : 'onSurfaceVariant'}
+              accessibilityRole={error ? 'alert' : undefined}
+              style={{ flexShrink: 1 }}
+            >
+              {message}
+            </Text>
+          ) : (
+            <View />
+          )}
+          {counting ? (
+            <Text variant="caption" color="onSurfaceVariant">
+              {`${value.length} / ${maxLength}`}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}

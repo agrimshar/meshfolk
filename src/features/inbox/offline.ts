@@ -1,0 +1,37 @@
+// Queued answers: Vouch, Pass, Accept, Ignore (handoff: "Answers and messages queue and send
+// on reconnect"). Imported once by src/lib/offline.ts.
+import type { Uuid } from '@/lib/api.types';
+import { api } from '@/lib/backend';
+import { offlineKeys, registerOfflineMutation } from '@/lib/offlineQueue';
+import { queryClient } from '@/lib/query';
+import { queryKeys } from '@/lib/queryKeys';
+
+export type VouchVariables = { request_id: Uuid; target_id: Uuid; note: string };
+export type PassVariables = { request_id: Uuid };
+export type RespondVariables = { request_id: Uuid; accept: boolean };
+
+// After an Accept the target has a new group chat and a new introduced contact (the same
+// lists the intro_accepted notification refreshes for the other two, src/lib/realtime.ts).
+function refreshRequests(alsoChats: boolean) {
+  void queryClient.invalidateQueries({ queryKey: queryKeys.inbox });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.pastRequests });
+  if (alsoChats) {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.chats });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.network });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.searchAll });
+  }
+}
+
+registerOfflineMutation<void, VouchVariables>(offlineKeys.submitVouch, (v) => api.submitVouch(v), {
+  onSettled: () => refreshRequests(false),
+});
+
+registerOfflineMutation<void, PassVariables>(offlineKeys.passOnRequest, (v) => api.passOnRequest(v.request_id), {
+  onSettled: () => refreshRequests(false),
+});
+
+registerOfflineMutation<{ conversation_id: Uuid | null }, RespondVariables>(
+  offlineKeys.respondToIntro,
+  (v) => api.respondToIntro(v.request_id, v.accept),
+  { onSettled: (_data, _error, v) => refreshRequests(v.accept) },
+);

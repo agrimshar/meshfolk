@@ -1,0 +1,59 @@
+import type { ReactNode, Ref } from 'react';
+import { Platform, ScrollView, type ScrollViewInstance, type ScrollViewProps, type ViewStyle } from 'react-native';
+
+import { useTheme } from '@/theme';
+
+/**
+ * A vertical ScrollView for tab screens whose content scrolls under the floating tab bar
+ * (.mf-scroll, .mf-people-list). Use it for Inbox (busy), All people and Past requests.
+ *
+ * - flex 1, minHeight 0.
+ * - Bleeds to the screen edges: marginHorizontal = -16 (the Screen's padX), and the
+ *   content gets paddingHorizontal `padX`: 16 for card lists (Inbox, Past requests),
+ *   24 for plain rows on the ground (All people).
+ * - contentContainerStyle paddingBottom = theme.layout.tabBarClearance (132), so the last
+ *   row rests fully above the bar.
+ * - Fade (web only): style { maskImage: theme.layout.listFadeMask, WebkitMaskImage: same }
+ *   (cast through ViewStyle like Glass's webBackdrop). Native: no fade; the glass bar
+ *   is enough.
+ * - showsVerticalScrollIndicator false. keyboardShouldPersistTaps "handled".
+ * - All other ScrollView props pass through (refreshControl, onScroll).
+ * - `ref` reaches the React Native ScrollView (scrollTo, scrollToEnd). React 19: a plain prop.
+ * For a list longer than about 50 rows use a FlatList with the same margins, padding
+ * and mask instead (All people with many people).
+ *
+ * Used by: 08-People, 30-InboxBusy.
+ */
+export type TabScrollViewProps = Omit<ScrollViewProps, 'contentContainerStyle' | 'style'> & {
+  children: ReactNode;
+  /** @default 16 */
+  padX?: 16 | 24;
+  /** Space above the list, as drawn (All people: 16). @default 0 */
+  marginTop?: number;
+  /** The ScrollView underneath, for `scrollTo` and `scrollToEnd`. */
+  ref?: Ref<ScrollViewInstance>;
+};
+
+export function TabScrollView({ children, padX = 16, marginTop = 0, ref, ...rest }: TabScrollViewProps) {
+  const theme = useTheme();
+  return (
+    <ScrollView
+      ref={ref}
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      {...rest}
+      style={[
+        { flex: 1, minHeight: 0, marginHorizontal: -theme.space[4], marginTop },
+        Platform.OS === 'web' ? fadeMask(theme.layout.listFadeMask) : null,
+      ]}
+      contentContainerStyle={{ paddingHorizontal: padX, paddingBottom: theme.layout.tabBarClearance }}
+    >
+      {children}
+    </ScrollView>
+  );
+}
+
+/** Web only: react-native-web passes mask-image through to CSS (with the -webkit- prefix). */
+function fadeMask(mask: string): ViewStyle {
+  return { maskImage: mask, WebkitMaskImage: mask } as unknown as ViewStyle;
+}

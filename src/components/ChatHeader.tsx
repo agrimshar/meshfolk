@@ -1,0 +1,106 @@
+import { useRouter } from 'expo-router';
+import type { ReactNode } from 'react';
+import { Pressable, View } from 'react-native';
+
+import { useTheme } from '@/theme';
+
+import { Avatar } from './Avatar';
+import { AvatarStack } from './AvatarStack';
+import { focusRing } from './Button';
+import { IconButton } from './IconButton';
+import { icons } from './icons';
+import { Text } from './Text';
+
+/**
+ * The header of a chat (DirectChat.html, HelloChat.html, GroupChat.html). Render it as
+ * the first child of <Screen top={56} padX={0}>.
+ *
+ * Layout: a row, 12px gap, centred vertically, padding 0 16px 12px.
+ * 1. Glass IconButton icons.back, "Back", `onBack` (default router.back()).
+ * 2. Direct chat (one face): <Avatar size="md" face={faces[0]} />, then a column:
+ *    `title` as <Text variant="bodyStrong">, `subtitle` (if any) as
+ *    <Text variant="caption" color="onSurfaceVariant"> ("Met in person, just now").
+ *    Not pressable. No More button (the design has none on a direct chat).
+ * 3. Group chat (two faces): one pressable area (.mf-chat-head, flex 1, 12px gap) holding
+ *    <AvatarStack faces={faces} /> and the same title/subtitle column, `onPressTitle`
+ *    opens the Introduced contact screen ("Tapping the chat header opens the other
+ *    person's Introduced contact screen"). Accessibility: role button, label
+ *    "{title}, {subtitle}". Then a plain IconButton icons.more "More" calling `onMore`.
+ *
+ * Titles from the frames: "Sam" (direct), "Agrim and Sam" with "Intro by Sam, 3 people"
+ * (group, seen by Priya), "Priya and Sam" (group, seen by Agrim).
+ *
+ * Used by: 13-DirectChat, 18-HelloChat, 26-GroupChat, 33-GroupChatAgrim, 41-ChatMenu,
+ * 42-ChatMenuAgrim, 49-MessageFailed, 57-GroupChatDark.
+ */
+export type ChatHeaderProps = {
+  title: string;
+  subtitle?: string;
+  /** The other members' avatar faces: one for a direct chat, two for a group chat. */
+  faces: number[];
+  /** Group chat only: opens the Introduced contact screen. */
+  onPressTitle?: () => void;
+  /** Group chat only: opens the chat menu popup. */
+  onMore?: () => void;
+  onBack?: () => void;
+};
+
+export function ChatHeader({ title, subtitle, faces, onPressTitle, onMore, onBack }: ChatHeaderProps): ReactNode {
+  const theme = useTheme();
+  const router = useRouter();
+  const back = onBack ?? (() => router.back());
+  const isGroup = faces.length > 1;
+  const gap = theme.space[3];
+
+  const names = (
+    <View style={{ flexShrink: 1, minWidth: 0 }}>
+      <Text variant="bodyStrong" numberOfLines={1}>
+        {title}
+      </Text>
+      {subtitle ? (
+        <Text variant="caption" color="onSurfaceVariant" numberOfLines={1}>
+          {subtitle}
+        </Text>
+      ) : null}
+    </View>
+  );
+
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap,
+        paddingHorizontal: theme.space[4],
+        paddingBottom: theme.space[3],
+      }}
+    >
+      <IconButton icon={icons.back} accessibilityLabel="Back" onPress={back} />
+      {isGroup ? (
+        <>
+          <Pressable
+            onPress={onPressTitle}
+            accessibilityRole="button"
+            accessibilityLabel={subtitle ? `${title}, ${subtitle}` : title}
+            style={(state) => [
+              { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap },
+              focusRing(theme, (state as { focused?: boolean }).focused),
+              { opacity: state.pressed ? 0.7 : 1 },
+            ]}
+          >
+            <AvatarStack faces={faces} />
+            {names}
+          </Pressable>
+          <IconButton icon={icons.more} variant="plain" accessibilityLabel="More" onPress={onMore ?? noop} />
+        </>
+      ) : (
+        <>
+          {faces.length > 0 ? <Avatar size="md" face={faces[0]} /> : null}
+          {names}
+        </>
+      )}
+    </View>
+  );
+}
+
+const noop = () => {};

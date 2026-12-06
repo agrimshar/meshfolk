@@ -1,0 +1,33 @@
+import type { LucideIcon } from 'lucide-react-native';
+
+import { useTheme, type ColorToken } from '@/theme';
+
+import { decorativeSvg } from './decorative';
+
+export type { LucideIcon };
+
+export type IconProps = {
+  /** A Lucide icon component from src/components/icons.ts. */
+  icon: LucideIcon;
+  /** md 24 (default, .mf-icon), sm 18 (.mf-icon--sm: chips, hints, status pills, link buttons), close 20 (popup close), empty 36 (.mf-empty__icon). */
+  size?: 'md' | 'sm' | 'close' | 'empty';
+  /** Colour token. @default 'onSurface' */
+  color?: ColorToken;
+};
+
+/**
+ * A Lucide icon at the design's size and stroke: 24px, 1.75 stroke, round caps
+ * (design README, Icons). Decorative: the control that holds it carries the
+ * accessibility label.
+ */
+export function Icon({ icon: LucideComponent, size = 'md', color = 'onSurface' }: IconProps) {
+  const theme = useTheme();
+  return (
+    <LucideComponent
+      size={theme.icon.size[size]}
+      color={theme.colors[color]}
+      strokeWidth={theme.icon.strokeWidth}
+      {...decorativeSvg}
+    />
+  );
+}
