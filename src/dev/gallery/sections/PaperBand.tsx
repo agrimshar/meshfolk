@@ -7,7 +7,7 @@ import { defineSection } from '../types';
 function PaperBandSection() {
   return (
     <View style={{ height: 220, overflow: 'hidden' }}>
-      <PaperBand tearY={120} clipY={60} />
+      <PaperBand tearY={120} />
     </View>
   );
 }

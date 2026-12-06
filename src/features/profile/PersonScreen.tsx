@@ -1,11 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, {
-  useAnimatedScrollHandler,
-  useSharedValue,
-  type ScrollHandlerProcessed,
-} from 'react-native-reanimated';
 
 import {
   Avatar,
@@ -32,6 +27,7 @@ import { useTheme } from '@/theme';
 
 import { usePerson, type PersonModel, type PersonVM } from './hooks';
 import { ProfileMenuPopup } from './popups/ProfileMenuPopup';
+import { ProfileScroll } from './ProfileScroll';
 import { ProfileLoading, ProfileProblem } from './states';
 
 /** Frame 2.4: the avatar (hero, 128) sits in a 5px ring of the page colour; the torn edge crosses it at 69% of its height from its top. */
@@ -48,8 +44,9 @@ const ASK_FLEX = 1.15;
  * 60-PersonSheetDark; menu 38, report 39, block 40). Route: app/person/[id].tsx, outside
  * the tabs (no tab bar). An introduced contact's id goes on to /intro/<id> (usePerson).
  *
- * <Screen top 56, bottom 40, padX 16>: the torn PaperBand (first child, in every state; it
- * moves with the scroll), glass Back and More, then a scrolling column (their avatar, hero
+ * <Screen top 56, bottom 40, padX 16>: the torn PaperBand (in every state), glass Back and
+ * More, which move with the scrolling column in one <ProfileScroll> (nothing stays at the
+ * top; owner, 2026-12-06). The column (their avatar, hero
  * size, in a ring of the page colour; the serif name, "Met in person, Nov 12", their tags
  * with shared ones filled, "Come to Sam for" with their sentence in an outlined card when
  * they have one, "Sam can introduce you" (an outlined card with three decorative discs)), then
@@ -74,27 +71,30 @@ export function PersonScreen() {
   const request = usePopupSwitch(requestId);
   const { space } = useTheme();
   const frame = useFrameInsets();
-  const scrollY = useSharedValue(0);
-  const onScroll = useAnimatedScrollHandler((e) => {
-    scrollY.value = e.contentOffset.y;
-  });
-  const clipY = frame.top(56) + space[12];
-  const tearY = clipY + space[1] + RING + avatarSizes.hero * TEAR_AT;
+  // The head is 48 tall; the avatar's ring starts 4 under it.
+  const tearY = frame.top(56) + space[12] + space[1] + RING + avatarSizes.hero * TEAR_AT;
+  const header = <Header m={m} showMore={m.status === 'ready' && m.person !== null} />;
 
   let body: ReactNode;
   if (m.status === 'ready' && m.person) {
-    body = <PersonBody m={m} person={m.person} onScroll={onScroll} onAsked={setRequestId} />;
+    body = <PersonBody m={m} person={m.person} tearY={tearY} header={header} onAsked={setRequestId} />;
   } else if (m.status === 'unavailable' || m.status === 'error') {
-    body = <ProfileProblem text={m.error ?? ''} onRetry={m.status === 'error' ? m.retry : undefined} />;
+    body = (
+      <Still tearY={tearY} header={header}>
+        <ProfileProblem text={m.error ?? ''} onRetry={m.status === 'error' ? m.retry : undefined} />
+      </Still>
+    );
   } else {
     // Loading, or an introduced contact on its way to /intro/<id>.
-    body = <ProfileLoading />;
+    body = (
+      <Still tearY={tearY} header={header}>
+        <ProfileLoading />
+      </Still>
+    );
   }
 
   return (
     <Screen top={56} bottom={40}>
-      <PaperBand tearY={tearY} clipY={clipY} scrollY={scrollY} />
-      <Header m={m} showMore={m.status === 'ready' && m.person !== null} />
       {body}
 
       {popup.mounted === 'menu' ? (
@@ -139,6 +139,17 @@ export function PersonScreen() {
   );
 }
 
+/** A state that does not scroll (loading, not available): the band and the head at rest, then the state. */
+function Still({ tearY, header, children }: { tearY: number; header: ReactNode; children: ReactNode }) {
+  return (
+    <>
+      <PaperBand tearY={tearY} />
+      {header}
+      {children}
+    </>
+  );
+}
+
 /** .mf-profile-head: glass Back (a chevron, as drawn) and glass More, space-between. */
 function Header({ m, showMore }: { m: PersonModel; showMore: boolean }) {
   return (
@@ -152,19 +163,21 @@ function Header({ m, showMore }: { m: PersonModel; showMore: boolean }) {
 function PersonBody({
   m,
   person,
-  onScroll,
+  tearY,
+  header,
   onAsked,
 }: {
   m: PersonModel;
   person: PersonVM;
-  onScroll: ScrollHandlerProcessed;
+  tearY: number;
+  header: ReactNode;
   onAsked: (requestId: string) => void;
 }) {
   const theme = useTheme();
   const { space } = theme;
   return (
     <>
-      <Animated.ScrollView onScroll={onScroll} scrollEventThrottle={16} style={styles.fill} showsVerticalScrollIndicator={false}>
+      <ProfileScroll tearY={tearY} header={header}>
         <View
           style={{
             alignSelf: 'center',
@@ -220,7 +233,7 @@ function PersonBody({
             />
           </View>
         ) : null}
-      </Animated.ScrollView>
+      </ProfileScroll>
 
       {m.messageError ? (
         <Text

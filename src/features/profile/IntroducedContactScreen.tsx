@@ -1,7 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
-import Animated, { useAnimatedScrollHandler, useSharedValue, type ScrollHandlerProcessed } from 'react-native-reanimated';
 
 import {
   Avatar,
@@ -20,6 +19,7 @@ import {
 import { useTheme } from '@/theme';
 
 import { useIntroducedContact, type IntroducedContactModel, type IntroducedVM } from './hooks';
+import { ProfileScroll } from './ProfileScroll';
 import { ProfileLoading, ProfileProblem } from './states';
 
 /** Frame 2.6: the torn edge crosses the avatar at 69% of its height from its top. */
@@ -31,7 +31,9 @@ const TEAR_AT = 0.69;
  * header and from All people. A met contact's id goes on to /person/<id>
  * (useIntroducedContact).
  *
- * <Screen top 56, bottom 32, padX 16>: the torn PaperBand (first child, in every state), plain Back, then a scrolling column (the face with
+ * <Screen top 56, bottom 32, padX 16>: the torn PaperBand (in every state) and plain Back,
+ * which move with the scrolling column in one <ProfileScroll> (nothing stays at the top;
+ * owner, 2026-12-06). The column (the face with
  * the dashed ring, the serif name, "Introduced by Sam", their tags centred with shared
  * ones filled, "Not connected yet"), then "Open group chat" (the one filled button),
  * pinned to the bottom. No sentence: introduced contacts show name, face and tags only.
@@ -47,46 +49,61 @@ export function IntroducedContactScreen() {
   const m = useIntroducedContact(id);
   const { space } = useTheme();
   const frame = useFrameInsets();
-  const scrollY = useSharedValue(0);
-  const onScroll = useAnimatedScrollHandler((e) => {
-    scrollY.value = e.contentOffset.y;
-  });
   // Back (48) and 8px above the avatar, then 69% of the avatar.
-  const clipY = frame.top(56) + space[12];
-  const tearY = clipY + space[2] + avatarSizes.xl * TEAR_AT;
+  const tearY = frame.top(56) + space[12] + space[2] + avatarSizes.xl * TEAR_AT;
+  const header = <ScreenHeader kind="back-plain" onBack={m.back} />;
 
   let body: ReactNode;
   if (m.status === 'ready' && m.contact) {
-    body = <ContactBody m={m} contact={m.contact} onScroll={onScroll} />;
+    body = <ContactBody m={m} contact={m.contact} tearY={tearY} header={header} />;
   } else if (m.status === 'unavailable' || m.status === 'error') {
-    body = <ProfileProblem text={m.error ?? ''} onRetry={m.status === 'error' ? m.retry : undefined} />;
+    body = (
+      <Still tearY={tearY} header={header}>
+        <ProfileProblem text={m.error ?? ''} onRetry={m.status === 'error' ? m.retry : undefined} />
+      </Still>
+    );
   } else {
     // Loading, or a met contact on its way to /person/<id>.
-    body = <ProfileLoading />;
+    body = (
+      <Still tearY={tearY} header={header}>
+        <ProfileLoading />
+      </Still>
+    );
   }
 
   return (
     <Screen top={56} bottom={32}>
-      <PaperBand tearY={tearY} clipY={clipY} scrollY={scrollY} />
-      <ScreenHeader kind="back-plain" onBack={m.back} />
       {body}
     </Screen>
+  );
+}
+
+/** A state that does not scroll (loading, not available): the band and Back at rest, then the state. */
+function Still({ tearY, header, children }: { tearY: number; header: ReactNode; children: ReactNode }) {
+  return (
+    <>
+      <PaperBand tearY={tearY} />
+      {header}
+      {children}
+    </>
   );
 }
 
 function ContactBody({
   m,
   contact,
-  onScroll,
+  tearY,
+  header,
 }: {
   m: IntroducedContactModel;
   contact: IntroducedVM;
-  onScroll: ScrollHandlerProcessed;
+  tearY: number;
+  header: ReactNode;
 }) {
   const { space } = useTheme();
   return (
     <>
-      <Animated.ScrollView onScroll={onScroll} scrollEventThrottle={16} style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+      <ProfileScroll tearY={tearY} header={header}>
         <View style={{ alignItems: 'center', marginTop: space[2] }}>
           <Avatar face={contact.face} size="xl" weakTie />
           <Text variant="profileName" align="center" accessibilityRole="header" style={{ marginTop: space[4] }}>
@@ -108,7 +125,7 @@ function ContactBody({
         <View style={{ marginTop: space[6], paddingBottom: space[4] }}>
           <NoteCard outlined icon={icons.notConnected} title={contact.note.title} sub={contact.note.sub} />
         </View>
-      </Animated.ScrollView>
+      </ProfileScroll>
       {contact.openChatLabel ? (
         <Button
           label={contact.openChatLabel}

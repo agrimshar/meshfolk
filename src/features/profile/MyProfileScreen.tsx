@@ -1,5 +1,4 @@
 import { View } from 'react-native';
-import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 
 import {
   AddChip,
@@ -9,7 +8,6 @@ import {
   EditCard,
   icons,
   LinkButton,
-  PaperBand,
   Screen,
   ScreenHeader,
   SegmentedControl,
@@ -23,6 +21,7 @@ import { useReplayTour } from '@/features/tour/hooks';
 import { useTheme } from '@/theme';
 
 import { useMyProfileScreen, useProfileAddTag } from './hooks';
+import { ProfileScroll } from './ProfileScroll';
 import { AddTagPopup } from './popups/AddTagPopup';
 import { AvatarPickerPopup } from './popups/AvatarPickerPopup';
 import { DeleteAccountPopup } from './popups/DeleteAccountPopup';
@@ -42,8 +41,9 @@ const appearanceIcons = {
  * Your profile (14-Tags, 62-TagsDark; popups 43 to 45). Route: app/profile.tsx, outside the
  * tabs (no tab bar).
  *
- * <Screen top 56, padX 16>: the torn PaperBand (first child, moves with the scroll), the top
- * bar ("Your profile", plain Back), then a scrolling column: avatar (xl) in a 5px ring of
+ * <Screen top 56, padX 16> holding one <ProfileScroll>: the torn PaperBand, the top bar
+ * ("Your profile", plain Back) and the column move together, nothing stays at the top
+ * (owner, 2026-12-06). The column: avatar (xl) in a 5px ring of
  * the page colour, "Change avatar", the serif name, "What people can come to you
  * for" and the sentence card, "Your tags" with removable chips and the dashed Add (gone
  * at 12 tags), the error line of a failed removal, "Appearance" with the full width
@@ -66,25 +66,16 @@ export function MyProfileScreen() {
   const popup = usePopupSwitch(m.popup);
   const { space } = theme;
   const frame = useFrameInsets();
-  const scrollY = useSharedValue(0);
-  const onScroll = useAnimatedScrollHandler((e) => {
-    scrollY.value = e.contentOffset.y;
-  });
-  const clipY = frame.top(56) + space[12];
-  const tearY = clipY + space[4] + RING + avatarSizes.xl * TEAR_AT;
+  // The top bar is 48 tall; the avatar's ring starts 16 under it.
+  const tearY = frame.top(56) + space[12] + space[4] + RING + avatarSizes.xl * TEAR_AT;
   const appearanceSegments = m.appearance.segments.map((s) => ({ ...s, icon: appearanceIcons[s.key] }));
 
   return (
     <Screen top={56} bottom={0}>
-      <PaperBand tearY={tearY} clipY={clipY} scrollY={scrollY} />
-      <ScreenHeader kind="topbar" title={m.title} onBack={m.back} />
-      <Animated.ScrollView
-        onScroll={onScroll}
-        scrollEventThrottle={16}
-        style={{ flex: 1 }}
+      <ProfileScroll
+        tearY={tearY}
+        header={<ScreenHeader kind="topbar" title={m.title} onBack={m.back} />}
         contentContainerStyle={{ flexGrow: 1, paddingBottom: space[8] }}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
       >
         <View style={{ alignItems: 'center', marginTop: space[4] }}>
           <View style={{ padding: RING, backgroundColor: theme.colors.surface, borderRadius: theme.radius.pill }}>
@@ -135,7 +126,7 @@ export function MyProfileScreen() {
           <SettingRow icon={icons.signOut} label={m.signOutLabel} onPress={m.signOut} />
           <SettingRow icon={icons.deleteAccount} danger label={m.deleteAccountLabel} onPress={m.openDeleteAccount} />
         </View>
-      </Animated.ScrollView>
+      </ProfileScroll>
 
       {popup.mounted === 'avatar' ? <AvatarPickerPopup visible={popup.visible} onClose={m.closePopup} /> : null}
       {popup.mounted === 'sentence' ? <EditSentencePopup visible={popup.visible} onClose={m.closePopup} /> : null}
