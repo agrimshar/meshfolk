@@ -14,7 +14,7 @@ export type IsoDateTime = string;
 /**
  * Every failed call throws an ApiError with one of these codes. They are generic on purpose:
  * none says whether a person, token, request or block exists.
- * - unauthenticated: no session, or it expired. Sign in again.
+ * - unauthenticated: no session, it expired, or its account was deleted. Sign in again.
  * - needs_profile:   signed in but onboarding is not finished (no profile row yet).
  * - invalid_input:   the caller's own input broke a size or format limit.
  * - rate_limited:    too many requests, messages, reports or live QR codes; try later.

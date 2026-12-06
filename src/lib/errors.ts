@@ -34,6 +34,8 @@ export type ErrorContext =
   | 'profile'
   | 'report'
   | 'block'
+  /** Delete account (needs the server; never queued). */
+  | 'account'
   /** Loading a list (inbox, chats, network, search). */
   | 'load';
 
@@ -94,6 +96,7 @@ const NOT_ALLOWED: Record<ErrorContext, ShownError> = {
   profile: { title: null, message: GENERIC_LINE },
   report: { title: null, message: GENERIC_LINE },
   block: { title: null, message: GENERIC_LINE },
+  account: { title: null, message: GENERIC_LINE },
   load: { title: null, message: GENERIC_LINE },
 };
 

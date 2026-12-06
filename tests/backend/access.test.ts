@@ -15,9 +15,9 @@ const FUNCTIONS_ONLY = Object.keys(FUNCTIONS_ONLY_OWNER);
 
 // The app's API. A function added to `public` later must be added here on purpose.
 const AUTHENTICATED_API = [
-  'block_user', 'create_intro_request', 'create_qr_token', 'dismiss_tips', 'get_blocked', 'get_chat',
-  'get_chats', 'get_inbox', 'get_network', 'get_past_requests', 'get_profile', 'get_tips',
-  'get_vouch_candidates', 'leave_conversation', 'mark_read', 'open_direct_chat', 'pass_on_request',
+  'block_user', 'create_intro_request', 'create_qr_token', 'delete_account', 'dismiss_tips', 'get_blocked',
+  'get_chat', 'get_chats', 'get_inbox', 'get_my_profile', 'get_network', 'get_past_requests', 'get_profile',
+  'get_tips', 'get_vouch_candidates', 'leave_conversation', 'mark_read', 'open_direct_chat', 'pass_on_request',
   'redeem_qr_token', 'report_user', 'respond_to_intro', 'search_network', 'set_muted', 'set_typing',
   'submit_vouch', 'unblock_user', 'update_profile',
 ];

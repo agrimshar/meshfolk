@@ -8,7 +8,8 @@
 // A fourth (Dev) joins later through a code link, for the checks that need someone new.
 // Then the ten steps, then: the tap budget, confirmations, first-time tips, the /c/<token>
 // link, AI switched off, closed requests and Past requests, leave, report and block, and
-// light and dark screenshots.
+// light and dark screenshots. Last, a fifth (Mira) meets Sam, is introduced to Agrim, and
+// deletes her account; the checks after it read her devices' and the others' screens.
 //
 // Prints one line per check (PASS, FAIL with the reason, SKIP with why), saves numbered
 // screenshots and results.json into --out (default: a new folder in the OS temp folder), and
@@ -1273,6 +1274,258 @@ try {
     expect(!(await metContact(dev, ids.agrim)) && !(await metContact(agrim, ids.dev)), 'a connection exists after "Not now"');
     expect(!(await agrim.seen("You're connected with Dev")), 'Agrim sees Connected');
     await R.shot(dev.page, 'product-dev-after-not-now');
+  });
+
+  // ── Delete account: Mira (new, used nowhere else) meets Sam, is introduced to Agrim, has a
+  //    direct chat with Sam and a group chat with both, and a second device. She deletes her
+  //    account from Your profile. Then: she is on Sign in, her second device ends there too,
+  //    and Sam's and Agrim's screens drop her (within a minute with no reload, and at once
+  //    after one). Last, because it removes a person the other steps would read.
+  const mira = mk('Mira');
+  everyone.push(mira);
+  await mira.open();
+  const miraGroupLine = `Hello both, Mira here. (${stamp})`;
+  const miraDirectLine = `Hi Sam, thanks for the chat today. (${stamp})`;
+  const onboardingPaths = ['/name', '/sentence', '/tags'];
+  await step('delete account: Mira signs up and onboards (tag "ceramics")', { who: [mira], key: 'signup-mira' }, async () => {
+    await signUpAndOnboard(mira, { sentence: 'I teach pottery and run a small ceramics studio.', want: ['ceramics'], drop: ['design', 'fundraising'] }, R);
+    ids.mira = (await mira.session())?.userId;
+    expect(ids.mira, 'no session after onboarding');
+    return `id ${ids.mira}`;
+  });
+  await step('delete account: Mira scans Sam\'s code; both show Connected', { needs: ['signup-mira', 's1'], who: [mira, sam], key: 'mira-met' }, async () => {
+    await scanCode(mira, sam, camFile);
+    expect(await sam.waitSeen("You're connected with Mira", 20000), 'Sam never saw "You\'re connected with Mira"');
+    await mira.closePopups();
+    await sam.closePopups();
+    // Her first Network visit shows its tip: close it here, not in the counted taps below.
+    await mira.goto('/network', { ready: () => mira.seen('All people') });
+    if (await waitFor(() => mira.tipShowing(), { timeout: 4000 })) await mira.tap(mira.button('Got it'), 'Got it');
+  });
+  await step('delete account: Agrim asks Sam for "ceramics", Sam vouches for Mira, Mira accepts; she writes in the group chat', { needs: ['mira-met', 's2'], who: [agrim, sam, mira], key: 'mira-group' }, async () => {
+    await askSam('ceramics');
+    await freshInbox(sam, 'Agrim asks for an introduction');
+    expect(await sam.waitSeen('Mira', 8000), 'Mira is not a candidate');
+    await sam.tap(sam.button('Vouch for Mira'), 'Vouch');
+    const confirm = sam.page.getByRole('dialog').filter({ visible: true });
+    await confirm.first().waitFor({ timeout: 8000 });
+    state.miraVouchNote = await confirm.getByRole('textbox').first().inputValue().catch(() => '');
+    await sam.tap(confirm.getByRole('button', { name: 'Vouch for Agrim', exact: true }), 'Vouch for Agrim');
+    await freshInbox(mira, 'Sam vouches for Agrim');
+    await mira.tap(mira.button('Accept'), 'Accept');
+    expect(await waitFor(async () => mira.path().startsWith('/chat/'), { timeout: 15000 }), `no chat after Accept: ${mira.path()}`);
+    state.miraGroup = mira.path().split('/')[2];
+    await sendMessage(mira, miraGroupLine);
+    await agrim.goto(`/chat/${state.miraGroup}`, { ready: () => agrim.seen(miraGroupLine) });
+    return `group chat ${state.miraGroup}; Sam's note: "${state.miraVouchNote}"`;
+  });
+  await step('delete account: Mira and Sam have a direct chat', { needs: ['mira-met'], who: [mira, sam], key: 'mira-chat' }, async () => {
+    await mira.goto(`/person/${ids.sam}`, { ready: () => mira.seen('Sam') });
+    await mira.tap(mira.button('Message'), 'Message');
+    expect(await waitFor(async () => mira.path().startsWith('/chat/'), { timeout: 10000 }), `Mira at ${mira.path()}`);
+    state.miraSamChat = mira.path().split('/')[2];
+    expect(state.miraSamChat !== state.miraGroup, 'opened the group chat, not a direct chat');
+    await sendMessage(mira, miraDirectLine);
+    await sam.goto(`/chat/${state.miraSamChat}`, { ready: () => sam.seen(miraDirectLine) });
+  });
+  const mira2 = new Person({ browser, name: 'Mira', email: mira.email, password, base, env, dark: true, label: 'mira-device2' });
+  everyone.push(mira2);
+  await mira2.open();
+  await step('delete account: Mira signs in on a second device (dark)', { needs: ['signup-mira'], who: [mira2], key: 'mira-d2' }, async () => {
+    await signIn(mira2);
+    await mira2.goto('/network', { ready: () => mira2.seen('All people') });
+    expect(await mira2.waitSeen('Sam', 10000), 'Sam missing on device 2');
+  });
+  await step('delete account: "Delete account" under "Sign out" and its confirm, light and dark (compare with 14-Tags, 62-TagsDark, 40-BlockConfirm)', { needs: ['signup-mira', 'mira-d2'], who: [mira, mira2] }, async () => {
+    const notes = [];
+    for (const p of [mira, mira2]) {
+      const scheme = p.dark ? 'dark' : 'light';
+      await p.goto('/profile', { ready: () => p.seen('Delete account') });
+      await sleep(1200);
+      const signOutBox = await p.text('Sign out').first().boundingBox();
+      const deleteBox = await p.text('Delete account').first().boundingBox();
+      expect(deleteBox.y > signOutBox.y, `"Delete account" is not under "Sign out" (${scheme})`);
+      expect(Math.abs(deleteBox.x - signOutBox.x) <= 1, `labels not aligned (${scheme}): Sign out x ${signOutBox.x}, Delete account x ${deleteBox.x}`);
+      await R.shot(p.page, `product-mira-profile-delete-row-${scheme}`);
+      await p.tap(p.button('Delete account'), 'Delete account');
+      expect(await p.waitSeen('Delete your account?', 5000), `no "Delete your account?" (${scheme})`);
+      const dlg = p.page.getByRole('dialog').filter({ visible: true }).filter({ hasText: 'Delete your account?' });
+      const words = (await dlg.first().innerText()).replace(/\s+/g, ' ');
+      expect(words.includes('This deletes your first name, picture, sentence and tags, your connections and requests, and your messages. This cannot be undone.'), `body: ${words}`);
+      expect((await dlg.getByRole('button', { name: 'Delete account', exact: true }).count()) === 1, 'no "Delete account" button in the confirm');
+      expect((await dlg.getByRole('button', { name: 'Cancel', exact: true }).count()) === 1, 'no "Cancel" in the confirm');
+      const banned = /verified|trusted|secure|proves|friends|followers|profile|declined|rejected|expired/i.exec(words);
+      expect(!banned, `banned word "${banned?.[0]}" in the confirm`);
+      await sleep(700);
+      await R.shot(p.page, `product-mira-delete-confirm-${scheme}`);
+      await p.tap(dlg.getByRole('button', { name: 'Cancel', exact: true }), 'Cancel');
+      expect(await waitFor(async () => (await p.dialogs()) === 0, { timeout: 5000 }), `the confirm stays open after Cancel (${scheme})`);
+      notes.push(`${scheme}: label x ${deleteBox.x}`);
+    }
+    await mira2.goto('/network', { ready: () => mira2.seen('All people') });
+    return notes.join('; ');
+  });
+  await step('delete account: offline, the confirm shows the offline line and stays open; nothing is queued', { needs: ['signup-mira'], who: [mira] }, async () => {
+    await mira.goto('/profile', { ready: () => mira.seen('Delete account') });
+    await mira.tap(mira.button('Delete account'), 'Delete account');
+    const dlg = mira.page.getByRole('dialog').filter({ visible: true }).filter({ hasText: 'Delete your account?' });
+    await dlg.first().waitFor({ timeout: 5000 });
+    await mira.ctx.setOffline(true);
+    try {
+      await sleep(500);
+      await mira.tap(dlg.getByRole('button', { name: 'Delete account', exact: true }), 'Delete account (offline)');
+      expect(await mira.waitSeen("You're offline. Try again when you're back.", 8000), 'no offline line');
+      expect((await dlg.count()) > 0, 'the confirm closed');
+      await R.shot(mira.page, 'product-mira-delete-offline');
+    } finally {
+      await mira.ctx.setOffline(false);
+    }
+    await sleep(4000); // a queued call would run now
+    const me = await mira.rpc('get_my_profile');
+    expect(me.ok && me.body?.id === ids.mira, `after going back online the account is gone: ${me.status} ${asText(me.body).slice(0, 120)}`);
+    await mira.tap(dlg.getByRole('button', { name: 'Cancel', exact: true }), 'Cancel');
+  });
+  await step('tap budget: Delete account (Mira, from Network: avatar, Delete account, confirm); she lands on Sign in, never on onboarding', { needs: ['mira-group', 'mira-chat', 'mira-d2'], who: [mira, sam, agrim], key: 'mira-deleted' }, async () => {
+    // Where the others are when it happens: Agrim in the group chat, Sam on Network (the
+    // bloom), device 2 on Network.
+    await agrim.goto(`/chat/${state.miraGroup}`, { ready: () => agrim.seen(miraGroupLine) });
+    await sam.goto('/network', { ready: () => sam.seen('All people') });
+    expect(await waitFor(async () => /\bMira\b/.test(await sam.bodyText()), { timeout: 8000 }), 'Mira is not on Sam\'s bloom before');
+    if (mira2.path() !== '/network') await mira2.goto('/network', { ready: () => mira2.seen('All people') });
+    await mira.goto('/network', { ready: () => mira.seen('All people') });
+    const paths = new Set();
+    let polling = true;
+    const poller = (async () => {
+      while (polling) {
+        paths.add(mira.path());
+        await sleep(40);
+      }
+    })();
+    let taps = [];
+    try {
+      taps = await mira.measure('Delete account', async () => {
+        await mira.tap(mira.button('Edit your tags'), 'avatar');
+        await waitFor(async () => mira.path() === '/profile', { timeout: 10000 });
+        await mira.tap(mira.button('Delete account'), 'Delete account');
+        const dlg = mira.page.getByRole('dialog').filter({ visible: true }).filter({ hasText: 'Delete your account?' });
+        await dlg.first().waitFor({ timeout: 5000 });
+        state.agrimReceivedAt = agrim.received.length;
+        await mira.tap(dlg.getByRole('button', { name: 'Delete account', exact: true }), 'Delete account (confirm)');
+        state.miraDeletedAt = Date.now();
+      });
+      expect(await waitFor(async () => mira.path() === '/sign-in', { timeout: 20000 }), `after deleting Mira is at ${mira.path()}`);
+      expect(await mira.waitSeen('Continue with email', 10000), 'Sign in is not showing');
+    } finally {
+      polling = false;
+      await poller;
+    }
+    addBudget('Delete account', 3, taps, 'Mira', 'from Network: avatar, Delete account, Delete account');
+    await R.shot(mira.page, 'product-mira-after-delete');
+    const seenPaths = [...paths];
+    expect(!seenPaths.some((p) => onboardingPaths.includes(p)), `onboarding showed on the way: ${seenPaths.join(' > ')}`);
+    expect((await mira.session()) === null, 'a session is still stored on this device');
+    const login = await fetch(`${env.supabaseUrl}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: { apikey: env.anonKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: mira.email, password }),
+    });
+    expect(!login.ok, `her old password still signs in: ${login.status}`);
+    // Before anything refetches: what the others' screens hold from before.
+    state.cachedAfterDelete = {
+      agrimGroupShowsHerLine: await agrim.seen(miraGroupLine),
+      samBloomShowsHer: /\bMira\b/.test(await sam.bodyText()),
+      device2: mira2.path(),
+    };
+    return `paths: ${seenPaths.join(' > ')}; sign-in with her old password: ${login.status}; right after: ${JSON.stringify(state.cachedAfterDelete)}`;
+  });
+  await step('delete account: with no reload, within 90 s: device 2 is on Sign in, Agrim\'s open group chat drops her, Sam\'s bloom drops her', { needs: ['mira-deleted'], who: [mira2, agrim, sam] }, async () => {
+    const at = {};
+    const since = () => Math.round((Date.now() - state.miraDeletedAt) / 1000);
+    const agrimHeader = agrim.page.getByRole('button', { name: /^Sam, Intro by Sam, 2 people$/ }).filter({ visible: true });
+    await waitFor(async () => {
+      if (!at.device2 && mira2.path() === '/sign-in' && (await mira2.seen('Continue with email'))) at.device2 = since();
+      if (!at.agrim && !(await agrim.seen(miraGroupLine)) && (await agrimHeader.count()) > 0) at.agrim = since();
+      if (!at.sam && !/\bMira\b/.test(await sam.bodyText())) at.sam = since();
+      return at.device2 && at.agrim && at.sam;
+    }, { timeout: Math.max(1000, state.miraDeletedAt + 90000 - Date.now()), step: 500 });
+    await R.shot(mira2.page, 'product-mira-device2-after-delete');
+    await R.shot(agrim.page, 'product-agrim-group-after-mira-deleted');
+    await R.shot(sam.page, 'product-sam-network-after-mira-deleted');
+    expect(at.device2, `device 2 is at ${mira2.path()} ${since()} s after the deletion`);
+    expect(at.agrim, `Agrim's open group chat: her line ${await agrim.seen(miraGroupLine) ? 'still shows' : 'gone'}, header button "Sam, Intro by Sam, 2 people" ${(await agrimHeader.count()) > 0}, ${since()} s after`);
+    expect(at.sam, `Mira still on Sam's bloom ${since()} s after`);
+    expect(!onboardingPaths.includes(mira2.path()), `device 2 shows onboarding (${mira2.path()})`);
+    return `seconds after the deletion: device 2 on Sign in ${at.device2}, Agrim's chat ${at.agrim}, Sam's bloom ${at.sam}`;
+  });
+  await step('delete account: device 2 after a reload: Sign in, no session kept', { needs: ['mira-deleted'], who: [mira2] }, async () => {
+    await mira2.goto('/', { ready: () => mira2.seen('Continue with email') });
+    expect(mira2.path() === '/sign-in', `device 2 at ${mira2.path()}`);
+    expect((await mira2.session()) === null, 'device 2 still stores a session');
+  });
+  await step('delete account: Sam after a reload: no Mira in All people, the bloom or Chats; her chat and page say they are not available', { needs: ['mira-deleted'], who: [sam] }, async () => {
+    await sam.goto('/network/people', { ready: () => sam.seen('Agrim') });
+    expect(await waitFor(async () => !(await sam.seen('Mira')), { timeout: 10000 }), 'Mira in Sam\'s All people');
+    await R.shot(sam.page, 'product-sam-people-after-mira-deleted');
+    await sam.goto('/inbox?segment=chats', { ready: () => sam.seen('Chats') });
+    const miraRow = sam.page.getByRole('button', { name: /^Mira\b/ }).filter({ visible: true });
+    expect(await waitFor(async () => (await miraRow.count()) === 0, { timeout: 10000 }), 'the direct chat with Mira is still in Sam\'s Chats');
+    await R.shot(sam.page, 'product-sam-chats-after-mira-deleted');
+    await sam.goto(`/chat/${state.miraSamChat}`);
+    expect(await sam.waitSeen("This chat isn't available.", 10000), 'the old direct chat does not say "This chat isn\'t available."');
+    expect(!(await sam.seen(miraDirectLine)), 'her message still shows');
+    await R.shot(sam.page, 'product-sam-old-chat-after-mira-deleted');
+    await sam.goto(`/person/${ids.mira}`);
+    expect(await sam.waitSeen("This person isn't in your network.", 10000), 'her page does not say "This person isn\'t in your network."');
+    await R.shot(sam.page, 'product-sam-mira-page-after-delete');
+    await sam.goto(`/chat/${state.miraGroup}`, { ready: () => sam.seen('Intro by you, 2 people') });
+    expect(!(await sam.seen(miraGroupLine)), 'her line still shows in Sam\'s group chat');
+    expect(await sam.seen('Sam introduced you. Everyone here can see this chat.'), 'the intro line (naming Sam) is gone');
+    await R.shot(sam.page, 'product-sam-group-after-mira-deleted');
+    const net = await sam.rpc('get_network');
+    const chats = await sam.rpc('get_chats');
+    expect(Array.isArray(net.body) && !net.body.some((c) => c.id === ids.mira), 'Sam\'s get_network returns Mira');
+    expect(Array.isArray(chats.body) && !chats.body.some((c) => c.id === state.miraSamChat), 'Sam\'s get_chats returns the direct chat');
+  });
+  await step('delete account: Agrim after a reload: the group chat goes on with Sam; no Mira in All people or Inbox; her intro page is not available; no id of hers received since', { needs: ['mira-deleted'], who: [agrim, sam] }, async () => {
+    await agrim.goto(`/chat/${state.miraGroup}`, { ready: () => agrim.seen('Intro by Sam, 2 people') });
+    expect(!(await agrim.seen(miraGroupLine)), 'her line still shows');
+    expect(await agrim.seen('Sam introduced you. Everyone here can see this chat.'), 'the intro line is gone');
+    const kept = state.miraVouchNote ? await agrim.seen(state.miraVouchNote) : null;
+    const text = `Still here, Sam? (${stamp})`;
+    await sendMessage(agrim, text);
+    await sam.goto(`/chat/${state.miraGroup}`, { ready: () => sam.seen(text) });
+    await R.shot(agrim.page, 'product-agrim-group-after-mira-deleted-reload');
+    // Still a group chat: More (mute, report, leave) stays, and the header opens Sam.
+    expect((await agrim.button('More').count()) > 0, 'no "More" (mute, report, leave) in the group chat');
+    await agrim.tap(agrim.page.getByRole('button', { name: /^Sam, Intro by Sam, 2 people$/ }), 'chat header');
+    expect(await waitFor(async () => agrim.path() === `/person/${ids.sam}`, { timeout: 10000 }), `the header opened ${agrim.path()}`);
+    await agrim.goto('/network/people', { ready: () => agrim.seen('Sam') });
+    expect(await waitFor(async () => !(await agrim.seen('Mira')), { timeout: 10000 }), 'Mira in Agrim\'s All people');
+    await agrim.goto('/inbox?segment=requests', { ready: () => agrim.page.getByRole('tablist', { name: 'Inbox', exact: true }).count() });
+    expect(await waitFor(async () => !/\bMira\b/.test(await agrim.bodyText()), { timeout: 10000 }), 'Mira named in Agrim\'s Inbox');
+    await agrim.goto(`/intro/${ids.mira}`);
+    expect(await agrim.waitSeen("This person isn't in your network.", 10000), 'her intro page does not say "This person isn\'t in your network."');
+    await R.shot(agrim.page, 'product-agrim-mira-intro-after-delete');
+    const after = agrim.received.slice(state.agrimReceivedAt);
+    const hits = after.filter((r) => r.body.includes(ids.mira) || (r.kind === 'ws' && /"DELETE"/.test(r.body)));
+    expect(hits.length === 0, hits.map((r) => `${r.kind} ${r.url.replace(env.supabaseUrl, '')}: ${r.body.slice(0, 160)}`).join(' | '));
+    return `${after.length} responses and frames since; Sam's note (his own words) still shows: ${kept}`;
+  });
+  await step('delete account: the same email signs up again and starts clean (onboarding, a new id, no profile)', { needs: ['mira-deleted'], who: [mira] }, async () => {
+    await mira.goto('/', { ready: () => mira.seen('Continue with email') });
+    await mira.tap(mira.button('Continue with email'), 'Continue with email');
+    await mira.waitSeen('Sign in with email');
+    await mira.tap(mira.button('New here? Create an account'), 'Create an account');
+    await mira.waitSeen('Create your account');
+    await mira.fill('Email', mira.email);
+    await mira.fill('Password', mira.password);
+    await mira.tap(mira.button('Create account'), 'Create account');
+    expect(await waitFor(async () => mira.path() === '/name', { timeout: 30000 }), `after Create account: ${mira.path()}`);
+    const s = await mira.session();
+    expect(s?.userId && s.userId !== ids.mira, `id ${s?.userId} (old ${ids.mira})`);
+    const me = await mira.rpc('get_my_profile');
+    expect(me.ok && me.body === null, `get_my_profile: ${me.status} ${asText(me.body).slice(0, 120)}`);
+    return `new id ${s.userId}`;
   });
 } catch (e) {
   if (e.message !== 'stop') R.record('run aborted', false, e.stack?.split('\n').slice(0, 3).join(' '));

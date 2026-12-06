@@ -26,6 +26,9 @@ import { Text } from './Text';
  *    opens the Introduced contact screen ("Tapping the chat header opens the other
  *    person's Introduced contact screen"). Accessibility: role button, label
  *    "{title}, {subtitle}". Then a plain IconButton icons.more "More" calling `onMore`.
+ *    `group` picks this layout; it defaults to two faces or more. A group chat whose other
+ *    members deleted their accounts but one passes `group` with one face (not drawn): the
+ *    same pressable area and More, with that one face in the stack.
  *
  * Titles from the frames: "Sam" (direct), "Agrim and Sam" with "Intro by Sam, 3 people"
  * (group, seen by Priya), "Priya and Sam" (group, seen by Agrim).
@@ -38,6 +41,8 @@ export type ChatHeaderProps = {
   subtitle?: string;
   /** The other members' avatar faces: one for a direct chat, two for a group chat. */
   faces: number[];
+  /** The group chat layout (pressable title, More). Default: two faces or more. */
+  group?: boolean;
   /** Group chat only: opens the Introduced contact screen. */
   onPressTitle?: () => void;
   /** Group chat only: opens the chat menu popup. */
@@ -45,11 +50,11 @@ export type ChatHeaderProps = {
   onBack?: () => void;
 };
 
-export function ChatHeader({ title, subtitle, faces, onPressTitle, onMore, onBack }: ChatHeaderProps): ReactNode {
+export function ChatHeader({ title, subtitle, faces, group, onPressTitle, onMore, onBack }: ChatHeaderProps): ReactNode {
   const theme = useTheme();
   const router = useRouter();
   const back = onBack ?? (() => router.back());
-  const isGroup = faces.length > 1;
+  const isGroup = group ?? faces.length > 1;
   const gap = theme.space[3];
 
   const names = (

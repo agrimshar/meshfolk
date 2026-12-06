@@ -387,7 +387,7 @@ export function useChat(conversationId: string): ChatModel {
       subtitle: header.subtitle,
       faces: header.faces,
       onBack: () => nav.back(routes.inboxChats),
-      ...(d?.kind === 'intro' ? { onPressTitle: openProfile } : {}),
+      ...(d?.kind === 'intro' ? { group: true, onPressTitle: openProfile } : {}),
       ...(menuVM ? { onMore: () => setPopup('menu') } : {}),
     },
     topLine: firstHello && focus ? firstHelloLine(focus.first_name, contact) : null,

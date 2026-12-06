@@ -23,7 +23,12 @@ function refreshRequests(alsoChats: boolean) {
 }
 
 registerOfflineMutation<void, VouchVariables>(offlineKeys.submitVouch, (v) => api.submitVouch(v), {
-  onSettled: () => refreshRequests(false),
+  onSettled: (_data, _error, v) => {
+    refreshRequests(false);
+    // A refused vouch can mean the chosen person is gone (blocked, or their account deleted):
+    // the list to pick from loads again without them.
+    void queryClient.invalidateQueries({ queryKey: queryKeys.vouchCandidates(v.request_id) });
+  },
 });
 
 registerOfflineMutation<void, PassVariables>(offlineKeys.passOnRequest, (v) => api.passOnRequest(v.request_id), {

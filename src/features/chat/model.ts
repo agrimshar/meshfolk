@@ -57,16 +57,17 @@ export function chatTitle(members: readonly { role: MemberRole; first_name: stri
 /**
  * "Intro by Sam, 3 people" (group header and nothing else). I count among the people until I
  * leave (meLeft: then I read it as the others see it); a member who left does not count. If
- * I introduced them: "Intro by you, 3 people".
+ * I introduced them: "Intro by you, 3 people". If the introducer deleted their account (no
+ * introducer among the members, and it is not me), only the count: "2 people" (decided).
  */
 export function introSubtitle(
   myRole: MemberRole,
   members: readonly { role: MemberRole; first_name: string; left: boolean }[],
   meLeft = false,
 ): string {
-  const introducer = myRole === 'introducer' ? 'you' : (members.find((m) => m.role === 'introducer')?.first_name ?? 'you');
+  const introducer = myRole === 'introducer' ? 'you' : members.find((m) => m.role === 'introducer')?.first_name;
   const present = (meLeft ? 0 : 1) + members.filter((m) => !m.left).length;
-  return `Intro by ${introducer}, ${countPeople(present)}`;
+  return introducer ? `Intro by ${introducer}, ${countPeople(present)}` : countPeople(present);
 }
 
 /** The Chats list's second line: "Priya: Happy to. ..." in a group, the text alone in a direct chat. */

@@ -5,8 +5,8 @@
 //
 // Every method needs a signed-in client unless it says otherwise, and throws ApiError on
 // failure (see ApiErrorCode in api.types.ts). Methods map one to one to the Postgres
-// functions in supabase/migrations, plus the three direct table reads the app may do
-// (messages, my notifications, my profile row) and the `ai` Edge Function.
+// functions in supabase/migrations, plus the direct table reads and the one insert the app
+// may do (messages, my notifications; sending a message) and the `ai` Edge Function.
 //
 // Only `import type` from @supabase/supabase-js, so this file loads without node_modules.
 
@@ -141,7 +141,6 @@ async function unwrap<T>(request: PromiseLike<PostgrestLikeResponse>): Promise<T
 
 const MESSAGE_COLUMNS = 'id, conversation_id, sender_id, kind, body, client_id, created_at';
 const NOTIFICATION_COLUMNS = 'id, user_id, kind, request_id, conversation_id, actor_id, created_at';
-const PROFILE_COLUMNS = 'id, first_name, bio, tags, avatar, created_at, updated_at';
 
 /**
  * My own private Realtime channel in a conversation. The server sends me "typing" and "read"
@@ -224,11 +223,12 @@ export function createApi(client: MeshfolkClient) {
   return {
     // -- Profile -------------------------------------------------------------
 
-    /** Signed in. My profile row, or null if onboarding is not finished. (Direct read.) */
+    /**
+     * Signed in. My profile row, or null if onboarding is not finished. unauthenticated when
+     * the session belongs to an account that was deleted (never null for it).
+     */
     async getMyProfile(): Promise<MyProfile | null> {
-      return unwrap<MyProfile | null>(
-        client.from('profiles').select(PROFILE_COLUMNS).maybeSingle(),
-      );
+      return unwrap<MyProfile | null>(client.rpc('get_my_profile'));
     },
 
     /** Signed in. Creates my profile at the end of onboarding (first_name required) or updates it. Returns it. */
@@ -241,6 +241,15 @@ export function createApi(client: MeshfolkClient) {
           p_avatar: input.avatar,
         }),
       );
+    },
+
+    /**
+     * Signed in. Deletes my account and everything that hangs off it, for good (see
+     * supabase/migrations/20261205000700_delete_account.sql). Needs the server: never queue it.
+     * Sign out on this device afterwards.
+     */
+    async deleteAccount(): Promise<void> {
+      await unwrap<null>(client.rpc('delete_account'));
     },
 
     // -- QR -----------------------------------------------------------------

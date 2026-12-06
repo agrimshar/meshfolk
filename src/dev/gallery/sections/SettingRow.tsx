@@ -9,6 +9,7 @@ function SettingRowSection() {
     <View>
       <SettingRow label="Signed in with Apple" caption="Use the same method on every device" />
       <SettingRow label="Sign out" icon={icons.signOut} onPress={() => {}} />
+      <SettingRow label="Delete account" inset onPress={() => {}} />
     </View>
   );
 }

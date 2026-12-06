@@ -4,6 +4,7 @@ import type { ChatDetail, ChatListItem, ChatMember, Message } from '@/lib/api.ty
 
 import {
   chatHeader,
+  chatTitle,
   chatRow,
   firstHelloLine,
   focusMember,
@@ -197,6 +198,29 @@ describe('chat words', () => {
       ]),
     ).toBe('Intro by Sam, 2 people');
     expect(introSubtitle('introducer', [{ role: 'target', first_name: 'Priya', left: false }])).toBe('Intro by you, 2 people');
+  });
+
+  it('after a member deleted their account: the two left see each other, never "Intro by you" for someone else', () => {
+    // The introducer deleted: Agrim (requester) and Priya (target) remain.
+    expect(introSubtitle('requester', [{ role: 'target', first_name: 'Priya', left: false }])).toBe('2 people');
+    expect(introSubtitle('target', [{ role: 'requester', first_name: 'Agrim', left: false }])).toBe('2 people');
+    // The target deleted: Agrim and Sam remain.
+    expect(introSubtitle('requester', [{ role: 'introducer', first_name: 'Sam', left: false }])).toBe('Intro by Sam, 2 people');
+    expect(introSubtitle('introducer', [{ role: 'requester', first_name: 'Agrim', left: false }])).toBe('Intro by you, 2 people');
+    const detail: ChatDetail = {
+      id: 'c',
+      kind: 'intro',
+      created_at: '2026-12-05T12:00:00Z',
+      me: { role: 'requester', read_at: null, muted: false, left_at: null },
+      members: [member({ id: 'p', first_name: 'Priya', role: 'target', avatar: 2 })],
+    };
+    expect(chatHeader(detail, { empty: false })).toEqual({ title: 'Priya', subtitle: '2 people', faces: [2] });
+    // The header and the menu are about the one person left.
+    expect(focusMember(detail)?.first_name).toBe('Priya');
+    const targetGone: ChatDetail = { ...detail, members: [member({ id: 's', first_name: 'Sam', role: 'introducer' })] };
+    expect(chatHeader(targetGone, { empty: false })).toEqual({ title: 'Sam', subtitle: 'Intro by Sam, 2 people', faces: [1] });
+    expect(focusMember(targetGone)?.first_name).toBe('Sam');
+    expect(chatTitle([{ role: 'introducer', first_name: 'Sam' }])).toBe('Sam');
   });
 
   it('does not count me after I left: I read the count the others see', () => {

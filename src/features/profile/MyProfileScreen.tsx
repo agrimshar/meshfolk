@@ -21,6 +21,7 @@ import { useTheme } from '@/theme';
 import { useMyProfileScreen, useProfileAddTag, type MyProfileModel } from './hooks';
 import { AddTagPopup } from './popups/AddTagPopup';
 import { AvatarPickerPopup } from './popups/AvatarPickerPopup';
+import { DeleteAccountPopup } from './popups/DeleteAccountPopup';
 import { EditSentencePopup } from './popups/EditSentencePopup';
 
 /**
@@ -31,13 +32,15 @@ import { EditSentencePopup } from './popups/EditSentencePopup';
  * column: avatar (xl) with "Change avatar", the serif name, "What people can come to you
  * for" and the sentence card, "Your tags" with removable chips and the dashed Add (gone
  * at 12 tags), the error line of a failed removal, the Blocked list (only when it has
- * rows), and at the foot the sign-in method and Sign out, 32px above the bottom. When it
+ * rows), and at the foot the sign-in method, Sign out and Delete account (not drawn: one
+ * more row of the same kind, its label lined up with "Sign out"), 32px above the bottom. When it
  * all fits, the foot rests at the bottom as drawn; on a small phone everything scrolls,
  * and the 32px sits inside the scroll so the list runs to the bottom edge.
  *
  * Every edit shows at once (the hooks write the cache first). The three edits are popups,
  * one at a time (usePopupSwitch); each is mounted only while open, so a draft is
- * forgotten on close. Sign out: the gate sends a signed-out person to Sign in.
+ * forgotten on close. Sign out: the gate sends a signed-out person to Sign in. Delete
+ * account opens its confirm (DeleteAccountPopup), which signs out the same way afterwards.
  */
 export function MyProfileScreen() {
   const theme = useTheme();
@@ -84,12 +87,14 @@ export function MyProfileScreen() {
         <View style={{ marginTop: 'auto', paddingTop: space[6] }}>
           <SettingRow label={m.signInMethod.label} caption={m.signInMethod.caption} />
           <SettingRow icon={icons.signOut} label={m.signOutLabel} onPress={m.signOut} />
+          <SettingRow inset label={m.deleteAccountLabel} onPress={m.openDeleteAccount} />
         </View>
       </ScrollView>
 
       {popup.mounted === 'avatar' ? <AvatarPickerPopup visible={popup.visible} onClose={m.closePopup} /> : null}
       {popup.mounted === 'sentence' ? <EditSentencePopup visible={popup.visible} onClose={m.closePopup} /> : null}
       {popup.mounted === 'addTag' ? <ProfileAddTag visible={popup.visible} onClose={m.closePopup} /> : null}
+      {popup.mounted === 'deleteAccount' ? <DeleteAccountPopup visible={popup.visible} onClose={m.closePopup} /> : null}
     </Screen>
   );
 }

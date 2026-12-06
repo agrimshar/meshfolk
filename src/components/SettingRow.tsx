@@ -12,6 +12,9 @@ import { Text } from './Text';
  * - With `caption` (not pressable): a column, label then <Text variant="caption"
  *   color="onSurfaceVariant">. "Signed in with Apple" / "Use the same method on every device".
  * - With `icon` and `onPress`: a row, icon 24px then label. icons.signOut "Sign out".
+ * - With `inset` and `onPress` (no icon): the same row with an empty 24px where the icon
+ *   goes, so the label lines up with the icon rows above. "Delete account" (not drawn: the
+ *   frames' icon set has no icon for it).
  *
  * Used by: 14-Tags, 43-AvatarPicker, 44-AddTag, 45-EditSentence, 62-TagsDark.
  */
@@ -19,10 +22,12 @@ export type SettingRowProps = {
   label: string;
   caption?: string;
   icon?: LucideIcon;
+  /** No icon, but keep its 24px, so the label lines up with a row that has one. */
+  inset?: boolean;
   onPress?: () => void;
 };
 
-export function SettingRow({ label, caption, icon, onPress }: SettingRowProps) {
+export function SettingRow({ label, caption, icon, inset = false, onPress }: SettingRowProps) {
   const theme = useTheme();
   const shape: ViewStyle = {
     flexDirection: 'row',
@@ -35,7 +40,7 @@ export function SettingRow({ label, caption, icon, onPress }: SettingRowProps) {
 
   const content = (
     <>
-      {icon ? <Icon icon={icon} /> : null}
+      {icon ? <Icon icon={icon} /> : inset ? <View style={{ width: theme.icon.size.md }} /> : null}
       {caption ? (
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text variant="body">{label}</Text>

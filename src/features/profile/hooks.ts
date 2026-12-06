@@ -6,8 +6,13 @@
 //   text onPress={openSentence}>), tagsLabel, tags (EditableTagVM & { remove() }: TagChip
 //   tone "outline" onRemove), canAddTag (false at 12 tags: hide the AddChip), openAddTag(),
 //   error (a failed tag removal, or null), signInMethod ({ label, caption }: SettingRow),
-//   signOutLabel, signOut(), signingOut, blocked (useBlockedList(): show its rows only when
-//   not empty), popup ('avatar' | 'sentence' | 'addTag' | null), closePopup() }.
+//   signOutLabel, signOut(), signingOut, deleteAccountLabel, openDeleteAccount() (the row
+//   under Sign out: <SettingRow inset>), blocked (useBlockedList(): show its rows only when
+//   not empty), popup ('avatar' | 'sentence' | 'addTag' | 'deleteAccount' | null), closePopup() }.
+// useDeleteAccount({ onClose })     Delete account confirm (not drawn; pattern of 40).
+//   { title, body, confirmLabel, cancelLabel, confirm(), pending, error } for <ConfirmPopup>.
+//   Needs the server, never queued: offline it fails at once with the offline line. On
+//   success it closes and signs out on this device; the gate shows Sign in.
 // useAvatarPicker({ onClose })      Pick your monster (43). { title, body, value, select(face)
 //   (AvatarGrid value/onChange), saveLabel, canSave, saving, error, save(), closeLabel }.
 // useEditSentence({ onClose })      Edit your sentence (45). { title, fieldLabel, value,
@@ -62,6 +67,7 @@ import {
   MAX_SENTENCE,
   addTagCopy,
   avatarCopy,
+  deleteAccountCopy,
   capTagInput,
   checkNewTag,
   editableTags,
@@ -135,7 +141,7 @@ function useSaveProfile() {
 
 // ── Your profile ──────────────────────────────────────────────────────────────────────────
 
-export type ProfilePopup = 'avatar' | 'sentence' | 'addTag' | null;
+export type ProfilePopup = 'avatar' | 'sentence' | 'addTag' | 'deleteAccount' | null;
 
 export type MyProfileModel = {
   title: string;
@@ -157,6 +163,8 @@ export type MyProfileModel = {
   signOutLabel: string;
   signOut: () => void;
   signingOut: boolean;
+  deleteAccountLabel: string;
+  openDeleteAccount: () => void;
   blocked: BlockedListModel;
   popup: ProfilePopup;
   closePopup: () => void;
@@ -199,9 +207,48 @@ export function useMyProfileScreen(): MyProfileModel {
       // The gate sends a signed-out person to Sign in (frame 14 -> 01).
       void signOut().finally(() => setSigningOut(false));
     },
+    deleteAccountLabel: profileCopy.deleteAccount,
+    openDeleteAccount: () => setPopup('deleteAccount'),
     blocked,
     popup,
     closePopup: () => setPopup(null),
+  };
+}
+
+export type DeleteAccountModel = {
+  title: string;
+  body: string;
+  confirmLabel: string;
+  cancelLabel: string;
+  confirm: () => void;
+  pending: boolean;
+  error: string | null;
+};
+
+/**
+ * Delete account: delete_account() on the server, then sign out on this device (the same
+ * path as Sign out: the session provider clears the query cache, the offline queue and every
+ * local store, and the gate shows Sign in). Never queued: the mutation runs at once, so
+ * offline it fails with "You're offline. Try again when you're back." and the popup stays.
+ */
+export function useDeleteAccount({ onClose }: { onClose: () => void }): DeleteAccountModel {
+  const mutation = useMutation({
+    mutationFn: () => api.deleteAccount(),
+    onSuccess: () => {
+      onClose();
+      void signOut();
+    },
+  });
+  return {
+    title: deleteAccountCopy.title,
+    body: deleteAccountCopy.body,
+    confirmLabel: deleteAccountCopy.confirm,
+    cancelLabel: deleteAccountCopy.cancel,
+    pending: mutation.isPending,
+    error: mutation.error ? errorText(mutation.error, 'account') : null,
+    confirm: () => {
+      if (!mutation.isPending) mutation.mutate();
+    },
   };
 }
 

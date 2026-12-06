@@ -14,6 +14,9 @@ function ChatHeaderSection() {
       <Sample label="Group">
         <ChatHeader title="Agrim and Sam" subtitle="Intro by Sam, 3 people" faces={[0, 1]} onPressTitle={() => {}} onMore={() => {}} />
       </Sample>
+      <Sample label="Group, one other member left (the others deleted their accounts)">
+        <ChatHeader title="Sam" subtitle="Intro by Sam, 2 people" faces={[1]} group onPressTitle={() => {}} onMore={() => {}} />
+      </Sample>
     </View>
   );
 }

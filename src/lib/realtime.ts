@@ -22,9 +22,11 @@
 //   message (any chat I am in)   that chat's cached messages (inserted in place), the Chats
 //                                list (last message, unread), and the chat's members after a
 //                                system line ("Priya left")
-// No event: Pass, Ignore, an expiry, a block. Inbox, Chats and the network list are fetched
-// again each time their screen gains focus and after a restart, and catchUp() below refetches
-// Inbox and Chats.
+// No event: Pass, Ignore, an expiry, a block, a deleted account (the publication carries
+// inserts only). Inbox, Chats and the network list are fetched again each time their screen
+// gains focus and after a restart, and catchUp() below refetches Inbox, Chats, my own
+// profile row (which signs this device out if my account was deleted elsewhere), and the
+// chat details and network list on screen (which drop a person whose account was deleted).
 //
 // Never depend on an event alone (Realtime can be down for ~25 s after a stack restart, and a
 // phone drops its socket in the background). catchUp() reads every notification after the
@@ -171,8 +173,15 @@ export function startRealtime(userId: string, client: QueryClient): () => void {
       }
       // Messages have no cursor of their own: refetch what is on screen.
       void client.invalidateQueries({ queryKey: queryKeys.chats });
+      // My own row too: if my account was deleted on another device, this read answers
+      // unauthenticated and the app signs out here (src/lib/query.ts), within a minute.
+      void client.invalidateQueries({ queryKey: queryKeys.myProfile(userId), exact: true });
       void client.invalidateQueries({ queryKey: queryKeys.inbox });
       void client.invalidateQueries({ queryKey: queryKeys.messagesAll, refetchType: 'active' });
+      // A deleted account sends no event: refresh the chat details and the network on screen,
+      // so they drop that person within a minute.
+      void client.invalidateQueries({ queryKey: queryKeys.conversationAll, refetchType: 'active' });
+      void client.invalidateQueries({ queryKey: queryKeys.network, exact: true, refetchType: 'active' });
       log(`catch-up (${reason})`);
     } catch {
       log(`catch-up failed (${reason})`);

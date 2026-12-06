@@ -336,6 +336,9 @@ isOneToOne: false
 "create_qr_token":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
+"delete_account":
+{ Args: Record<PropertyKey, never>; Returns: undefined
+                           },
 "dismiss_tips":
 { Args: { "p_tips": (string)[] }; Returns: (string)[]
                            },
@@ -349,6 +352,9 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
 "get_inbox":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"get_my_profile":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
 "get_network":

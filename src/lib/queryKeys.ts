@@ -22,6 +22,8 @@ export const queryKeys = {
   bioTags: (sentence: string) => ['bio-tags', sentence] as const,
   chats: ['chats'] as const,
   conversation: (conversationId: string) => ['conversation', conversationId] as const,
+  /** Every chat's details (members, my membership); invalidate with this. */
+  conversationAll: ['conversation'] as const,
   /** Messages of one chat, an infinite query, newest first. */
   messages: (conversationId: string) => ['messages', conversationId] as const,
   messagesAll: ['messages'] as const,

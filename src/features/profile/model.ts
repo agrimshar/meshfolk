@@ -24,6 +24,20 @@ export const profileCopy = {
   /** decided: the blocked list ("You can unblock from Your profile.", frame 40). */
   blockedLabel: 'Blocked',
   unblock: 'Unblock',
+  /** decided: the row under Sign out (not drawn; App Review 5.1.1(v)). */
+  deleteAccount: 'Delete account',
+} as const;
+
+/**
+ * decided: the Delete account confirm, in the pattern of the Block confirm (40): the
+ * question, what goes and that it cannot be undone, the verb again, and the Block confirm's
+ * "Cancel".
+ */
+export const deleteAccountCopy = {
+  title: 'Delete your account?',
+  body: 'This deletes your first name, picture, sentence and tags, your connections and requests, and your messages. This cannot be undone.',
+  confirm: 'Delete account',
+  cancel: 'Cancel',
 } as const;
 
 export const avatarCopy = {
