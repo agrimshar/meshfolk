@@ -10,7 +10,8 @@
 // gallery     /dev/gallery?only=Field, the "Live voice sample" (the real hook, a 1.5 s
 //             stand-in tidy). Chromium and WebKit. Start, partial words, stop after 2 s of
 //             silence, "Tidying…", the result; a tap on stop with no words; nothing heard
-//             for 6 s; the 30 s cap; a refusal; no recognizer (Firefox); refused earlier.
+//             for 6 s; the 30 s cap; a refusal; no recognizer (Firefox); a recognizer with no
+//             speech service (Brave); refused earlier.
 //             Needs the dev server (the gallery is in development builds only).
 // onboarding  A new account e2e<stamp>.voice@meshfolk.test (one per browser) reaches the
 //             sentence step and says it. The `ai` function is mocked (page.route), so the
@@ -38,7 +39,7 @@ import { defaultOutDir, parseArgs, readEnv } from './lib/env.mjs';
 import { formatTag, signIn } from './lib/flows.mjs';
 import { Person, sleep, waitFor } from './lib/person.mjs';
 import { createReport, expect } from './lib/report.mjs';
-import { assertNoRealMic, micDeniedStub, micPromptStub, noSpeechStub, speechStub } from './lib/speech.mjs';
+import { assertNoRealMic, braveStub, micDeniedStub, micPromptStub, noSpeechStub, speechStub } from './lib/speech.mjs';
 
 const args = parseArgs();
 const base = String(args.base ?? process.env.MESHFOLK_WEB_URL ?? 'http://localhost:8081').replace(/\/$/, '');
@@ -216,6 +217,17 @@ async function galleryPart(name, browser) {
       expect((await f.locator('xpath=..').getByRole('button').count()) === 0, 'a mic shows');
       await f.fill('typed by hand');
       expect((await f.inputValue()) === 'typed by hand', 'typing failed');
+    });
+    await c.close();
+  }
+  {
+    const { ctx: c, page: p } = await open([speechStub, braveStub]);
+    await R.check(`${name} gallery: with a recognizer and no speech service (Brave) there is no mic and typing works`, async () => {
+      const f = fieldOf(p, LIVE);
+      expect((await f.locator('xpath=..').getByRole('button').count()) === 0, 'a mic shows');
+      await f.fill('typed by hand');
+      expect((await f.inputValue()) === 'typed by hand', 'typing failed');
+      expect((await speech(p)).starts.length === 0, 'the recognizer started');
     });
     await c.close();
   }

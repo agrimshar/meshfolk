@@ -19,7 +19,7 @@ import { useSentenceStep } from './hooks';
  * Onboarding step 2 (03-OnbBio). Route: app/(onboarding)/sentence.tsx.
  *
  * Back and "Step 2 of 3", the bubble figure, the headline, a four-line sentence field with
- * its hint and the mic (voice input, fixes handoff F5; hidden in Expo Go and Firefox), then
+ * its hint and the mic (voice input, fixes handoff F5; hidden in Expo Go, Firefox and Brave), then
  * Continue pinned to the foot. The content scrolls above the keyboard; the button stays
  * visible.
  */

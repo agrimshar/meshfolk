@@ -1,6 +1,7 @@
 // Speech recognition in the browser: the Web Speech API, window.SpeechRecognition or
 // webkitSpeechRecognition (Safari). Chrome sends the audio to Google's speech service and
-// Safari to Apple's; Firefox has neither, so the mic hides there. Metro uses this file
+// Safari to Apple's; Firefox has neither, so the mic hides there. Brave has the class and no
+// speech service behind it (see noService), so the mic hides there too. Metro uses this file
 // instead of engine.ts for the web bundle, so no native code reaches the web.
 //
 // expo-speech-recognition's own web code is not used: it reads a global SpeechRecognition
@@ -28,8 +29,20 @@ type WebRecognitionClass = new () => WebRecognition;
 let hiddenForPage = false;
 let current: SpeechSession | null = null;
 
+/**
+ * Brave ships the recognizer class without Google's speech service and without an on-device
+ * model: every session starts, then ends with a `network` error in under a second, and no
+ * word arrives (seen in Brave 1.99, Chromium 157, with real speech). A page cannot ask
+ * whether the service exists (SpeechRecognition.available() answers "available" there), so
+ * this reads the name Brave gives itself: navigator.brave.
+ */
+function noService(): boolean {
+  return typeof (navigator as { brave?: { isBrave?: unknown } }).brave?.isBrave === 'function';
+}
+
 function recognitionClass(): WebRecognitionClass | null {
   if (typeof window === 'undefined') return null; // static rendering (export:web)
+  if (noService()) return null;
   const w = window as unknown as { SpeechRecognition?: WebRecognitionClass; webkitSpeechRecognition?: WebRecognitionClass };
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }

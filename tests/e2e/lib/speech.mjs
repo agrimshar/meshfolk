@@ -11,7 +11,8 @@
 // FakeRecognition follows the Web Speech API: start() throws InvalidStateError when already
 // started; stop() ends after the last result; abort() fires error 'aborted', then end.
 //
-// noSpeechStub: a browser with no recognizer (Firefox). micDeniedStub: the Permissions API
+// noSpeechStub: a browser with no recognizer (Firefox). braveStub: the name Brave gives itself
+// (navigator.brave); give it with speechStub, as Brave has the recognizer class. micDeniedStub: the Permissions API
 // says the person refused the microphone for this site earlier. micPromptStub: it says the
 // site has not asked yet, as in a new browser. Person.open passes `permissions: []`, and
 // Playwright then answers "denied" for the microphone, which hides the mic (refused earlier):
@@ -107,6 +108,10 @@ export function speechStub() {
 export function noSpeechStub() {
   window.SpeechRecognition = undefined;
   window.webkitSpeechRecognition = undefined;
+}
+
+export function braveStub() {
+  Object.defineProperty(navigator, 'brave', { value: { isBrave: () => Promise.resolve(true) }, configurable: true });
 }
 
 export function micPromptStub() {

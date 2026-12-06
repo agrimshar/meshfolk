@@ -2,7 +2,7 @@
 // so controller.test.ts runs it under vitest with a fake engine and fake timers.
 //
 // off -> idle -> starting -> listening -> stopping -> (tidying) -> idle
-// - off: no mic (no recognizer, Expo Go, Firefox, refused). `blocked` adds the
+// - off: no mic (no recognizer, Expo Go, Firefox, Brave, refused). `blocked` adds the
 //   "Microphone access is off" line (iOS and Android only).
 // - starting: the tap was taken; the system prompt (native) or the browser is getting ready.
 // - listening: words stream in. Stops on a tap, after SILENCE_MS with no new words, after
