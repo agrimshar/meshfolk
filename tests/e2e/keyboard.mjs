@@ -550,9 +550,22 @@ async function safari(engineName, scheme) {
       inBand(await box(bar), visible) && inBand(mb, visible) && resultsEnd !== null && resultsEnd <= visible + 0.5,
       `bar ${span(await box(bar))}, Message Sam ${span(mb)}, results end ${resultsEnd === null ? 'not scrolling' : Math.round(resultsEnd)}`,
     );
+    // The tab bar is hidden, so the results do not fade out at their end.
+    const listMask = () =>
+      page.evaluate((l) => {
+        let s = document.querySelector(`[aria-label="${l}"]`);
+        while (s && !/(auto|scroll)/.test(getComputedStyle(s).overflowY)) s = s.parentElement;
+        if (!s) return null;
+        const cs = getComputedStyle(s);
+        return cs.maskImage && cs.maskImage !== 'none' ? cs.maskImage : cs.webkitMaskImage || '';
+      }, 'Message Sam');
+    const maskUp = await listMask();
+    ok('network: with the keyboard up the results have no fade at their end', maskUp !== null && maskUp.includes('12px') && !maskUp.includes('168px'), `mask ${maskUp}`);
     await shot('network');
     await setKeyboard(0);
     ok('network: the keyboard down gives the page its height and the tab bar back', (await pageHeight()) === '' && (await tabsShown()) > 0, `${await pageHeight()}, ${await tabsShown()} tabs`);
+    const maskDown = await listMask();
+    ok('network: with the keyboard down the fade under the tab bar is back', maskDown !== null && maskDown.includes('168px'), `mask ${maskDown}`);
 
     // 3. The chat: the header and the composer stay in view; Send sends and the page stays fitted.
     await page.getByRole('button', { name: 'Message Sam', exact: true }).first().click();

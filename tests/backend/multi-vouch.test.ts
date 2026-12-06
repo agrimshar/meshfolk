@@ -2,11 +2,11 @@
 // Inbox order (F27). The security cases: the requester learns nothing about who was picked,
 // how many, or their notes, before an accept; targets never learn about each other; every
 // ending reads the same (rule 8); intro_closed never names a reason and never reaches the
-// requester.
+// requester. F27's closed_at and updated_at are read from the tables: the API never returns them.
 // Requester: Agrim. Mutual: Sam. Sam's contacts, none known to Agrim: Priya, Dev, Kai.
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { InboxRequest } from '../../src/lib/api.types.ts';
-import { createUser, expectApiError, meet, sql, uuid, type TestUser } from './helpers/world.ts';
+import { ageRequest, createUser, expectApiError, meet, sql, uuid, type TestUser } from './helpers/world.ts';
 
 let agrim: TestUser;
 let sam: TestUser;
@@ -323,5 +323,121 @@ describe("the requester's own block of a picked person (security review p2), per
     await agrim.api.cancelIntroRequest(id);
     expect(await notificationsSince(last)).toEqual([]);
     expect((await item(agrim, id))?.status).toBe('closed');
+  });
+});
+
+/** A request's times as stored, as exact text (microseconds; two times from one transaction are equal). */
+async function requestTimes(id: string) {
+  const [row] = await sql<{ status: string; created_at: string; vouched_at: string | null; closed_at: string | null; updated_at: string }>(
+    `select status, created_at::text, vouched_at::text, closed_at::text, updated_at::text
+       from public.intro_requests where id = $1`,
+    [id],
+  );
+  return row;
+}
+
+/** One introduction's times as stored, as exact text. */
+async function targetTimes(id: string, person: TestUser) {
+  const [row] = await sql<{ status: string; created_at: string; answered_at: string | null; closed_at: string | null; updated_at: string }>(
+    `select status, created_at::text, answered_at::text, closed_at::text, updated_at::text
+       from public.intro_targets where request_id = $1 and target_id = $2`,
+    [id, person.id],
+  );
+  return row;
+}
+
+// F27: "Add closed_at timestamptz to intro_requests, set when a request reaches accepted or
+// closed", "The move to Past requests after 7 days is counted from closed_at", and "a trigger
+// that sets updated_at = now() on every update to intro_requests and intro_targets".
+describe('closed_at and updated_at (fixes F27)', () => {
+  it('closed_at: empty while waiting; set at the first accept and kept by later answers; Past requests count from it', async () => {
+    const id = await ask();
+    expect(await requestTimes(id)).toMatchObject({ status: 'pending_vouch', closed_at: null });
+    await vouch(id, [priya, dev, kai]);
+    expect(await requestTimes(id)).toMatchObject({ status: 'vouched', closed_at: null });
+
+    await ageRequest(id, 6); // asked and vouched 6 days ago
+    await priya.api.respondToIntro(id, true);
+    const firstAccept = (await targetTimes(id, priya)).answered_at;
+    expect(firstAccept).not.toBeNull();
+    expect(await requestTimes(id)).toMatchObject({ status: 'accepted', closed_at: firstAccept });
+    await dev.api.respondToIntro(id, false);
+    await kai.api.respondToIntro(id, true);
+    expect((await requestTimes(id)).closed_at).toBe(firstAccept);
+
+    // Asked 8 days ago, accepted 2 days ago: still in Inbox, for the requester and the mutual.
+    await ageRequest(id, 2);
+    expect((await item(agrim, id))?.status).toBe('accepted');
+    expect((await item(sam, id))?.status).toBe('accepted');
+    expect((await agrim.api.getPastRequests()).map((r) => r.id)).not.toContain(id);
+    // Accepted just over 7 days ago: Past requests.
+    await ageRequest(id, 5.01);
+    expect(await item(agrim, id)).toBeUndefined();
+    expect((await agrim.api.getPastRequests()).map((r) => r.id)).toContain(id);
+  });
+
+  it('closed_at: the time the request ends, by a pass, a cancel or the last person to ignore', async () => {
+    const passed = await ask(agrim, sam, ['fundraising']);
+    await sam.api.passOnRequest(passed);
+    const p = await requestTimes(passed);
+    expect(p.status).toBe('closed');
+    expect(p.closed_at).toBe(p.updated_at); // the pass's own time, not the asking time
+    expect(p.closed_at).not.toBe(p.created_at);
+
+    const cancelled = await ask(agrim, sam, ['startups']);
+    await vouch(cancelled, [priya]);
+    await agrim.api.cancelIntroRequest(cancelled);
+    const c = await requestTimes(cancelled);
+    expect(c.status).toBe('closed');
+    expect(c.closed_at).toBe(c.updated_at);
+    expect(c.closed_at).not.toBe(c.vouched_at);
+    expect(await targetTimes(cancelled, priya)).toMatchObject({ status: 'closed', closed_at: c.closed_at, updated_at: c.closed_at });
+
+    const ignored = await ask(agrim, sam, ['backend']);
+    await vouch(ignored, [priya, dev]);
+    await priya.api.respondToIntro(ignored, false);
+    expect(await requestTimes(ignored)).toMatchObject({ status: 'vouched', closed_at: null });
+    await dev.api.respondToIntro(ignored, false);
+    const lastAnswer = (await targetTimes(ignored, dev)).answered_at;
+    expect(await requestTimes(ignored)).toMatchObject({ status: 'closed', closed_at: lastAnswer });
+    expect((await targetTimes(ignored, priya)).answered_at).not.toBe(lastAnswer);
+  });
+
+  it('updated_at: every change to a waiting request or introduction stamps the time of that change, whatever the writer sends', async () => {
+    const id = await ask();
+    const asked = await requestTimes(id);
+    expect(asked.updated_at).toBe(asked.created_at);
+    await vouch(id, [priya, dev]);
+    const vouched = await requestTimes(id);
+    expect(vouched.updated_at).toBe(vouched.vouched_at);
+    expect(vouched.updated_at).not.toBe(asked.updated_at);
+    const waiting = await targetTimes(id, priya);
+    expect(waiting.updated_at).toBe(waiting.created_at);
+
+    // Even a privileged writer cannot set it: the trigger writes the time of the update itself.
+    const [r] = await sql<{ stamped: boolean }>(
+      `update public.intro_requests set updated_at = '2001-01-01' where id = $1 returning updated_at = now() as stamped`,
+      [id],
+    );
+    expect(r.stamped).toBe(true);
+    const [t] = await sql<{ stamped: boolean }>(
+      `update public.intro_targets set updated_at = '2001-01-01' where request_id = $1 and target_id = $2
+       returning updated_at = now() as stamped`,
+      [id, priya.id],
+    );
+    expect(t.stamped).toBe(true);
+
+    await priya.api.respondToIntro(id, true);
+    const accepted = await targetTimes(id, priya);
+    expect(accepted.updated_at).toBe(accepted.answered_at);
+    const done = await requestTimes(id);
+    expect(done.updated_at).toBe(done.closed_at);
+    await dev.api.respondToIntro(id, false);
+    const ignored = await targetTimes(id, dev);
+    expect(ignored.updated_at).toBe(ignored.answered_at);
+
+    // A finished request keeps the time it finished: a direct write is refused.
+    await expect(sql(`update public.intro_requests set updated_at = now() where id = $1`, [id])).rejects.toThrow(/cannot change/);
+    expect((await requestTimes(id)).updated_at).toBe(done.updated_at);
   });
 });

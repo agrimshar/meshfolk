@@ -346,7 +346,7 @@ const ASK_STATUS_STALE_MS = 15 * 1000;
  * 9:40" turns back into "Ask Sam" on time with nothing pressed. Fetched again also after a
  * send, a limit error, a cancel and an accept (intro_accepted, src/lib/realtime.ts).
  */
-export function useAskStatus(): { status: AskStatus | undefined; now: Date } {
+function useAskStatus(): { status: AskStatus | undefined; now: Date } {
   const { status: session } = useSession();
   const client = useQueryClient();
   const query = useQuery({

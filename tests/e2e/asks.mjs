@@ -386,7 +386,10 @@ try {
       await R.shot(agrim.page, 'sort-agrim-past');
       const text = await agrim.bodyText();
       const asked = new Date(Date.now() - 8 * 86400000 - 5 * 60000);
-      const month = asked.toLocaleDateString('en-US', asked.getFullYear() === new Date().getFullYear() ? { month: 'long' } : { month: 'long', year: 'numeric' });
+      const today = new Date();
+      // F27: the month we are in has no year; every other month has its year ("November 2026").
+      const thisMonth = asked.getFullYear() === today.getFullYear() && asked.getMonth() === today.getMonth();
+      const month = asked.toLocaleDateString('en-US', thisMonth ? { month: 'long' } : { month: 'long', year: 'numeric' });
       const i1 = text.indexOf('Sort check 1');
       const i3 = text.indexOf('Sort check 3');
       expect(text.includes(month) && text.indexOf(month) < i1, `no "${month}" header above the rows`);

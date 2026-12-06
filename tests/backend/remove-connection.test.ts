@@ -1,7 +1,9 @@
-// Remove from network (fixes F20), one way and both ways, and the suggested-ask topics that
-// rest on the same "met both ways" rule (F23).
+// Remove from network (fixes F20), one way and both ways, and what rests on the same "met both
+// ways" rule: the suggested-ask topics (F23), the vouch (F20, F26) and the tag list the `ai`
+// Edge Function picks from (ai_network_tags).
 // Agrim removes Sam. Sam's other contacts: Priya, Dev. Agrim's other contact: Leo.
 import { beforeEach, describe, expect, it } from 'vitest';
+import { env } from './helpers/env.ts';
 import { createUser, expectApiError, meet, sql, uuid, type TestUser } from './helpers/world.ts';
 
 let agrim: TestUser;
@@ -199,5 +201,134 @@ describe('suggested-ask topics (fixes F23)', () => {
     await expectApiError(agrim.api.getAskTopics(agrim.id), 'not_allowed');
     await sam.api.removeConnection(agrim.id, false);
     await expectApiError(agrim.api.getAskTopics(sam.id), 'not_allowed');
+  });
+
+  it("counts only the mutual's contacts met both ways: one who removed Sam is left out (F20)", async () => {
+    const kai = await createUser('Kai', { tags: ['mobile'] });
+    await meet(kai, sam);
+    expect(await agrim.api.getAskTopics(sam.id)).toEqual(['fundraising', 'backend', 'mobile', 'startups']);
+    await priya.api.removeConnection(sam.id, false);
+    // Sam still has his row to Priya, but she no longer counts: her "startups" goes.
+    expect(await agrim.api.getAskTopics(sam.id)).toEqual(['backend', 'fundraising', 'mobile']);
+  });
+});
+
+// F20, "Am I a vouch candidate for others, or them for me? No", and F26, "a met contact of the
+// mutual in both directions, not connected to the requester". get_vouch_candidates and
+// submit_vouch count a step through the mutual only while both rows are there. A refused vouch
+// is the same generic not_allowed as for a stranger, and nobody is told anything.
+describe('vouching across a one-way removal (fixes F20, F26)', () => {
+  const askSam = (tags = ['fundraising']) =>
+    agrim.api.createIntroRequest({ mutual_id: sam.id, message: 'Anyone you would introduce me to?', tags });
+  const candidates = async (id: string) => (await sam.api.getVouchCandidates(id)).map((c) => c.id).sort();
+  const picked = async (id: string) =>
+    sql<{ target_id: string }>('select target_id from public.intro_targets where request_id = $1', [id]);
+
+  it('a contact who removed the mutual is no longer a candidate and cannot be picked, alone or with others; nobody is told', async () => {
+    const id = await askSam();
+    expect(await candidates(id)).toEqual([priya.id, dev.id].sort());
+
+    const last = await lastNotification();
+    await priya.api.removeConnection(sam.id, false);
+    // Sam still has his row to Priya: she stays in his network, but he no longer bridges to her.
+    expect((await sam.api.getNetwork()).map((c) => c.id)).toContain(priya.id);
+    expect(await candidates(id)).toEqual([dev.id]);
+    await expectApiError(sam.api.submitVouch({ request_id: id, targets: [{ target_id: priya.id, note: 'Priya, meet Agrim.' }] }), 'not_allowed');
+    await expectApiError(
+      sam.api.submitVouch({
+        request_id: id,
+        targets: [
+          { target_id: dev.id, note: 'Dev, meet Agrim.' },
+          { target_id: priya.id, note: 'Priya, meet Agrim.' },
+        ],
+      }),
+      'not_allowed',
+    );
+    // TestFlight build 1 vouches for one person through the old signature: the same rule.
+    const { error } = await sam.client.rpc('submit_vouch', { p_request: id, p_target: priya.id, p_note: 'Priya, meet Agrim.' });
+    expect(error?.message).toBe('not_allowed');
+    // The same answer as a vouch to someone Sam never met.
+    await expectApiError(sam.api.submitVouch({ request_id: id, targets: [{ target_id: stranger.id, note: 'Hi.' }] }), 'not_allowed');
+    // Nothing was written and nobody was told.
+    expect(await picked(id)).toEqual([]);
+    const ours = [agrim.id, sam.id, priya.id, dev.id];
+    expect((await notificationsSince(last)).filter((n) => ours.includes(n.user_id))).toEqual([]);
+
+    // The request still waits for Sam, and Dev alone goes through.
+    await sam.api.submitVouch({ request_id: id, targets: [{ target_id: dev.id, note: 'Dev, meet Agrim.' }] });
+    expect((await picked(id)).map((t) => t.target_id)).toEqual([dev.id]);
+  });
+
+  it('a contact the mutual removed cannot be picked, though they still have him', async () => {
+    const id = await askSam();
+    await sam.api.removeConnection(priya.id, false);
+    expect((await priya.api.getNetwork()).map((c) => c.id)).toContain(sam.id);
+    expect(await candidates(id)).toEqual([dev.id]);
+    await expectApiError(sam.api.submitVouch({ request_id: id, targets: [{ target_id: priya.id, note: 'Priya, meet Agrim.' }] }), 'not_allowed');
+    expect(await picked(id)).toEqual([]);
+  });
+
+  it('a person the requester removed, who still has the requester, is never a candidate: any row counts as connected', async () => {
+    await meet(leo, sam);
+    await agrim.api.removeConnection(leo.id, false);
+    const id = await askSam(['hackathons']);
+    // Leo is the only one of Sam's contacts with the tag. Without him nobody matches, so every
+    // eligible contact is listed: Priya and Dev.
+    expect(await candidates(id)).toEqual([priya.id, dev.id].sort());
+    await expectApiError(sam.api.submitVouch({ request_id: id, targets: [{ target_id: leo.id, note: 'Leo, meet Agrim.' }] }), 'not_allowed');
+    expect(await picked(id)).toEqual([]);
+  });
+
+  it('half a bridge between requester and mutual: no candidates and no vouch', async () => {
+    // remove_connection closes a request between the two it removes ("requests across the
+    // removed link" above), so only a direct delete leaves one waiting with one row. The check
+    // inside get_vouch_candidates and submit_vouch is the second line behind that close.
+    const fromAgrim = await askSam();
+    const fromDev = await dev.api.createIntroRequest({ mutual_id: sam.id, message: 'Anyone you would introduce me to?', tags: ['fundraising'] });
+    await sql('delete from public.connections where user_a = $1 and user_b = $2', [agrim.id, sam.id]); // the requester's row
+    await sql('delete from public.connections where user_a = $1 and user_b = $2', [sam.id, dev.id]); // the mutual's row
+    for (const id of [fromAgrim, fromDev]) {
+      await expectApiError(sam.api.getVouchCandidates(id), 'not_allowed');
+      await expectApiError(sam.api.submitVouch({ request_id: id, targets: [{ target_id: priya.id, note: 'Priya, meet them.' }] }), 'not_allowed');
+      expect(await picked(id)).toEqual([]);
+    }
+  });
+});
+
+/**
+ * tags_from_ask's list, read the way the `ai` Edge Function reads it (supabase/functions/ai,
+ * networkTags): the service role key, over REST. No API role may call it (access.test.ts).
+ */
+async function aiNetworkTags(user: TestUser): Promise<string[]> {
+  const res = await fetch(`${env.apiUrl}/rest/v1/rpc/ai_network_tags`, {
+    method: 'POST',
+    headers: {
+      apikey: env.serviceRoleKey,
+      authorization: `Bearer ${env.serviceRoleKey}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ p_user: user.id }),
+  });
+  expect(res.status).toBe(200);
+  return (await res.json()) as string[];
+}
+
+// F20, "Can they reach my contacts through me (second hop)? No". ai_network_tags lists my
+// contacts' tags and my second hop's, with the same both-ways rule as search, so no tag from
+// beyond a removed link reaches the model.
+describe("the ai function's tag list across a one-way removal (fixes F20)", () => {
+  it('a contact who removed the mutual is no longer a second hop: their tags leave my list', async () => {
+    expect(await aiNetworkTags(agrim)).toEqual(['backend', 'fundraising', 'hackathons', 'product-design', 'startups']);
+    await priya.api.removeConnection(sam.id, false);
+    // Priya's "startups" goes; "fundraising" stays, because Dev holds it too.
+    expect(await aiNetworkTags(agrim)).toEqual(['backend', 'fundraising', 'hackathons', 'product-design']);
+  });
+
+  it('a mutual who removed me keeps his own tags in my list (he is still in my network) but bridges to nobody', async () => {
+    expect(await aiNetworkTags(sam)).toEqual(['backend', 'data-engineering', 'fundraising', 'hackathons', 'startups']);
+    await sam.api.removeConnection(agrim.id, false);
+    expect(await aiNetworkTags(agrim)).toEqual(['hackathons', 'product-design']);
+    // Sam's side: Agrim and everyone through him are gone.
+    expect(await aiNetworkTags(sam)).toEqual(['backend', 'fundraising', 'startups']);
   });
 });

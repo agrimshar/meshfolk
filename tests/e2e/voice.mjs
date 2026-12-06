@@ -18,7 +18,12 @@
 //             run needs no AI key: first bio_from_speech answers, and step 3 shows its tags
 //             with no tags_from_bio call; then bio_from_speech is held past 4 s, and the words
 //             go in cut to 120 at a word, and tags_from_bio runs on Continue. Nothing is
-//             saved before "Looks right". Chromium and WebKit.
+//             saved before "Looks right". Then one more, long sentence (the field grows)
+//             at 390x844 (nothing moves), 320x568 and 375x553 (Safari with its bars,
+//             dark): the field's last line and the line under it stay in view above
+//             Continue while it listens, tidies and after the result. Chromium and WebKit. At
+//             rest on those short windows the whole field and its hint show (the figure is
+//             smaller there).
 // profile     <world>.agrim@meshfolk.test (seed it first:
 //             npm --prefix tests/backend run seed -- --world=voice) opens "What can people
 //             come to you for?" on Your profile and says a new sentence. Nothing is saved
@@ -56,6 +61,7 @@ R.note(`base ${base}, out ${out}, parts ${parts.join(', ')}`);
 const SAID = "I've raised two seed rounds and I'm good at pitch decks and talking to investors";
 const SAID_LONG = `${SAID}, and I also mentor first time founders in Toronto`;
 const SAID_LONG_CUT = `${SAID}, and I also mentor first time founders`;
+const SAID_GROWS = `${SAID_LONG} and help them hire their first engineers`;
 const AI_BIO = "I've raised two seed rounds and I'm good at pitch decks and investor talks.";
 // 'zither-tuning' is a tag the local word list never makes: seeing it proves the AI's tags.
 const AI_TAGS = ['fundraising', 'venture-capital', 'pitch-decks', 'zither-tuning'];
@@ -65,6 +71,7 @@ const PROFILE_TAGS = ['data-engineering', 'hackathons', 'zither-tuning'];
 
 const LIVE = 'Live voice sample';
 const FIELD = 'What can people come to you for';
+const HINT = 'One sentence is enough.';
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': '*',
@@ -108,6 +115,32 @@ const speech = (page) => page.evaluate(() => ({ ...window.__speech, current: Boo
 const fieldOf = (scope, label) => scope.getByLabel(label, { exact: true }).filter({ visible: true }).first();
 const micIn = (field, name) => field.locator('xpath=..').getByRole('button', { name, exact: true });
 const disabled = async (locator) => (await locator.getAttribute('aria-disabled')) === 'true';
+
+/**
+ * The sentence step: the field, the line under it (`line`: the hint or "Tidying…") and the
+ * scroll area above Continue, in window px, with the area's scroll offset. `{ missing }`
+ * names the first of the three that is not on the page.
+ */
+const sentenceView = (page, line) =>
+  page.evaluate(
+    ({ label, line }) => {
+      const shown = (e) => e.getClientRects().length > 0;
+      const field = [...document.querySelectorAll('textarea')].find((e) => e.getAttribute('aria-label') === label && shown(e));
+      let area = field?.parentElement;
+      while (area && !/(auto|scroll)/.test(getComputedStyle(area).overflowY)) area = area.parentElement;
+      const text = [...document.querySelectorAll('div, span')].find((e) => e.textContent === line && e.childElementCount === 0 && shown(e));
+      if (!field || !area || !text) return { missing: !field ? 'the field' : !area ? 'its scroll area' : `"${line}"` };
+      const box = (e) => {
+        const r = e.getBoundingClientRect();
+        return { top: Math.round(r.top), bottom: Math.round(r.bottom) };
+      };
+      return { scrolled: Math.round(area.scrollTop), area: box(area), field: box(field), line: box(text) };
+    },
+    { label: FIELD, line },
+  );
+/** The field ends, and the line under it shows whole, inside the scroll area. */
+const sentenceInView = (v) => !v.missing && v.field.bottom <= v.area.bottom + 1 && v.line.top >= v.area.top - 1 && v.line.bottom <= v.area.bottom + 1;
+const span = (b) => `${b.top}-${b.bottom}`;
 
 async function galleryPart(name, browser) {
   const open = async (scripts, { scheme = 'light' } = {}) => {
@@ -318,6 +351,57 @@ async function onboardingPart(name, browser) {
       await R.shot(p.page, `${name}-onboarding-tags-fallback`);
       return `fallback after ${ms} ms: "${SAID_LONG_CUT}" (${SAID_LONG_CUT.length})`;
     });
+    await R.check(`${name} onboarding: on a short window the field's last line and the line under it stay in view above Continue while it listens, tidies and after the result; at 390x844 nothing moves`, async () => {
+      await p.tap(p.button('Back'));
+      expect(await waitFor(async () => p.path() === '/sentence'), `at ${p.path()}`);
+      mode.bio = 'ok';
+      const seen = [];
+      for (const [w, h, scheme] of [[390, 844, 'light'], [320, 568, 'light'], [375, 553, 'dark']]) {
+        await p.page.emulateMedia({ colorScheme: scheme });
+        await p.page.setViewportSize({ width: w, height: h });
+        await sleep(600);
+        // Start at rest, as a person who arrives on the step.
+        await p.page.evaluate(() => {
+          let area = document.querySelector('textarea')?.parentElement;
+          while (area && !/(auto|scroll)/.test(getComputedStyle(area).overflowY)) area = area.parentElement;
+          if (area) area.scrollTop = 0;
+        });
+        await sleep(300);
+        const rest = await sentenceView(p.page, HINT);
+        expect(!rest.missing, `${w}x${h} at rest: no ${rest.missing}`);
+        // At rest the whole field (the mic is at its bottom right) and the hint show: the figure gave up the room.
+        expect(sentenceInView(rest), `${w}x${h} ${scheme} at rest: field ${span(rest.field)}, "${HINT}" ${span(rest.line)}, area ${span(rest.area)}`);
+        // Waits for the scroll to settle, but less than the 2 s of silence that stops the mic.
+        const look = async (phase, line) => {
+          const v = await waitFor(async () => {
+            const now = await sentenceView(p.page, line);
+            return sentenceInView(now) ? now : null;
+          }, { timeout: 1200 });
+          const last = v || (await sentenceView(p.page, line));
+          const where = last.missing
+            ? `no ${last.missing}`
+            : `field ${span(last.field)}, "${line}" ${span(last.line)}, area ${span(last.area)}, scrolled ${last.scrolled}`;
+          if (h !== 844) await R.shot(p.page, `${name}-onboarding-${w}x${h}-${phase}`);
+          expect(v, `${w}x${h} ${scheme} ${phase}: ${where}`);
+          if (h === 844) expect(v.scrolled === 0 && v.field.top === rest.field.top, `${w}x${h} ${phase} moved: ${where} (at rest: field ${span(rest.field)})`);
+          seen.push(`${w}x${h} ${phase}: ${where}`);
+        };
+        await p.tap(micIn(field, 'Dictate'));
+        await sleep(200);
+        // Long enough to grow the field at both short sizes: a tap that scrolled to reach the
+        // mic does not keep its end in view then.
+        await p.page.evaluate((t) => window.__speech.say(t, true), SAID_GROWS);
+        await look('listening', HINT);
+        await p.tap(micIn(field, 'Stop dictation'));
+        expect(await p.waitSeen('Tidying…', 4000), `${w}x${h}: no "Tidying…"`);
+        await look('tidying', 'Tidying…');
+        expect(await waitFor(async () => (await field.inputValue()) === AI_BIO, { timeout: 5000 }), `${w}x${h}: field "${await field.inputValue()}"`);
+        await look('result', HINT);
+      }
+      return seen.join('; ');
+    });
+    await p.page.emulateMedia({ colorScheme: 'light' });
+    await p.page.setViewportSize({ width: 390, height: 844 });
   } finally {
     for (const line of p.logs) R.note(line);
     await p.close();

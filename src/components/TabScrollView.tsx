@@ -3,6 +3,8 @@ import { Platform, ScrollView, type ScrollViewInstance, type ScrollViewProps, ty
 
 import { useTheme } from '@/theme';
 
+import { useWebKeyboardInset } from './useWebKeyboardInset';
+
 /**
  * A vertical ScrollView for tab screens whose content scrolls under the floating tab bar
  * (.mf-scroll, .mf-people-list). Use it for Inbox (busy), All people and Past requests.
@@ -14,7 +16,9 @@ import { useTheme } from '@/theme';
  * - contentContainerStyle paddingBottom = theme.layout.tabBarClearance (132), so the last
  *   row rests fully above the bar.
  * - Fade (web only): style { maskImage: theme.layout.listFadeMask, WebkitMaskImage: same }
- *   (cast through ViewStyle like Glass's webBackdrop). Native: no fade; the glass bar
+ *   (cast through ViewStyle like Glass's webBackdrop). While iOS Safari's keyboard is up
+ *   (useWebKeyboardInset above 0) the tab bar is hidden, so the mask is
+ *   theme.layout.listFadeMaskTop: the top fade only. Native: no fade; the glass bar
  *   is enough.
  * - showsVerticalScrollIndicator false. keyboardShouldPersistTaps "handled".
  * - All other ScrollView props pass through (refreshControl, onScroll).
@@ -36,6 +40,9 @@ export type TabScrollViewProps = Omit<ScrollViewProps, 'contentContainerStyle' |
 
 export function TabScrollView({ children, padX = 16, marginTop = 0, ref, ...rest }: TabScrollViewProps) {
   const theme = useTheme();
+  // Web: while iOS Safari's keyboard is up the tab bar is hidden (TabBar), so nothing is under
+  // the list's end to fade into. 0 on native.
+  const barHidden = useWebKeyboardInset() > 0;
   return (
     <ScrollView
       ref={ref}
@@ -44,7 +51,7 @@ export function TabScrollView({ children, padX = 16, marginTop = 0, ref, ...rest
       {...rest}
       style={[
         { flex: 1, minHeight: 0, marginHorizontal: -theme.space[4], marginTop },
-        Platform.OS === 'web' ? fadeMask(theme.layout.listFadeMask) : null,
+        Platform.OS === 'web' ? fadeMask(barHidden ? theme.layout.listFadeMaskTop : theme.layout.listFadeMask) : null,
       ]}
       contentContainerStyle={{ paddingHorizontal: padX, paddingBottom: theme.layout.tabBarClearance }}
     >

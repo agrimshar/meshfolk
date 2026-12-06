@@ -35,7 +35,10 @@ import { icons } from './icons';
  *   new line. While the field is one line the radius is pill; taller, `radius-lg`. The
  *   icon and the trailing items sit in 56px slots centred on the first line.
  * - Collapsed (`ask.expanded` false): after the field, icons.ai (Sparkles) 20px in
- *   `accent`, then the avatar (as above). No clear button.
+ *   `accent`, centred in a 40 by 40 Pressable (pill radius, hit slop 4, pressed opacity
+ *   0.7): a tap focuses the field, which opens the bar. Its centre is 28px from the bar's
+ *   right edge, as the search icon's is from the left. It has no label and takes no keyboard
+ *   focus: the field is the control. Then the avatar (as above). No clear button.
  * - Expanded: the avatar and Sparkles go; a text Button "Cancel" (size sm) fades in over
  *   theme.motion.durations.standard with easings.standard (Reduce Motion: a `reduced`
  *   fade). It calls `ask.onCancel`.
@@ -77,6 +80,8 @@ const LINE = 24;
 const MAX_LINES = 3;
 /** `ask`: the bar's padding above and below the field, so one line makes it 56px tall. */
 const INSET = (56 - LINE) / 2;
+/** The trailing buttons (Sparkles, Clear search): 40 by 40. */
+const TRAILING = 40;
 
 export function SearchBar({
   value,
@@ -136,7 +141,22 @@ export function SearchBar({
         entering={fade}
         style={[slot, { flexDirection: 'row', alignItems: 'center', gap: theme.space[3] }]}
       >
-        <Icon icon={icons.ai} size="ai" color="accent" />
+        <Pressable
+          accessible={false}
+          focusable={false}
+          onPress={() => ref.current?.focus()}
+          hitSlop={4}
+          style={({ pressed }) => ({
+            width: TRAILING,
+            height: TRAILING,
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderRadius: theme.radius.pill,
+            opacity: pressed ? 0.7 : 1,
+          })}
+        >
+          <Icon icon={icons.ai} size="ai" color="accent" />
+        </Pressable>
         {avatar}
       </Animated.View>
     );
@@ -151,8 +171,8 @@ export function SearchBar({
         hitSlop={4}
         style={(state) => [
           {
-            width: 40,
-            height: 40,
+            width: TRAILING,
+            height: TRAILING,
             alignItems: 'center',
             justifyContent: 'center',
             borderRadius: theme.radius.pill,

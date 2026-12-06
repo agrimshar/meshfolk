@@ -82,8 +82,10 @@ describe('dates', () => {
     expect(shortDate('2026-11-20T10:00:00Z', NOW)).toBe('Nov 20');
     expect(shortDate('2025-01-02T10:00:00Z', NOW)).toBe('Jan 2, 2025');
   });
-  it('labels months for Past requests', () => {
-    expect(monthLabel('2026-11-20T10:00:00Z', NOW)).toBe('November');
+  it('labels months for Past requests: the year on every month but this one (fixes F27)', () => {
+    expect(monthLabel('2026-12-01T10:00:00Z', NOW)).toBe('December');
+    expect(monthLabel('2026-11-20T10:00:00Z', NOW)).toBe('November 2026');
+    expect(monthLabel('2025-12-20T10:00:00Z', NOW)).toBe('December 2025');
     expect(monthLabel('2025-10-01T10:00:00Z', NOW)).toBe('October 2025');
     expect(monthKey('2026-03-09T10:00:00Z')).toBe('2026-03');
   });

@@ -24,10 +24,13 @@ function refreshRequests(alsoChats: boolean) {
 }
 
 registerOfflineMutation<void, VouchVariables>(offlineKeys.submitVouch, (v) => api.submitVouch(v), {
-  onSettled: (_data, _error, v) => {
-    refreshRequests(false);
-    // A refused vouch can mean the chosen person is gone (blocked, or their account deleted):
-    // the list to pick from loads again without them.
+  onSettled: () => refreshRequests(false),
+  // A refused vouch can mean the chosen person is gone (blocked, or their account deleted):
+  // the list to pick from loads again without them. Not after a vouch that went through: the
+  // request no longer waits for one, so the server refuses its list (a 400). The Inbox card
+  // that reads the list leaves when the refreshed Inbox arrives; the cached list is left as it
+  // is (removing it while that card still watches it would fetch it again).
+  onError: (_error, v) => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.vouchCandidates(v.request_id) });
   },
 });

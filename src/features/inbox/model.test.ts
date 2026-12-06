@@ -308,7 +308,7 @@ describe('pastSections (frame 46, fixes F25 to F27)', () => {
       vouched_at: '2026-12-01T10:00:00Z',
     });
     const sections = pastSections([vouched, passed, asked], [asked, ignored], NOW);
-    expect(sections.map((s) => s.label)).toEqual(['December', 'November', 'October']);
+    expect(sections.map((s) => s.label)).toEqual(['December', 'November 2026', 'October 2026']);
     expect(sections[0]?.rows[0]).toMatchObject({ title: 'Dev vouched for Jia', subtitle: 'You ignored', time: 'Tue' });
     expect(sections[1]?.rows).toHaveLength(1);
     expect(sections[1]?.rows[0]).toMatchObject({

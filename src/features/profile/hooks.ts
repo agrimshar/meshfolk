@@ -143,7 +143,7 @@ function useSaveProfile() {
       // My face and name appear in chat lists and chat headers.
       if (input.avatar !== undefined || input.first_name !== undefined) {
         void client.invalidateQueries({ queryKey: queryKeys.chats });
-        void client.invalidateQueries({ queryKey: ['conversation'] });
+        void client.invalidateQueries({ queryKey: queryKeys.conversationAll });
       }
     },
   });

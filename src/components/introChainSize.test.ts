@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import { spaceTokens } from '@/theme/tokens.generated';
 
-import { CHAIN_FACE, chainFace, chainWidth } from './introChainSize';
+import { CHAIN_FACE, CHAIN_LINK, chainFace } from './introChainSize';
+
+/** The whole chain as IntroChain draws it: three discs and two links, no gap. 248 at full size, 200 narrow. */
+const chainWidth = (face: number) => 3 * face + 2 * CHAIN_LINK;
 
 // theme.ts cannot load in Node (it imports Reanimated), so its two layout values are copied
 // here: layout.compactWidth and layout.phoneColumn.

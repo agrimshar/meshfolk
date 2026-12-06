@@ -121,6 +121,8 @@ export const layout = {
   /** Web only: the fade at the top and bottom of lists under the tab bar (.mf-scroll mask-image). A mask, not a visible gradient. */
   listFadeMask:
     'linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - 168px), transparent calc(100% - 72px))',
+  /** Web only: the same fade with no tab bar under the list (iOS Safari's keyboard is up, so the bar is hidden): the top only. */
+  listFadeMaskTop: 'linear-gradient(to bottom, transparent 0, #000 12px)',
   /** Network: the "All people" pill sits this far from the bottom of the frame (.mf-allpeople). */
   allPeopleBottom: 108,
   /** Composer floats this far from the bottom (chat HTML: bottom 28px) and the thread ends this far above (padding-bottom 108px). */

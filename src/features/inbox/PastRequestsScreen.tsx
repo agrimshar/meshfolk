@@ -23,7 +23,7 @@ import { ErrorState, LoadingState } from './states';
  * tabs: the frame draws the tab bar).
  *
  * Fixed: glass Back ("Back to Inbox") with the serif title, and the caption. Under them the
- * months scroll under the tab bar: a section label per month ("December", "November 2025"),
+ * months scroll under the tab bar: a section label per month ("December", "November 2026"),
  * then one card of rows, each with the time caption over the status pill (<TimedStatus>,
  * fixes F25, F27), newest first. Nothing here can be answered: a row opens an accepted
  * request's group chat, or (my own request) the request popup; every other row is not a

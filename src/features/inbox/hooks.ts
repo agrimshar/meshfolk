@@ -66,11 +66,11 @@
 //                         cancelLabel "Not yet", confirm() }.
 // useIgnoreConfirm({ requestId, onClose })   Ignore: confirm (25). Same shape.
 // usePastRequests()       Past requests (46). { title, caption, backLabel, back(), status,
-//                         error (line or null), retry(), sections ({ key, label "November",
-//                         rows: PastRowVM with <TimedStatus status time> }[]), empty (line or
-//                         null), open(row) (a chat: the chat; my own request: the request
-//                         popup; otherwise nothing), popup (the open request popup's id, or
-//                         null), closePopup() }.
+//                         error (line or null), retry(), sections ({ key, label "December"
+//                         or "November 2026", rows: PastRowVM with <TimedStatus status
+//                         time> }[]), empty (line or null), open(row) (a chat: the chat; my
+//                         own request: the request popup; otherwise nothing), popup (the
+//                         open request popup's id, or null), closePopup() }.
 // ────────────────────────────────────────────────────────────────────────────────────────
 import { onlineManager, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useIsFocused, useLocalSearchParams, useNavigation } from 'expo-router';

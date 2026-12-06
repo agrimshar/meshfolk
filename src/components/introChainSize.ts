@@ -13,8 +13,3 @@ export const CHAIN_LINK = 28;
 export function chainFace(windowWidth: number, compactWidth: number): number {
   return windowWidth < compactWidth ? CHAIN_FACE.narrow : CHAIN_FACE.full;
 }
-
-/** The whole chain: three discs and two links, no gap. 248 at full size, 200 narrow. */
-export function chainWidth(face: number): number {
-  return 3 * face + 2 * CHAIN_LINK;
-}

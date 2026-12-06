@@ -51,11 +51,15 @@ export function shortDate(value: DateInput, now: DateInput = new Date()): string
   return d.getFullYear() === toDate(now).getFullYear() ? base : `${base}, ${d.getFullYear()}`;
 }
 
-/** Section label in Past requests: "November"; "November 2025" when it is not this year. */
+/**
+ * Section label in Past requests (fixes F27): the month we are in has no year ("December"),
+ * every other month has its year ("November 2026", "December 2025").
+ */
 export function monthLabel(value: DateInput, now: DateInput = new Date()): string {
   const d = toDate(value);
+  const n = toDate(now);
   const month = MONTHS[d.getMonth()];
-  return d.getFullYear() === toDate(now).getFullYear() ? month : `${month} ${d.getFullYear()}`;
+  return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() ? month : `${month} ${d.getFullYear()}`;
 }
 
 /** A stable key for grouping by month: "2026-11". */
