@@ -11,7 +11,10 @@ import { parseCached } from '../../src/lib/contract/cached.ts';
 import { checkAnswer } from '../../src/lib/contract/check.ts';
 import { queryKeys } from '../../src/lib/queryKeys.ts';
 import { handle, type AiRequest } from '../../supabase/functions/ai/core.ts';
-import { ageRequest, createUser, expectApiError, introduce, meet, signedOut, sql, type TestUser, uuid, waitFor } from './helpers/world.ts';
+import { ageRequest, createUser, expectApiError, introduce, meet, signedOut, sql, type TestUser, uuid, waitFor, warmRealtime } from './helpers/world.ts';
+
+// A few tests here wait for a live event.
+beforeAll(() => warmRealtime());
 
 // Sam met everyone. Agrim asked Sam three times: Priya accepted, one closed long ago, one waits.
 let agrim: TestUser;

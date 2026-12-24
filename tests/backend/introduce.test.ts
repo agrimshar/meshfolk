@@ -5,7 +5,10 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AppNotification, InboxIntroduction } from '../../src/lib/api.types.ts';
 import { callHeld, deletionHeld, during } from './helpers/races.ts';
-import { ageRequest, createUser, expectApiError, introduce, meet, type NewUserOptions, signedOut, sql, sqlNoTriggers, type TestUser, uuid, waitFor } from './helpers/world.ts';
+import { ageRequest, createUser, expectApiError, introduce, meet, type NewUserOptions, signedOut, sql, sqlNoTriggers, type TestUser, uuid, waitFor, warmRealtime } from './helpers/world.ts';
+
+// A few tests here wait for a live event.
+beforeAll(() => warmRealtime());
 
 const WEEK = 7 * 86_400;
 const TO_MIA = 'You two should compare sketchbooks.';

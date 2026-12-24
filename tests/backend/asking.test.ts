@@ -6,7 +6,10 @@ import { randomBytes } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AppNotification, InboxRequest } from '../../src/lib/api.types.ts';
-import { ageRequest, createUser, expectApiError, meet, sql, type TestUser, uuid, waitFor } from './helpers/world.ts';
+import { ageRequest, createUser, expectApiError, meet, sql, type TestUser, uuid, waitFor, warmRealtime } from './helpers/world.ts';
+
+// A few tests here wait for a live event.
+beforeAll(() => warmRealtime());
 
 const DAY = 86_400_000;
 const NOTE = 'Agrim is easy to work with.';
