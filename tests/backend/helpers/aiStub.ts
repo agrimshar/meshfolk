@@ -2,8 +2,9 @@
 // Shared by tests/backend/ai.test.ts (vitest) and tests/e2e/ai-on.mjs (plain Node, which runs
 // this file as is: keep to erasable TypeScript, no enums or parameter properties).
 //
-// The fake listens on 127.0.0.1 in the caller's process and records every request the function
-// makes. The runtime is a container of the caller's own on the meshfolk Docker network, with
+// The fake listens in the caller's process and records every request the function makes: on
+// 127.0.0.1 with Docker Desktop, and on the Docker bridge's own address on Linux, where a
+// container cannot reach the host's loopback. The runtime is a container of the caller's own on the meshfolk Docker network, with
 // OPENROUTER_BASE_URL pointed at the fake through host.docker.internal. It never touches the
 // stack's own containers: the stack's edge runtime is only read, for its image tag.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -14,6 +15,21 @@ import type { AddressInfo } from 'node:net';
 export const STACK_RUNTIME = 'supabase_edge_runtime_meshfolk';
 const STACK_NETWORK = 'supabase_network_meshfolk';
 const FALLBACK_IMAGE = 'public.ecr.aws/supabase/edge-runtime:v1.79.1';
+
+/**
+ * The address the fake listens on. Docker Desktop forwards host.docker.internal to the host's
+ * loopback. On Linux that name is the bridge gateway (see --add-host below), so listen there:
+ * containers reach it, and other machines do not, as they would on 0.0.0.0.
+ */
+export function listenAddress(): string {
+  if (process.platform !== 'linux') return '127.0.0.1';
+  const out = spawnSync(
+    'docker',
+    ['network', 'inspect', 'bridge', '-f', '{{(index .IPAM.Config 0).Gateway}}'],
+    { encoding: 'utf8' },
+  );
+  return out.status === 0 && out.stdout.trim() ? out.stdout.trim() : '127.0.0.1';
+}
 
 /** One request the `ai` function sent to "OpenRouter". */
 export interface ModelCall {
@@ -67,7 +83,7 @@ export async function startFakeOpenRouter(
       res.end(out.body);
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => server.listen(0, listenAddress(), resolve));
   return {
     port: (server.address() as AddressInfo).port,
     calls,
@@ -97,7 +113,7 @@ export function removeContainer(name: string): void {
   spawnSync('docker', ['rm', '-f', name], { stdio: 'ignore' });
 }
 
-function stackImage(): string {
+export function stackImage(): string {
   const out = spawnSync('docker', ['inspect', '-f', '{{.Config.Image}}', STACK_RUNTIME], { encoding: 'utf8' });
   return out.status === 0 && out.stdout.trim() ? out.stdout.trim() : FALLBACK_IMAGE;
 }
@@ -121,6 +137,8 @@ export async function startAiRuntime(o: {
   execFileSync('docker', [
     'run', '-d', '--name', o.name,
     '--network', STACK_NETWORK,
+    // Built in with Docker Desktop; on Linux the name exists only when it is asked for.
+    '--add-host', 'host.docker.internal:host-gateway',
     '-v', `${o.functionsDir}:/home/deno/functions:ro`,
     '-p', `127.0.0.1:${o.port}:9000`,
     '-e', 'SUPABASE_URL=http://kong:8000',

@@ -136,19 +136,19 @@ describe('requests across the removed link', () => {
     const last = await lastNotification();
     await agrim.api.removeConnection(sam.id, false);
 
-    // r1: closed for both. Sam, the mutual, gets the id-only intro_closed; Agrim acted.
-    expect((await agrim.api.getInbox()).find((r) => r.id === r1)?.status).toBe('closed');
+    // r1: closed for Sam, the mutual, who gets the id-only intro_closed. Agrim asked: he reads
+    // waiting until day 7 or his own cancel, whatever happened, and may still cancel.
+    expect((await agrim.api.getInbox()).find((r) => r.id === r1)?.status).toBe('waiting');
     expect((await sam.api.getInbox()).find((r) => r.id === r1)?.status).toBe('closed');
-    // r2: only Agrim's introduction closes; Priya still waits; Dex reads Waiting, told nothing.
+    // r2: only Agrim's introduction closes; Priya can still answer. Sam and Dex read Waiting.
     expect((await sam.api.getInbox()).find((r) => r.id === r2)!.targets!.map((t) => [t.person.id, t.status])).toEqual([
-      [agrim.id, 'closed'],
+      [agrim.id, 'waiting'],
       [priya.id, 'waiting'],
     ]);
     expect((await dex.api.getInbox()).find((r) => r.id === r2)?.status).toBe('waiting');
-    // r3: Sam's introduction closes. Nobody else was picked, so the request closes for Leo,
-    // exactly as if Sam had ignored it (rule 8).
+    // r3: Sam's introduction closes. Leo reads Waiting, exactly as if Sam had ignored it (rule 8).
     expect((await sam.api.getInbox()).find((r) => r.id === r3)).toMatchObject({ status: 'closed', outcome: null });
-    expect((await leo.api.getInbox()).find((r) => r.id === r3)?.status).toBe('closed');
+    expect((await leo.api.getInbox()).find((r) => r.id === r3)?.status).toBe('waiting');
 
     expect((await notificationsSince(last)).map((n) => [n.user_id, n.kind, n.request_id]).sort()).toEqual(
       [
@@ -180,18 +180,25 @@ describe('requests across the removed link', () => {
 });
 
 describe('suggested-ask topics (fixes F23)', () => {
-  it("the tags of the people Sam can introduce me to, most widely held first; no names, no ids", async () => {
-    expect(await agrim.api.getAskTopics(sam.id)).toEqual(['fundraising', 'backend', 'startups']);
+  // With Priya and Dev, Sam's circle for Agrim is five people: fundraising 2, startups 3,
+  // mobile 2, backend 2, and one tag that one person holds.
+  beforeEach(async () => {
+    for (const tags of [['startups', 'mobile'], ['startups', 'mobile', 'pottery'], ['backend']]) {
+      await meet(await createUser('Kai', { tags }), sam);
+    }
   });
 
-  it('leaves out me, people I already know, and people blocked either way with me', async () => {
+  it('the tags of the people Sam can introduce me to, most widely held first; never one that a single person holds', async () => {
+    expect(await agrim.api.getAskTopics(sam.id)).toEqual(['startups', 'backend', 'fundraising', 'mobile']);
+  });
+
+  it('leaves out me, people I already know, and people blocked either way with me; fewer than five say nothing', async () => {
     await meet(dev, agrim);
-    // Dev is mine already: only Priya is left, and one person's tags are never listed alone.
     expect(await agrim.api.getAskTopics(sam.id)).toEqual([]);
-    const kai = await createUser('Kai', { tags: ['mobile', 'fundraising'] });
-    await meet(kai, sam);
-    expect(await agrim.api.getAskTopics(sam.id)).toEqual(['fundraising', 'mobile', 'startups']);
-    await kai.api.blockUser(agrim.id);
+    const lea = await createUser('Lea', { tags: ['mobile', 'fundraising'] });
+    await meet(lea, sam);
+    expect(await agrim.api.getAskTopics(sam.id)).toEqual(['mobile', 'startups', 'fundraising']);
+    await lea.api.blockUser(agrim.id);
     expect(await agrim.api.getAskTopics(sam.id)).toEqual([]);
   });
 
@@ -204,19 +211,17 @@ describe('suggested-ask topics (fixes F23)', () => {
   });
 
   it("counts only the mutual's contacts met both ways: one who removed Sam is left out (F20)", async () => {
-    const kai = await createUser('Kai', { tags: ['mobile'] });
-    await meet(kai, sam);
-    expect(await agrim.api.getAskTopics(sam.id)).toEqual(['fundraising', 'backend', 'mobile', 'startups']);
+    await meet(await createUser('Lea', { tags: ['mobile'] }), sam);
+    expect(await agrim.api.getAskTopics(sam.id)).toEqual(['mobile', 'startups', 'backend', 'fundraising']);
     await priya.api.removeConnection(sam.id, false);
-    // Sam still has his row to Priya, but she no longer counts: her "startups" goes.
-    expect(await agrim.api.getAskTopics(sam.id)).toEqual(['backend', 'fundraising', 'mobile']);
+    // Sam still has his row to Priya, but she no longer counts: only Dev holds "fundraising" now.
+    expect(await agrim.api.getAskTopics(sam.id)).toEqual(['mobile', 'backend', 'startups']);
   });
 });
 
-// F20, "Am I a vouch candidate for others, or them for me? No", and F26, "a met contact of the
-// mutual in both directions, not connected to the requester". get_vouch_candidates and
-// submit_vouch count a step through the mutual only while both rows are there. A refused vouch
-// is the same generic not_allowed as for a stranger, and nobody is told anything.
+// F20, "Am I a vouch candidate for others, or them for me? No": a step through the mutual counts
+// only while both rows are there. The mutual is not told (docs/product.md): whoever they have met
+// stays in their list, and a pick that cannot arrive is taken, never delivered, and reads waiting.
 describe('vouching across a one-way removal (fixes F20, F26)', () => {
   const askSam = (tags = ['fundraising']) =>
     agrim.api.createIntroRequest({ mutual_id: sam.id, message: 'Anyone you would introduce me to?', tags });
@@ -224,74 +229,69 @@ describe('vouching across a one-way removal (fixes F20, F26)', () => {
   const picked = async (id: string) =>
     sql<{ target_id: string }>('select target_id from public.intro_targets where request_id = $1', [id]);
 
-  it('a contact who removed the mutual is no longer a candidate and cannot be picked, alone or with others; nobody is told', async () => {
+  it('a contact who removed the mutual stays in the list; a vouch to them is taken and never arrives; nobody is told', async () => {
     const id = await askSam();
-    expect(await candidates(id)).toEqual([priya.id, dev.id].sort());
+    const before = await sam.api.getVouchCandidates(id);
+    expect(before.map((c) => c.id)).toEqual(expect.arrayContaining([priya.id, dev.id]));
 
     const last = await lastNotification();
     await priya.api.removeConnection(sam.id, false);
     // Sam still has his row to Priya: she stays in his network, but he no longer bridges to her.
     expect((await sam.api.getNetwork()).map((c) => c.id)).toContain(priya.id);
-    expect(await candidates(id)).toEqual([dev.id]);
-    await expectApiError(sam.api.submitVouch({ request_id: id, targets: [{ target_id: priya.id, note: 'Priya, meet Agrim.' }] }), 'not_allowed');
-    await expectApiError(
-      sam.api.submitVouch({
-        request_id: id,
-        targets: [
-          { target_id: dev.id, note: 'Dev, meet Agrim.' },
-          { target_id: priya.id, note: 'Priya, meet Agrim.' },
-        ],
-      }),
-      'not_allowed',
-    );
+    expect(await sam.api.getVouchCandidates(id)).toEqual(before);
+    // Someone Sam never met is still refused, and nothing is written.
+    await expectApiError(sam.api.submitVouch({ request_id: id, targets: [{ target_id: stranger.id, note: 'Hi.' }] }), 'not_allowed');
+    expect(await picked(id)).toEqual([]);
+
     // TestFlight build 1 vouches for one person through the old signature: the same rule.
     const { error } = await sam.client.rpc('submit_vouch', { p_request: id, p_target: priya.id, p_note: 'Priya, meet Agrim.' });
-    expect(error?.message).toBe('not_allowed');
-    // The same answer as a vouch to someone Sam never met.
-    await expectApiError(sam.api.submitVouch({ request_id: id, targets: [{ target_id: stranger.id, note: 'Hi.' }] }), 'not_allowed');
-    // Nothing was written and nobody was told.
-    expect(await picked(id)).toEqual([]);
+    expect(error).toBeNull();
     const ours = [agrim.id, sam.id, priya.id, dev.id];
     expect((await notificationsSince(last)).filter((n) => ours.includes(n.user_id))).toEqual([]);
+    expect(await priya.api.getInbox()).toEqual([]);
+    await expectApiError(priya.api.respondToIntro(id, true), 'not_allowed');
+    expect((await sam.api.getInbox()).find((r) => r.id === id)?.targets).toMatchObject([{ status: 'waiting' }]);
 
-    // The request still waits for Sam, and Dev alone goes through.
+    // Dev, added next, is asked as ever.
     await sam.api.submitVouch({ request_id: id, targets: [{ target_id: dev.id, note: 'Dev, meet Agrim.' }] });
-    expect((await picked(id)).map((t) => t.target_id)).toEqual([dev.id]);
+    expect((await dev.api.getInbox()).find((r) => r.id === id)?.status).toBe('needs_answer');
   });
 
   it('a contact the mutual removed cannot be picked, though they still have him', async () => {
     const id = await askSam();
     await sam.api.removeConnection(priya.id, false);
     expect((await priya.api.getNetwork()).map((c) => c.id)).toContain(sam.id);
-    expect(await candidates(id)).toEqual([dev.id]);
+    expect(await candidates(id)).not.toContain(priya.id);
     await expectApiError(sam.api.submitVouch({ request_id: id, targets: [{ target_id: priya.id, note: 'Priya, meet Agrim.' }] }), 'not_allowed');
     expect(await picked(id)).toEqual([]);
   });
 
-  it('a person the requester removed, who still has the requester, is never a candidate: any row counts as connected', async () => {
+  it('a person the requester removed, who still has the requester, is a candidate like anyone: the list never maps who knows whom', async () => {
     await meet(leo, sam);
     await agrim.api.removeConnection(leo.id, false);
     const id = await askSam(['hackathons']);
-    // Leo is the only one of Sam's contacts with the tag. Without him nobody matches, so every
-    // eligible contact is listed: Priya and Dev.
-    expect(await candidates(id)).toEqual([priya.id, dev.id].sort());
-    await expectApiError(sam.api.submitVouch({ request_id: id, targets: [{ target_id: leo.id, note: 'Leo, meet Agrim.' }] }), 'not_allowed');
-    expect(await picked(id)).toEqual([]);
+    // The match comes first, then everyone else Sam has met.
+    const all = await sam.api.getVouchCandidates(id);
+    expect(all[0]).toMatchObject({ id: leo.id, match: true });
+    expect(all.slice(1).map((c) => c.id)).toEqual(expect.arrayContaining([priya.id, dev.id]));
+    expect(all.slice(1).every((c) => !c.match)).toBe(true);
+    await sam.api.submitVouch({ request_id: id, targets: [{ target_id: leo.id, note: 'Leo, meet Agrim.' }] });
+    expect((await leo.api.getInbox()).find((r) => r.id === id)?.status).toBe('needs_answer');
   });
 
-  it('half a bridge between requester and mutual: no candidates and no vouch', async () => {
+  it('half a bridge between requester and mutual: no vouch goes out', async () => {
     // remove_connection closes a request between the two it removes ("requests across the
     // removed link" above), so only a direct delete leaves one waiting with one row. The check
-    // inside get_vouch_candidates and submit_vouch is the second line behind that close.
+    // inside submit_vouch is the second line behind that close.
     const fromAgrim = await askSam();
     const fromDev = await dev.api.createIntroRequest({ mutual_id: sam.id, message: 'Anyone you would introduce me to?', tags: ['fundraising'] });
     await sql('delete from public.connections where user_a = $1 and user_b = $2', [agrim.id, sam.id]); // the requester's row
     await sql('delete from public.connections where user_a = $1 and user_b = $2', [sam.id, dev.id]); // the mutual's row
     for (const id of [fromAgrim, fromDev]) {
-      await expectApiError(sam.api.getVouchCandidates(id), 'not_allowed');
-      await expectApiError(sam.api.submitVouch({ request_id: id, targets: [{ target_id: priya.id, note: 'Priya, meet them.' }] }), 'not_allowed');
-      expect(await picked(id)).toEqual([]);
+      await sam.api.submitVouch({ request_id: id, targets: [{ target_id: priya.id, note: 'Priya, meet them.' }] });
+      await expectApiError(priya.api.respondToIntro(id, true), 'not_allowed');
     }
+    expect(await priya.api.getInbox()).toEqual([]);
   });
 });
 
@@ -314,17 +314,21 @@ async function aiNetworkTags(user: TestUser): Promise<string[]> {
 }
 
 // F20, "Can they reach my contacts through me (second hop)? No". ai_network_tags lists my
-// contacts' tags and my second hop's, with the same both-ways rule as search, so no tag from
-// beyond a removed link reaches the model.
+// contacts' tags, and my second hop's when at least two of them hold the tag, with the same
+// both-ways rule as search, so no tag from beyond a removed link reaches the model.
 describe("the ai function's tag list across a one-way removal (fixes F20)", () => {
   it('a contact who removed the mutual is no longer a second hop: their tags leave my list', async () => {
-    expect(await aiNetworkTags(agrim)).toEqual(['backend', 'fundraising', 'hackathons', 'product-design', 'startups']);
+    // Priya and Dev both hold "fundraising". Her "startups" and his "backend" would each point
+    // at one person, so they are never in it.
+    expect(await aiNetworkTags(agrim)).toEqual(['fundraising', 'hackathons', 'product-design']);
     await priya.api.removeConnection(sam.id, false);
-    // Priya's "startups" goes; "fundraising" stays, because Dev holds it too.
-    expect(await aiNetworkTags(agrim)).toEqual(['backend', 'fundraising', 'hackathons', 'product-design']);
+    // Only Dev is left to hold "fundraising".
+    expect(await aiNetworkTags(agrim)).toEqual(['hackathons', 'product-design']);
   });
 
   it('a mutual who removed me keeps his own tags in my list (he is still in my network) but bridges to nobody', async () => {
+    // A second person behind Agrim with Leo's tag, so that Sam's list has it.
+    await meet(await createUser('Mia', { tags: ['hackathons'] }), agrim);
     expect(await aiNetworkTags(sam)).toEqual(['backend', 'data-engineering', 'fundraising', 'hackathons', 'startups']);
     await sam.api.removeConnection(agrim.id, false);
     expect(await aiNetworkTags(agrim)).toEqual(['hackathons', 'product-design']);

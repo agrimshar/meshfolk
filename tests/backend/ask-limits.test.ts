@@ -1,6 +1,7 @@
 // The four limits on asking (fixes F24) and get_ask_status. Agrim is made with askLimits: true;
 // every other test user skips the limits (helpers/world.ts). Each limit answers with its own
-// code and is about Agrim's own asks only: a mutual out of reach is still not_allowed, first.
+// code and is about Agrim's own asks only. A mutual out of reach is not_allowed before the limits on
+// all asks; while Agrim's own ask to them reads waiting, or in the 12 hours after it, he reads just that.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createUser, expectApiError, meet, sql, sqlNoTriggers, uuid, type TestUser } from './helpers/world.ts';
 
@@ -41,7 +42,7 @@ describe('ask_open', () => {
 });
 
 describe('ask_cooldown', () => {
-  it('12 hours after my last request to them, even if it was cancelled or passed', async () => {
+  it('12 hours after my last request to them, once it no longer waits', async () => {
     const [sam, priya] = mutuals;
     const cancelled = await ask(sam);
     await agrim.api.cancelIntroRequest(cancelled);
@@ -49,7 +50,8 @@ describe('ask_cooldown', () => {
 
     const passed = await ask(priya);
     await priya.api.passOnRequest(passed);
-    await expectApiError(ask(priya, ['startups']), 'ask_cooldown');
+    // A pass is not told: it still counts as open to me.
+    await expectApiError(ask(priya, ['startups']), 'ask_open');
 
     await age([cancelled], 11.9);
     await expectApiError(ask(sam), 'ask_cooldown');
@@ -153,7 +155,15 @@ describe('the limits never speak for the mutual', () => {
     await expectApiError(agrim.api.createIntroRequest({ mutual_id: uuid(), message: 'hi' }), 'not_allowed');
     await mutuals[5].api.blockUser(agrim.id);
     await expectApiError(ask(mutuals[5]), 'not_allowed');
-    await mutuals[0].api.removeConnection(agrim.id, false);
-    await expectApiError(ask(mutuals[0], ['startups']), 'not_allowed');
+  });
+
+  it('an ask that reads waiting answers for itself: the removal that ended it does not show', async () => {
+    const [sam] = mutuals;
+    const id = await ask(sam);
+    await sam.api.removeConnection(agrim.id, false);
+    expect(await ask(sam)).toBe(id);
+    await expectApiError(ask(sam, ['startups']), 'ask_open');
+    await age([id], 7 * 24 + 1);
+    await expectApiError(ask(sam, ['startups']), 'not_allowed');
   });
 });

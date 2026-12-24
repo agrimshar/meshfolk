@@ -66,7 +66,8 @@ describe('Done means', () => {
       { mutual: { id: sam.id, first_name: 'Sam', avatar: expect.any(Number) }, count: 1 },
     ]);
     expect(result.direct).toEqual([]);
-    expect(result.tags).toEqual(['fundraising']);
+    // One unmet person holds it: counted, never named.
+    expect(result.tags).toEqual([]);
     // No name, id or tag list of Priya anywhere in the payload.
     expect(JSON.stringify(result)).not.toContain(priya.id);
     expect(JSON.stringify(result)).not.toContain('Priya');

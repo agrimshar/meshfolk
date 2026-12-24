@@ -1,6 +1,6 @@
 // Dev seeds (not migrations), for the LOCAL stack only. Every account uses one dev password.
 //
-// Every run starts by deleting every request, chat, connection, notification, block, report and
+// Every run starts by deleting every request, introduction, chat, connection, notification, block, report and
 // QR code of all the world's accounts (also those an earlier --demo run made), and their counts
 // for the block and AI limits (private.block_calls, private.ai_calls), then builds its mode from
 // there. Account ids stay the same.
@@ -221,6 +221,7 @@ await db.query(
   `delete from public.intro_requests
     where requester_id = any($1) or mutual_id = any($1)
        or id in (select t.request_id from public.intro_targets t where t.target_id = any($1))`, [worldIds]);
+await db.query('delete from public.introductions where introducer_id = any($1)', [worldIds]);
 await db.query('delete from public.connections where user_a = any($1) or user_b = any($1)', [worldIds]);
 await db.query('delete from public.notifications where user_id = any($1) or actor_id = any($1)', [worldIds]);
 await db.query('delete from public.blocks where blocker_id = any($1) or blocked_id = any($1)', [worldIds]);
@@ -290,6 +291,9 @@ async function meetOn(owner: Account, scanner: Account, date: Date) {
   await retime(
     `update public.connections set created_at = $3
       where (user_a = $1 and user_b = $2) or (user_a = $2 and user_b = $1)`, [owner.id, scanner.id, date]);
+  await retime(
+    `update public.meetings set met_at = $3
+      where user_low = least($1::uuid, $2::uuid) and user_high = greatest($1::uuid, $2::uuid)`, [owner.id, scanner.id, date]);
 }
 await meetOn(sam, agrim, on(11, 12)); // PersonSheet: "Met in person, Nov 12"
 await meetOn(dev, agrim, on(11, 5));
@@ -339,12 +343,11 @@ await readAt(withDev, agrim, on(11, 8, 19, 0));
 // 3. Finished requests, written as postgres with the dates the screens print. The request row,
 // then (with a target) its one intro_targets row (fixes F26):
 //   accepted         request accepted, closed at the answer; the target row accepted.
-//   closed, passed   the mutual passed: no target row.
-//   closed, ignored  the target ignored: request closed as 'answered'; the target row ignored.
+//   closed, passed   the mutual passed: no target row. The asker reads Closed from day 7.
 //   pending_vouch    nobody acted; it reads Closed once its 7 days are over.
 interface Finished {
   requester: Account; mutual: Account; target?: Account; tags: string[]; message: string; note?: string;
-  status: 'accepted' | 'closed' | 'pending_vouch'; reason?: 'passed' | 'ignored'; closedBy?: Account;
+  status: 'accepted' | 'closed' | 'pending_vouch'; reason?: 'passed'; closedBy?: Account;
   created: Date; vouched?: Date; answered?: Date; closed?: Date;
 }
 async function insertFinished(r: Finished) {
@@ -357,26 +360,19 @@ async function insertFinished(r: Finished) {
              coalesce($10::timestamptz, $9::timestamptz, $8::timestamptz))
      returning id`,
     [r.requester.id, r.mutual.id, r.message, r.tags, r.status,
-     r.reason === 'ignored' ? 'answered' : r.reason ?? null,
-     r.reason === 'ignored' ? null : r.closedBy?.id ?? null,
+     r.reason ?? null,
+     r.closedBy?.id ?? null,
      r.created, r.vouched ?? null, finished ?? null]);
   if (!r.target) return;
   await db.query(
     `insert into public.intro_targets
-       (request_id, target_id, vouch_note, status, close_reason, closed_by, answered_at, closed_at,
-        created_at, updated_at)
-     values ($1, $2, $3, $4, $5, $6, $7::timestamptz, $8::timestamptz, $9::timestamptz,
-             coalesce($8::timestamptz, $7::timestamptz, $9::timestamptz))`,
-    [id, r.target.id, r.note, r.status === 'accepted' ? 'accepted' : 'closed',
-     r.reason === 'ignored' ? 'ignored' : null,
-     r.reason === 'ignored' ? r.target.id : null,
-     r.answered ?? r.closed ?? null,
-     r.status === 'accepted' ? null : r.closed ?? null,
-     r.vouched]);
+       (request_id, target_id, vouch_note, status, answered_at, created_at, updated_at)
+     values ($1, $2, $3, 'accepted', $4::timestamptz, $5::timestamptz, $4::timestamptz)`,
+    [id, r.target.id, r.note, r.answered, r.vouched]);
 }
 // InboxDone: "You asked Kai. Design. Last week. Closed" (Kai passed; still in Inbox).
 await insertFinished({ requester: agrim, mutual: kai, tags: ['design'], status: 'closed', reason: 'passed', closedBy: kai,
-  message: 'Hi Kai, could you introduce me to a designer for our app?', created: ago(6 * 1440), closed: ago(5 * 1440) });
+  message: 'Hi Kai, could you introduce me to a designer for our app?', created: ago(8 * 1440), closed: ago(5 * 1440) });
 // PastRequests, Agrim's view.
 await insertFinished({ requester: agrim, mutual: sam, target: omar, tags: ['fundraising'], status: 'accepted',
   message: 'Hi Sam, do you know someone who has pitched angel investors?', note: 'Agrim does his homework. Worth a coffee.',
@@ -444,6 +440,12 @@ if (many) {
   ];
   for (const [person, date] of order) await meetOn(person, agrim, date);
 }
+
+// 7. The dates moved with triggers off, so the kept last activity follows them here.
+await db.query(
+  `update public.connections
+      set last_activity_at = greatest(created_at, private.newest_shared_message(user_a, user_b))
+    where user_a = any($1::uuid[])`, [Object.values(acc).map((a) => a.id)]);
 
 await db.end();
 await adminDb.end();

@@ -6,6 +6,8 @@
 // intro_requests and conversations tables are built from the first migration's own text as
 // temporary tables, and hold one row of each shape the old functions could write. Then the fixes
 // migration's own text for the move runs on them, and its new constraints check every moved row.
+// Then the asking migration's own text for the two tables runs on them (20261224000800_asking.sql,
+// "Tables"): `answered` is gone, and an ask its asker already read as closed stays closed for them.
 // All of it happens in one transaction that is rolled back: nothing is left behind.
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
@@ -15,6 +17,7 @@ import { env, repoRoot } from './helpers/env.ts';
 const migrations = `${repoRoot}/supabase/migrations`;
 const schema = readFileSync(`${migrations}/20261205000100_schema.sql`, 'utf8');
 const fixes = readFileSync(`${migrations}/20261206000100_fixes.sql`, 'utf8');
+const asking = readFileSync(`${migrations}/20261224000800_asking.sql`, 'utf8');
 
 /** The text from `start` up to (not including) `end`. */
 function between(text: string, start: string, end: string): string {
@@ -30,6 +33,9 @@ const onTemp = (text: string) => text.replaceAll('public.', 'pg_temp.');
 const OLD_REQUESTS = onTemp(between(schema, 'create table public.intro_requests (', 'create index intro_requests_requester_idx'));
 const OLD_CONVERSATIONS = onTemp(between(schema, 'create table public.conversations (', 'create unique index conversations_direct_pair_idx'));
 const MOVE = onTemp(between(fixes, 'create table public.intro_targets (', 'create or replace function private.intro_requests_guard()'));
+const ASKING = onTemp(
+  between(asking, 'alter table public.intro_requests\n  add column cancelled_at', 'create or replace function private.intro_requests_guard()'),
+);
 
 // Three people: the requester, the mutual and the person the mutual picked.
 const R = '00000000-0000-4000-8000-0000000000a1';
@@ -110,6 +116,7 @@ interface MovedRequest {
   closed_by: string | null;
   vouched_at: string | null;
   closed_at: string | null;
+  cancelled_at: string | null;
   updated_at: string;
 }
 
@@ -127,19 +134,23 @@ beforeAll(async () => {
     await client.query('create table pg_temp.profiles (id uuid primary key)');
     await client.query(OLD_REQUESTS);
     await client.query(OLD_CONVERSATIONS);
-    // The move drops the old guard trigger by name first. Stand-in: a built-in trigger function.
-    await client.query(`create trigger intro_requests_guard before update on pg_temp.intro_requests
-                        for each row execute function suppress_redundant_updates_trigger()`);
+    // Both name the guard trigger. Stand-in: a built-in trigger function.
+    const guard = `create trigger intro_requests_guard before update on pg_temp.intro_requests
+                   for each row execute function suppress_redundant_updates_trigger()`;
+    await client.query(guard);
     await client.query(OLD_ROWS);
 
     await client.query(MOVE);
+    await client.query(guard);
+    await client.query(ASKING);
 
     targets = (await client.query<MovedTarget>(`
       select request_id, target_id, pick, vouch_note, status, conversation_id, close_reason, closed_by,
              answered_at::text, closed_at::text, requester_closed_at::text, created_at::text, updated_at::text
       from pg_temp.intro_targets order by request_id`)).rows;
     requests = (await client.query<MovedRequest>(`
-      select id, status, close_reason, closed_by, vouched_at::text, closed_at::text, updated_at::text
+      select id, status, close_reason, closed_by, vouched_at::text, closed_at::text,
+             cancelled_at::text, updated_at::text
       from pg_temp.intro_requests order by id`)).rows;
     const cols = async (table: string) =>
       (await client.query<{ attname: string }>(
@@ -206,19 +217,19 @@ describe('the move into intro_targets (fixes F26, F27), run on copies of the old
     ]);
   });
 
-  it('requests: pending_acceptance is vouched, a request-level ignored is answered, accepted gets closed_at', () => {
+  it('requests: pending_acceptance is vouched, everything closed is closed for its asker, accepted gets closed_at', () => {
     expect(requests.map(({ updated_at: _u, ...rest }) => rest)).toEqual([
-      { id: ids.waiting, status: 'pending_vouch', close_reason: null, closed_by: null, vouched_at: null, closed_at: null },
-      { id: ids.vouched, status: 'vouched', close_reason: null, closed_by: null, vouched_at: VOUCHED, closed_at: null },
+      { id: ids.waiting, status: 'pending_vouch', close_reason: null, closed_by: null, vouched_at: null, closed_at: null, cancelled_at: null },
+      { id: ids.vouched, status: 'vouched', close_reason: null, closed_by: null, vouched_at: VOUCHED, closed_at: null, cancelled_at: null },
       // F27: an accepted request is finished at its accept.
-      { id: ids.accepted, status: 'accepted', close_reason: null, closed_by: null, vouched_at: VOUCHED, closed_at: ANSWERED },
-      { id: ids.passed, status: 'closed', close_reason: 'passed', closed_by: M, vouched_at: null, closed_at: VOUCHED },
-      { id: ids.ignored, status: 'closed', close_reason: 'answered', closed_by: T, vouched_at: VOUCHED, closed_at: ANSWERED },
-      { id: ids.blockedBeforeVouch, status: 'closed', close_reason: 'blocked', closed_by: R, vouched_at: null, closed_at: VOUCHED },
-      { id: ids.blockedByMutual, status: 'closed', close_reason: 'blocked', closed_by: M, vouched_at: VOUCHED, closed_at: ANSWERED },
-      { id: ids.blockedByRequester, status: 'closed', close_reason: 'blocked', closed_by: R, vouched_at: VOUCHED, closed_at: ANSWERED },
+      { id: ids.accepted, status: 'accepted', close_reason: null, closed_by: null, vouched_at: VOUCHED, closed_at: ANSWERED, cancelled_at: null },
+      { id: ids.passed, status: 'closed', close_reason: 'passed', closed_by: M, vouched_at: null, closed_at: VOUCHED, cancelled_at: VOUCHED },
+      { id: ids.ignored, status: 'closed', close_reason: 'cancelled', closed_by: T, vouched_at: VOUCHED, closed_at: ANSWERED, cancelled_at: ANSWERED },
+      { id: ids.blockedBeforeVouch, status: 'closed', close_reason: 'blocked', closed_by: R, vouched_at: null, closed_at: VOUCHED, cancelled_at: VOUCHED },
+      { id: ids.blockedByMutual, status: 'closed', close_reason: 'blocked', closed_by: M, vouched_at: VOUCHED, closed_at: ANSWERED, cancelled_at: ANSWERED },
+      { id: ids.blockedByRequester, status: 'closed', close_reason: 'blocked', closed_by: R, vouched_at: VOUCHED, closed_at: ANSWERED, cancelled_at: ANSWERED },
     ]);
-    // The move's own update ran with the old guard dropped and no new one yet: updated_at is untouched.
+    // Both updates ran without a guard: updated_at is untouched.
     expect(requests.map((r) => r.updated_at)).toEqual([ASKED, VOUCHED, ANSWERED, VOUCHED, ANSWERED, VOUCHED, ANSWERED, ANSWERED]);
   });
 });

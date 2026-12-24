@@ -119,11 +119,13 @@ describe('what a scan did (fixes F22)', () => {
     expect((await notificationsSince(last)).map((n) => n.kind)).toEqual(['connected', 'connected']);
   });
 
-  it('build 1 still reads the flat contact: the same fields, plus outcome', async () => {
+  it('build 1 still reads the flat contact: the same fields, plus what the scan did', async () => {
     const { token } = await agrim.api.createQrToken();
     const { data, error } = await sam.client.rpc('redeem_qr_token', { p_token: token });
     expect(error).toBeNull();
-    expect(Object.keys(data as object).sort()).toEqual(['avatar', 'bio', 'connected_at', 'first_name', 'id', 'outcome', 'tags']);
+    expect(Object.keys(data as object).sort()).toEqual([
+      'avatar', 'bio', 'connected_at', 'first_name', 'id', 'last_met_at', 'met_again', 'outcome', 'tags',
+    ]);
   });
 });
 

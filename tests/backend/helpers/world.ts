@@ -167,7 +167,8 @@ export async function ageRequest(requestId: string, days: number) {
     `update public.intro_requests
         set created_at = created_at - $2::float8 * interval '1 day',
             vouched_at = vouched_at - $2::float8 * interval '1 day',
-            closed_at = closed_at - $2::float8 * interval '1 day'
+            closed_at = closed_at - $2::float8 * interval '1 day',
+            cancelled_at = cancelled_at - $2::float8 * interval '1 day'
       where id = $1`,
     [requestId, days],
   );

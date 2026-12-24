@@ -189,6 +189,7 @@ beforeAll(async () => {
   await agrim.api.reportUser({ user_id: priya.id, reason: 'other', note: 'a note' });
   await priya.api.createQrToken();
   await priya.api.dismissTips(['network']);
+  await sql('update public.profiles set ai_enabled = true where id = $1', [priya.id]);
   await sql('select public.ai_allow_call($1, $2)', [priya.id, 'tags_from_bio']);
 
   // Her second device, signed in before the deletion.
@@ -356,10 +357,11 @@ describe('what everyone else reads afterwards', () => {
     expect(await leo.api.searchNetwork({ tags: ['zither-tuning'] })).toEqual({ tags: [], direct: [], through: [] });
   });
 
-  it('vouch candidates: she is no longer offered; with no match left, every eligible contact is', async () => {
-    expect(uniqueBefore.candidates).toEqual([priya.id]); // the only one with the tag
+  it('vouch candidates: she is no longer offered; everyone else Sam met still is', async () => {
+    expect(uniqueBefore.candidates[0]).toBe(priya.id); // the only one with the tag, so the first
     const after = (await sam.api.getVouchCandidates(req.candidates)).map((c) => c.id);
-    expect(after.sort()).toEqual([agrim.id, omar.id, ravi.id].sort());
+    expect(after.sort()).toEqual(uniqueBefore.candidates.slice(1).sort());
+    expect(after).toEqual(expect.arrayContaining([agrim.id, omar.id, ravi.id]));
   });
 
   it('Chats: the direct chats with her are gone from the list and answer not_allowed', async () => {
@@ -408,7 +410,7 @@ describe('what everyone else reads afterwards', () => {
     expect(await sql('select message_id from private.hidden_messages where user_id = $1', [bo.id])).toEqual([]);
   });
 
-  it('reports about her and by her are gone (the team can no longer read them)', async () => {
+  it('reports about her and by her are gone (staff keep a copy without names: account-safety.test.ts)', async () => {
     expect(await sql('select id from public.reports where reporter_id = $1 or reported_id = $1', [priya.id])).toEqual([]);
   });
 
@@ -429,42 +431,70 @@ describe('her old token and her other devices', () => {
     const someone = sam.id;
     const id = chat.g1;
     const args: Record<string, Record<string, unknown>> = {
+      answer_introduction: { p_id: id, p_yes: true },
+      answer_link_ask: { p_id: id, p_accept: true },
+      ask_to_connect: { p_claim: 'f'.repeat(64) },
       block_user: { p_user: someone },
+      bump_confirm: { p_pair: id, p_yes: true },
       bump_connect: {},
       bump_status: {},
       cancel_intro_request: { p_request: req.candidates },
+      claim_qr_token: { p_token: 'x'.repeat(43) },
       create_intro_request: { p_mutual: someone, p_message: 'hi', p_tags: [] },
       create_qr_token: {},
       delete_account: {},
       delete_conversation: { p_conversation: id },
+      dismiss_step: { p_kind: 'opened', p_ref: id },
+      dismiss_thanks: { p_conversation: id },
       dismiss_tips: { p_tips: ['meet'] },
+      drop_ask: { p_id: id },
+      export_my_data: {},
       get_ask_status: {},
       get_ask_topics: { p_mutual: someone },
       get_blocked: {},
       get_chat: { p_conversation: id },
       get_chats: {},
       get_inbox: {},
+      get_inbox_introductions: {},
+      get_introductions: {},
+      get_kept_asks: {},
+      get_link_asks: {},
       get_my_profile: {},
       get_network: {},
+      get_next_step: {},
+      get_open_thanks: {},
       get_past_requests: {},
       get_profile: { p_contact: someone },
+      get_story: { p_contact: someone },
       get_tips: {},
+      get_versions: {},
       get_vouch_candidates: { p_request: req.candidates },
+      help_directly: { p_request: req.candidates, p_note: 'x' },
+      introduce_two: { p_a: someone, p_b: req.candidates, p_note_a: 'note', p_note_b: 'note' },
+      keep_ask: { p_message: 'x', p_tags: [] },
       leave_conversation: { p_conversation: id },
       mark_read: { p_conversation: id },
       mark_tour_done: {},
+      my_link_ask: {},
       open_direct_chat: { p_contact: someone },
       pass_on_request: { p_request: req.candidates },
       redeem_qr_token: { p_token: 'x'.repeat(43) },
       remove_connection: { p_contact: someone, p_both: false },
+      report_message: { p_message: 1, p_reason: 'spam' },
       report_user: { p_user: someone, p_reason: 'spam' },
       respond_to_intro: { p_request: req.candidates, p_accept: true },
       search_network: { p_tags: ['fundraising'], p_text: '' },
+      set_ai_enabled: { p_on: true },
       set_muted: { p_conversation: id, p_muted: true },
+      set_note: { p_contact: someone, p_body: 'note' },
+      set_time_zone: { p_zone: 'America/Toronto' },
       set_typing: { p_conversation: id, p_typing: true },
       submit_vouch: { p_request: req.candidates, p_targets: [{ target: someone, note: 'note' }] },
+      thank_introducer: { p_conversation: id, p_body: 'thanks' },
       unblock_user: { p_user: someone },
       update_profile: { p_first_name: 'Priya' },
+      get_notification_settings: {}, set_notification_settings: { p_settings: {} },
+      register_push_token: { p_token: `ExponentPushToken[${'x'.repeat(22)}]`, p_platform: 'ios' }, unregister_push_token: { p_token: 'x' },
     };
     const api = await sql<{ proname: string }>(`
       select distinct p.proname from pg_proc p
@@ -489,7 +519,7 @@ describe('her old token and her other devices', () => {
     expect(await priya.api.listMessages(chat.g1)).toEqual([]);
     const { data } = await priya.client.from('profiles').select('id');
     expect(data).toEqual([]);
-    await expectApiError(priya.api.sendMessage({ conversation_id: chat.g1, body: 'still here?' }), 'not_allowed');
+    await expectApiError(priya.api.sendMessage({ conversation_id: chat.g1, body: 'still here?' }), 'unauthenticated');
     await expectApiError(priya.api.realtime.joinConversation(chat.g1), 'not_allowed');
   });
 
@@ -587,6 +617,71 @@ describe('a group chat with nobody else left', () => {
     await last.api.deleteAccount();
     expect(await sql('select id from public.conversations where id = $1', [conversation])).toEqual([]);
     expect(await sql('select id from public.messages where conversation_id = $1', [conversation])).toEqual([]);
+  });
+});
+
+describe('people who know each other delete at the same moment', () => {
+  /** Ann, Bob and Dee, with everything two people can share, both ways round. */
+  async function tied() {
+    const [ann, bob, dee] = await Promise.all([createUser('Ann'), createUser('Bob'), createUser('Dee')]);
+    await meet(ann, bob);
+    await meet(dee, ann);
+    await meet(dee, bob);
+    // One group chat from an ask, one from an introduction, and one of each still waiting.
+    await request(ann, bob, ['opened'], { vouch: dee, answer: 'accept' });
+    await request(bob, ann, ['waiting'], { vouch: dee });
+    const introduceBoth = () => dee.api.introduceTwo({ a: { person_id: ann.id, note: 'Say hi.' }, b: { person_id: bob.id, note: 'Say hi.' } });
+    const id = await introduceBoth();
+    for (const one of [ann, bob]) await one.api.answerIntroduction(id, true);
+    await introduceBoth();
+    const direct = await ann.api.openDirectChat(bob.id);
+    for (const [one, other] of [[ann, bob], [bob, ann]] as const) {
+      const { id: message } = await one.api.sendMessage({ conversation_id: direct, body: 'Hello' });
+      await other.api.reportMessage({ message_id: message, reason: 'spam' });
+      await one.api.setNote(other.id, 'Met at the harbour.');
+      const ask = await one.api.keepAsk({ message: 'Someone who restores boats' });
+      await sql('insert into public.kept_ask_finds (ask_id, owner_id, contact_id, due_at) values ($1, $2, $3, now())', [ask, one.id, other.id]);
+    }
+    const chats = await sql<{ id: string }>('select conversation_id as id from public.conversation_members where user_id = $1', [ann.id]);
+    return { ann, bob, dee, chats: chats.map((c) => c.id) };
+  }
+  const gone = async (...users: TestUser[]) => {
+    for (const user of users) expect(Object.entries(await rowsReferencing(user.id)).filter(([, n]) => n > 0)).toEqual([]);
+    expect(await sql('select id from auth.users where id = any($1)', [users.map((u) => u.id)])).toEqual([]);
+  };
+
+  it('two of them, many times: both succeed and nothing stays', async () => {
+    for (let round = 0; round < 12; round += 1) {
+      const { ann, bob, dee, chats } = await tied();
+      await Promise.all([ann.api.deleteAccount(), bob.api.deleteAccount()]);
+      await gone(ann, bob);
+      // Dee has nobody left to talk to, and every read of hers works.
+      const reads = await everyRead(dee);
+      expect([reads.network, reads.chats, reads.inbox], `round ${round}`).toEqual([[], [], []]);
+      expect(await sql('select id from public.conversations where id = any($1) and kind = $2', [chats, 'direct'])).toEqual([]);
+    }
+  }, 180_000);
+
+  it('all three: the group chats go too', async () => {
+    for (let round = 0; round < 6; round += 1) {
+      const { ann, bob, dee, chats } = await tied();
+      await Promise.all([ann, bob, dee].map((who) => who.api.deleteAccount()));
+      await gone(ann, bob, dee);
+      expect(await sql('select id from public.conversations where id = any($1)', [chats])).toEqual([]);
+      expect(await sql('select id from public.messages where conversation_id = any($1)', [chats])).toEqual([]);
+    }
+  }, 180_000);
+
+  it('the same person on two phones: one deletes, the other reads that they are signed out', async () => {
+    for (let round = 0; round < 6; round += 1) {
+      const ann = await createUser('Ann');
+      const second = await signIn(ann.email, ann.password);
+      const results = await Promise.allSettled([ann.api.deleteAccount(), second.api.deleteAccount()]);
+      const errors = results.flatMap((r) => (r.status === 'rejected' ? [(r.reason as { code: string }).code] : []));
+      expect(errors.filter((code) => code !== 'unauthenticated')).toEqual([]);
+      expect(errors.length).toBeLessThan(2);
+      await gone(ann);
+    }
   });
 });
 

@@ -89,7 +89,7 @@ describe('Backend checks from the handoff', () => {
       message: 'Anyone for a seed round?',
       tags: ['fundraising'],
     });
-    expect((await sam.api.getVouchCandidates(requestId)).map((c) => c.first_name)).toEqual(['Dev']);
+    expect((await sam.api.getVouchCandidates(requestId)).map((c) => c.first_name).sort()).toEqual(['Dev', 'Priya']);
     await expectApiError(agrim.api.getVouchCandidates(requestId), 'not_allowed');
     await expectApiError(priya.api.getVouchCandidates(requestId), 'not_allowed');
     await expectApiError(dev.api.getVouchCandidates(requestId), 'not_allowed');
@@ -126,17 +126,28 @@ describe('Backend checks from the handoff', () => {
     await meet(p, s);
     const message = 'Looking for someone who raised a seed round.';
     const ask = () => a.api.createIntroRequest({ mutual_id: s.id, message, tags: ['fundraising'] });
-    // The same ask four times. Each one is closed before the next is sent, as an identical
-    // ask that still reads "waiting" to Agrim (before or after the vouch) only returns that one.
+    // The same ask four times. An identical ask that still reads "waiting" to Agrim, whatever
+    // happened to it, only returns that one: each is parked 8 days back while the next is sent.
+    const parked = async (id: string) => {
+      await ageRequest(id, 8);
+      return id;
+    };
     const passed = await ask();
     await s.api.passOnRequest(passed);
+    expect(await ask()).toBe(passed);
+    await parked(passed);
     const ignored = await ask();
     await s.api.submitVouch({ request_id: ignored, targets: [{ target_id: p.id, note: 'Good person.' }] });
     await p.api.respondToIntro(ignored, false);
+    expect(await ask()).toBe(ignored);
+    await parked(ignored);
     const blocked = await ask();
     await s.api.submitVouch({ request_id: blocked, targets: [{ target_id: p.id, note: 'Good person.' }] });
     await p.api.blockUser(a.id);
+    expect(await ask()).toBe(blocked);
+    await parked(blocked);
     const expired = await ask();
+    for (const id of [passed, ignored, blocked]) await ageRequest(id, -8);
     const all = [passed, ignored, expired, blocked];
     expect(new Set(all).size).toBe(4);
     // One ask time for all four (one statement, one now()), so the items compare whole.
@@ -150,26 +161,26 @@ describe('Backend checks from the handoff', () => {
       const { id: _id, ...rest } = item!;
       return rest;
     };
-    const closed = {
-      role: 'requester', status: 'closed', outcome: null,
+    const item = {
+      role: 'requester', status: 'waiting', outcome: null, helped: false, answer_by: null, closes_at: expect.any(String), can_add: false,
       requester: expect.objectContaining({ id: a.id }), mutual: expect.objectContaining({ id: s.id }),
       target: null, message, tags: ['fundraising'], vouch_note: null,
       asked_at: expect.any(String), vouched_at: null, conversation_id: null, targets: null,
     };
 
-    // At once: a pass, an ignore and a block read "closed", as identical whole items.
+    // At once, and until day 7: a pass, an ignore and a block read "waiting", like silence.
     let inbox = await a.api.getInbox();
-    expect(view(inbox, passed)).toEqual(closed);
-    for (const id of [ignored, blocked]) expect(view(inbox, id)).toEqual(view(inbox, passed));
-    expect(view(inbox, expired).status).toBe('waiting'); // still open: under 7 days old
-    // Sam sees each close at once too, with only his own action.
+    expect(view(inbox, passed)).toEqual(item);
+    for (const id of all) expect(view(inbox, id)).toEqual(view(inbox, passed));
+    // Sam sees his own answer, and nothing of what Priya did.
     const samInbox = await s.api.getInbox();
     expect(samInbox.find((r) => r.id === passed)).toMatchObject({ status: 'closed', outcome: 'passed' });
     for (const id of [ignored, blocked]) {
-      expect(samInbox.find((r) => r.id === id)).toMatchObject({ status: 'closed', outcome: 'vouched' });
+      expect(samInbox.find((r) => r.id === id)).toMatchObject({ status: 'waiting', outcome: 'vouched', targets: [{ status: 'waiting' }] });
     }
 
-    // Past day 7 the fourth one has expired: all four are the same whole item.
+    // Past day 7 all four are closed, and still the same whole item.
+    const closed = { ...item, status: 'closed' };
     for (const id of all) await ageRequest(id, 6.99);
     inbox = await a.api.getInbox();
     for (const id of all) expect(view(inbox, id)).toEqual(view(inbox, passed));
@@ -225,7 +236,7 @@ describe('Backend checks from the handoff', () => {
     expect(stored.map((r) => r.token_hash)).toContain(hash);
   });
 
-  it('A signed-out caller is rejected by every function', async () => {
+  it('A signed-out caller is rejected by every function but claim_qr_token, which tells them nothing', async () => {
     // Enumerated from the catalog, so a function added later is covered without editing this.
     const functions = await sql<{ name: string; arg_names: string[] | null; arg_types: string[] }>(`
       select p.proname as name, p.proargnames as arg_names,
@@ -242,6 +253,11 @@ describe('Backend checks from the handoff', () => {
       const args = dummyArgs(fn.arg_names ?? [], fn.arg_types);
       // Through supabase-js, as the app would call it.
       const { error, status } = await client.rpc(fn.name as never, args as never);
+      // A newcomer opens a code as a link before they have an account (link-claims.test.ts).
+      if (fn.name === 'claim_qr_token') {
+        expect([status, error?.message]).toEqual([400, 'not_allowed']);
+        continue;
+      }
       expect(error, fn.name).not.toBeNull();
       expect([status, error!.code], fn.name).toEqual([401, '42501']);
       // And raw HTTP with only the anon key, no session at all.
@@ -257,11 +273,12 @@ describe('Backend checks from the handoff', () => {
     await expectApiError(signedOut().api.getInbox(), 'unauthenticated');
     await expectApiError(signedOut().api.redeemQrToken('abc'), 'unauthenticated');
 
-    // And in the catalog: neither anon nor PUBLIC can execute anything in public or private.
+    // And in the catalog: neither anon nor PUBLIC can execute anything else in public or private.
     const leaks = await sql(`
       select p.oid::regprocedure::text as fn
       from pg_proc p
       where p.pronamespace in ('public'::regnamespace, 'private'::regnamespace)
+        and p.oid <> 'public.claim_qr_token(text)'::regprocedure
         and not exists (select 1 from pg_depend d
                         where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
         and (has_function_privilege('anon', p.oid, 'execute')

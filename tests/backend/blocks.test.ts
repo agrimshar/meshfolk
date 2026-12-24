@@ -256,7 +256,7 @@ describe('cannot ask through each other', () => {
     await expectApiError(sam.api.createIntroRequest({ mutual_id: stranger.id, message: 'hi' }), 'not_allowed');
   });
 
-  it('open requests between them close; the blocked requester reads Closed, exactly like after a pass', async () => {
+  it('open requests between them close; the blocked requester reads Waiting, exactly like after a pass', async () => {
     const samAsks = await sam.api.createIntroRequest({ mutual_id: agrim.id, message: 'Anyone for backend?', tags: ['backend'] });
     const agrimAsks = await agrim.api.createIntroRequest({ mutual_id: sam.id, message: 'Anyone for fundraising?' });
     const passed = await sam.api.createIntroRequest({ mutual_id: priya.id, message: 'Anyone for backend?', tags: ['backend'] });
@@ -269,17 +269,17 @@ describe('cannot ask through each other', () => {
 
     const samInbox = await sam.api.getInbox();
     const strip = (id: string) => {
-      const { id: _i, asked_at: _a, mutual: _mu, ...rest } = samInbox.find((r) => r.id === id)!;
+      const { id: _i, asked_at: _a, closes_at: _c, mutual: _mu, ...rest } = samInbox.find((r) => r.id === id)!;
       return rest;
     };
-    expect(strip(samAsks)).toMatchObject({ status: 'closed', outcome: null, target: null });
+    expect(strip(samAsks)).toMatchObject({ status: 'waiting', outcome: null, target: null });
     expect(strip(samAsks)).toEqual(strip(passed)); // nothing says it was a block
     await expectApiError(agrim.api.getVouchCandidates(samAsks), 'not_allowed');
     // The blocker no longer sees requests with the person they blocked.
     expect((await agrim.api.getInbox()).map((r) => r.id)).not.toContain(samAsks);
   });
 
-  it('a request in which they are requester and target closes too; requester and mutual see only Closed', async () => {
+  it('a request in which they are requester and target closes too; requester and mutual see nothing of it', async () => {
     // Agrim asks Priya; Priya vouches for Agrim to the stranger, who then blocks Agrim.
     await meet(stranger, priya);
     const id = await agrim.api.createIntroRequest({ mutual_id: priya.id, message: 'Anyone at all?' });
@@ -287,17 +287,22 @@ describe('cannot ask through each other', () => {
     await stranger.api.blockUser(agrim.id);
     await expectApiError(stranger.api.respondToIntro(id, true), 'not_allowed');
     expect((await stranger.api.getInbox()).map((r) => r.id)).not.toContain(id); // blocker's lists drop it
-    expect((await agrim.api.getInbox()).find((r) => r.id === id)).toMatchObject({ status: 'closed', outcome: null, target: null });
-    expect((await priya.api.getInbox()).find((r) => r.id === id)).toMatchObject({ status: 'closed', outcome: 'vouched' });
+    expect((await agrim.api.getInbox()).find((r) => r.id === id)).toMatchObject({ status: 'waiting', outcome: null, target: null });
+    expect((await priya.api.getInbox()).find((r) => r.id === id)).toMatchObject({ status: 'waiting', outcome: 'vouched' });
   });
 
-  it('the mutual never picks a target who blocked the requester, and cannot be told why', async () => {
+  it('the mutual cannot tell that someone blocked the requester: they can be picked, and never hear of it', async () => {
     const id = await agrim.api.createIntroRequest({ mutual_id: priya.id, message: 'Anyone at all?' });
     await meet(stranger, priya);
-    expect((await priya.api.getVouchCandidates(id)).map((c) => c.id)).toContain(stranger.id);
+    const before = await priya.api.getVouchCandidates(id);
+    expect(before.map((c) => c.id)).toContain(stranger.id);
     await stranger.api.blockUser(agrim.id);
-    expect((await priya.api.getVouchCandidates(id)).map((c) => c.id)).not.toContain(stranger.id);
-    await expectApiError(priya.api.submitVouch({ request_id: id, targets: [{ target_id: stranger.id, note: 'x' }] }), 'not_allowed');
+    expect(await priya.api.getVouchCandidates(id)).toEqual(before);
+    await priya.api.submitVouch({ request_id: id, targets: [{ target_id: stranger.id, note: 'x' }] });
+    expect((await priya.api.getInbox()).find((r) => r.id === id)?.targets).toMatchObject([{ status: 'waiting' }]);
+    await stranger.api.unblockUser(agrim.id);
+    expect(await stranger.api.getInbox()).toEqual([]);
+    expect((await stranger.api.listNotifications()).map((n) => n.request_id)).not.toContain(id);
   });
 });
 
@@ -320,7 +325,7 @@ describe('a block cannot test who the target is (security review p2)', () => {
   const item = async (u: TestUser, id: string) => (await u.api.getInbox()).find((r) => r.id === id);
   const strip = (r: InboxRequest | undefined) => {
     if (!r) return r;
-    const { id: _id, asked_at: _a, tags: _t, requester: _r, ...rest } = r;
+    const { id: _id, asked_at: _a, closes_at: _c, tags: _t, requester: _r, ...rest } = r;
     return rest;
   };
 
@@ -335,14 +340,14 @@ describe('a block cannot test who the target is (security review p2)', () => {
     for (const x of [uuid(), noa.id, mia.id]) {
       await kai.api.blockUser(x);
       expect(await seen()).toBe(start);
-      expect(await kai.api.createIntroRequest({ mutual_id: lea.id, message: 'again?', tags: ['fundraising'] })).toBe(id);
+      expect(await kai.api.createIntroRequest({ mutual_id: lea.id, message: 'Who knows fundraising?', tags: ['fundraising'] })).toBe(id);
       await kai.api.unblockUser(x);
       expect(await seen()).toBe(start);
     }
-    // The mutual and the target see what any block shows them: closed at once.
-    expect(await item(lea, id)).toMatchObject({ status: 'closed', outcome: 'vouched' });
+    // The mutual reads waiting, as for silence. The target sees what any block shows her: closed.
+    expect(await item(lea, id)).toMatchObject({ status: 'waiting', outcome: 'vouched' });
     expect(await item(mia, id)).toMatchObject({ status: 'closed', outcome: null });
-    await expectApiError(mia.api.respondToIntro(id, true), 'not_allowed');
+    await expectApiError(mia.api.respondToIntro(id, true), 'too_late');
 
     // At the end of its 7 days it reads to Kai exactly like a vouched request nobody
     // answered, and it moves to Past at the same time.
@@ -382,7 +387,7 @@ describe('a block cannot test who the target is (security review p2)', () => {
       views[n].push(strip(await item(u, id)));
     }
     expect(views[0]).toEqual(views[1]);
-    expect(views[0].map((v) => (v as { status?: string } | undefined)?.status)).toEqual(['waiting', undefined, 'closed', 'closed']);
+    expect(views[0].map((v) => (v as { status?: string } | undefined)?.status)).toEqual(['waiting', undefined, 'waiting', 'waiting']);
   });
 });
 

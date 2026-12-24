@@ -2,7 +2,7 @@
 // Inbox order (F27). The security cases: the requester learns nothing about who was picked,
 // how many, or their notes, before an accept; targets never learn about each other; every
 // ending reads the same (rule 8); intro_closed never names a reason and never reaches the
-// requester. F27's closed_at and updated_at are read from the tables: the API never returns them.
+// requester, nor a mutual who vouched. F27's closed_at and updated_at are read from the tables: the API never returns them.
 // Requester: Agrim. Mutual: Sam. Sam's contacts, none known to Agrim: Priya, Dev, Kai.
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { InboxRequest } from '../../src/lib/api.types.ts';
@@ -62,7 +62,7 @@ async function notificationsSince(last: number) {
 }
 
 /** An Inbox item without what always differs between two requests. */
-function shape({ id: _id, message: _m, tags: _t, asked_at: _a, vouched_at: _v, ...rest }: InboxRequest) {
+function shape({ id: _id, message: _m, tags: _t, asked_at: _a, vouched_at: _v, answer_by: _b, closes_at: _c, ...rest }: InboxRequest) {
   return rest;
 }
 
@@ -80,7 +80,7 @@ describe('vouching for 1 to 3 people', () => {
     await expectApiError(vouch(id, [priya, priya]), 'invalid_input');
 
     await vouch(id, [priya, dev, kai]);
-    // A replay, or a second vouch, is refused.
+    // A replay is refused.
     await expectApiError(vouch(id, [priya]), 'not_allowed');
   });
 
@@ -171,7 +171,7 @@ describe('answers per person', () => {
     });
     expect((await item(sam, id))!.targets!.map((t) => [t.person.id, t.status, t.conversation_id])).toEqual([
       [priya.id, 'accepted', withPriya],
-      [dev.id, 'closed', null],
+      [dev.id, 'waiting', null],
       [kai.id, 'accepted', withKai],
     ]);
     expect(await item(dev, id)).toMatchObject({ status: 'closed', outcome: 'ignored', conversation_id: null });
@@ -189,19 +189,23 @@ describe('answers per person', () => {
     await expectApiError(stranger.api.respondToIntro(id, true), 'not_allowed');
   });
 
-  it('the request waits while anyone is still waiting, and closes when nobody is left', async () => {
+  it('the request waits until day 7, also when everybody has ignored it', async () => {
     const id = await ask();
     await vouch(id, [priya, dev]);
     await priya.api.respondToIntro(id, false);
     expect((await item(agrim, id))?.status).toBe('waiting');
     expect((await item(sam, id))?.status).toBe('waiting');
     await dev.api.respondToIntro(id, false);
-    expect((await item(agrim, id))?.status).toBe('closed');
-    expect((await item(sam, id))?.status).toBe('closed');
+    expect((await item(agrim, id))?.status).toBe('waiting');
+    expect((await item(sam, id))?.status).toBe('waiting');
 
-    // Rule 8: closed by two ignores reads exactly like closed by a pass.
+    // Rule 8: two ignores read exactly like a pass, now and at the end.
     const passed = await ask(agrim, sam, ['startups']);
     await sam.api.passOnRequest(passed);
+    expect(shape((await item(agrim, id))!)).toEqual(shape((await item(agrim, passed))!));
+    for (const r of [id, passed]) await ageRequest(r, 7.01);
+    expect((await item(agrim, id))?.status).toBe('closed');
+    expect((await item(sam, id))?.status).toBe('closed');
     expect(shape((await item(agrim, id))!)).toEqual(shape((await item(agrim, passed))!));
   });
 });
@@ -216,23 +220,23 @@ describe('cancel (fixes F25)', () => {
     ]);
     expect(await item(agrim, id)).toMatchObject({ status: 'closed', outcome: null });
     expect(await item(sam, id)).toMatchObject({ status: 'closed', outcome: null });
-    await expectApiError(sam.api.submitVouch({ request_id: id, targets: [{ target_id: priya.id, note: 'n' }] }), 'not_allowed');
+    await expectApiError(sam.api.submitVouch({ request_id: id, targets: [{ target_id: priya.id, note: 'n' }] }), 'too_late');
   });
 
-  it('after the vouch: every waiting target is told the same way and can no longer answer', async () => {
+  it('after the vouch: every waiting target is told the same way and can no longer answer; the mutual is not', async () => {
     const id = await ask();
     await vouch(id, [priya, dev]);
     const last = await lastNotification();
     await agrim.api.cancelIntroRequest(id);
     expect((await notificationsSince(last)).map((n) => [n.user_id, n.kind, n.request_id]).sort()).toEqual(
       [
-        [sam.id, 'intro_closed', id],
         [priya.id, 'intro_closed', id],
         [dev.id, 'intro_closed', id],
       ].sort(),
     );
+    expect((await item(sam, id))?.status).toBe('waiting');
     expect(await item(priya, id)).toMatchObject({ status: 'closed', outcome: null });
-    await expectApiError(priya.api.respondToIntro(id, true), 'not_allowed');
+    await expectApiError(priya.api.respondToIntro(id, true), 'too_late');
   });
 
   it('only the requester, only while it reads Waiting to them', async () => {
@@ -262,8 +266,11 @@ describe('cancel (fixes F25)', () => {
     const byBlock = await ask(leo);
     const byRemoval = await ask(noa);
     for (const id of [byCancel, byBlock, byRemoval]) await vouch(id, [priya]);
+    // And the same three again, before Sam answers.
+    const early = [await ask(agrim, sam, []), await ask(leo, sam, []), await ask(noa, sam, [])];
 
     const last = await lastNotification();
+    await agrim.api.cancelIntroRequest(early[0]);
     await agrim.api.cancelIntroRequest(byCancel);
     await leo.api.blockUser(sam.id);
     await noa.api.removeConnection(sam.id, true);
@@ -273,9 +280,9 @@ describe('cancel (fixes F25)', () => {
     expect(to(agrim)).toEqual([]);
     expect(to(leo)).toEqual([]);
     expect(to(noa)).toEqual([]);
-    for (const user of [sam, priya]) {
+    for (const [user, ids] of [[sam, early], [priya, [byCancel, byBlock, byRemoval]]] as const) {
       expect(to(user)).toEqual(
-        [byCancel, byBlock, byRemoval].map((id) => ({ user_id: user.id, kind: 'intro_closed', request_id: id, actor_id: null, conversation_id: null })),
+        ids.map((id) => ({ user_id: user.id, kind: 'intro_closed', request_id: id, actor_id: null, conversation_id: null })),
       );
     }
     // And Priya's three items read alike: Closed, no outcome, no reason.
@@ -286,7 +293,7 @@ describe('cancel (fixes F25)', () => {
 });
 
 describe("the requester's own block of a picked person (security review p2), per person", () => {
-  it('that introduction closes for the mutual and the target; the requester still reads Waiting, then the accept', async () => {
+  it('that introduction closes for the target only; the requester and the mutual read Waiting, then the accept', async () => {
     const id = await ask();
     await vouch(id, [priya, dev]);
     const before = shape((await item(agrim, id))!);
@@ -295,7 +302,7 @@ describe("the requester's own block of a picked person (security review p2), per
 
     expect(shape((await item(agrim, id))!)).toEqual(before);
     expect((await item(sam, id))!.targets!.map((t) => [t.person.id, t.status])).toEqual([
-      [priya.id, 'closed'],
+      [priya.id, 'waiting'],
       [dev.id, 'waiting'],
     ]);
     // Priya reads it like a cancel: Closed, and the same id-only intro_closed.
@@ -316,9 +323,9 @@ describe("the requester's own block of a picked person (security review p2), per
     await vouch(id, [priya, dev]);
     await agrim.api.blockUser(priya.id);
     await dev.api.respondToIntro(id, false);
-    expect((await item(sam, id))?.status).toBe('closed');
+    expect((await item(sam, id))?.status).toBe('waiting');
     expect((await item(agrim, id))?.status).toBe('waiting');
-    // A cancel ends the mask for Agrim only: nobody else is told anything.
+    // A cancel ends it for Agrim: nobody else is told anything.
     const last = await lastNotification();
     await agrim.api.cancelIntroRequest(id);
     expect(await notificationsSince(last)).toEqual([]);
@@ -376,7 +383,7 @@ describe('closed_at and updated_at (fixes F27)', () => {
     expect((await agrim.api.getPastRequests()).map((r) => r.id)).toContain(id);
   });
 
-  it('closed_at: the time the request ends, by a pass, a cancel or the last person to ignore', async () => {
+  it('closed_at: the time the request ends, by a pass or a cancel; an ignore ends only that introduction', async () => {
     const passed = await ask(agrim, sam, ['fundraising']);
     await sam.api.passOnRequest(passed);
     const p = await requestTimes(passed);
@@ -398,9 +405,10 @@ describe('closed_at and updated_at (fixes F27)', () => {
     await priya.api.respondToIntro(ignored, false);
     expect(await requestTimes(ignored)).toMatchObject({ status: 'vouched', closed_at: null });
     await dev.api.respondToIntro(ignored, false);
-    const lastAnswer = (await targetTimes(ignored, dev)).answered_at;
-    expect(await requestTimes(ignored)).toMatchObject({ status: 'closed', closed_at: lastAnswer });
-    expect((await targetTimes(ignored, priya)).answered_at).not.toBe(lastAnswer);
+    expect(await requestTimes(ignored)).toMatchObject({ status: 'vouched', closed_at: null });
+    const [first, last] = [await targetTimes(ignored, priya), await targetTimes(ignored, dev)];
+    for (const t of [first, last]) expect(t).toMatchObject({ status: 'closed', closed_at: t.answered_at });
+    expect(first.answered_at).not.toBe(last.answered_at);
   });
 
   it('updated_at: every change to a waiting request or introduction stamps the time of that change, whatever the writer sends', async () => {
