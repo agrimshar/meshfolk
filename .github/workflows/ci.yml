@@ -74,10 +74,14 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-          cache-dependency-path: tests/backend/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            tests/backend/package-lock.json
       - uses: supabase/setup-cli@v3
         with:
           version: ${{ env.SUPABASE_CLI_VERSION }}
+      # The tests load src/lib, whose tsconfig and packages come from the root.
+      - run: npm ci
       - run: npm --prefix tests/backend ci
       - name: Start the stack
         id: stack
