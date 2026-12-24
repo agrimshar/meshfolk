@@ -14,8 +14,6 @@ import {
   metInPersonLine,
   monthKey,
   monthLabel,
-  peopleCanHelp,
-  relativeDay,
   relativeTime,
   shortDate,
   tidy,
@@ -48,20 +46,6 @@ describe('relativeTime', () => {
 
   it('says "Just now" for a time slightly in the future (clock skew)', () => {
     expect(relativeTime(new Date(NOW.getTime() + 5000), NOW)).toBe('Just now');
-  });
-});
-
-describe('relativeDay', () => {
-  it.each([
-    [ago(5_000), 'Just now'],
-    [ago(3 * HOUR), 'Today'],
-    ['2026-12-05T00:01:00Z', 'Today'],
-    ['2026-12-04T12:00:00Z', 'Yesterday'],
-    ['2026-12-01T12:00:00Z', '4 days ago'],
-    ['2026-11-25T12:00:00Z', 'Last week'],
-    ['2026-11-20T12:00:00Z', 'Nov 20'],
-  ])('%s -> %s', (at, expected) => {
-    expect(relativeDay(at, NOW)).toBe(expected);
   });
 });
 
@@ -140,8 +124,6 @@ describe('words', () => {
   it('counts people', () => {
     expect(countPeople(1)).toBe('1 person');
     expect(countPeople(3)).toBe('3 people');
-    expect(peopleCanHelp(1)).toBe('1 person can help');
-    expect(peopleCanHelp(2)).toBe('2 people can help');
   });
   it('counts characters and tidies white space', () => {
     expect(charCount(68, 120)).toBe('68 / 120');

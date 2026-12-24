@@ -6,11 +6,13 @@
 import { laterSpoken } from '@/lib/format';
 
 export const linkCopy = {
+  /** Under the join title while the app itself is still on its way (LoadingSign.web.tsx). True for a person who has an account too. */
+  opening: 'Meshfolk is a private app for the people you meet in person. It opens in a moment.',
   /** Signed out: the page a phone camera opens. */
   join: {
     title: 'You scanned a Meshfolk code.',
     body: 'Join to connect. Meshfolk is a private app for the people you meet in person.',
-    /** The code had been used, or its minute was over. */
+    /** The code had been used, or it was more than three minutes old. */
     over: 'Join, then let them scan your code. The one you scanned has changed since.',
   },
   /** Signed in: the press that asks. `joined` right after signing in from this page. */

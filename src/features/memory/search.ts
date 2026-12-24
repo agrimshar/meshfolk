@@ -3,10 +3,14 @@
 import type { NetworkContact } from '@/lib/api.types';
 import { formatTag } from '@/lib/tags';
 
-export type Findable = Pick<NetworkContact, 'first_name' | 'tags' | 'note'> & { introduced_by_name?: string | null };
+export type Findable = Pick<NetworkContact, 'first_name' | 'tags' | 'note'> & {
+  introduced_by_name?: string | null;
+  /** What they wrote about themselves, where this phone has read it. */
+  sentence?: string | null;
+};
 
 /** Where the words were found: the row shows it, so it is clear why somebody is in the list. */
-export type FoundIn = 'name' | 'tag' | 'note' | 'introducer';
+export type FoundIn = 'name' | 'tag' | 'sentence' | 'note' | 'introducer';
 export type Found<T> = { person: T; in: FoundIn };
 
 /** "Zoë" and "zoe" are the same word, and so are "react-native" and "React native". */
@@ -35,33 +39,35 @@ export function touches(text: string, query: string): boolean {
 }
 
 /**
- * The people who match every word of `query`, those found by name first, then by tag, then by my
- * line, each group in the order given. Words may come from different places ("sam figma").
+ * The people who match every word of `query`, those found by name first, then by tag, by their
+ * sentence, by my line, each group in the order given. Words may come from different places ("sam figma").
  * An empty query gives everybody.
  */
 export function searchPeople<T extends Findable>(people: readonly T[], query: string): Found<T>[] {
   const asked = askedFor(query);
   if (asked.length === 0) return people.map((person) => ({ person, in: 'name' }));
-  const groups: Record<FoundIn, Found<T>[]> = { name: [], tag: [], note: [], introducer: [] };
+  const groups: Record<FoundIn, Found<T>[]> = { name: [], tag: [], sentence: [], note: [], introducer: [] };
   const inside: Found<T>[] = [];
   const whole = asked.join(' ');
   for (const person of people) {
     const name = fold(person.first_name);
     const tags = person.tags.map(formatTag).join(' ');
+    const sentence = person.sentence ?? '';
     const note = person.note ?? '';
     const by = person.introduced_by_name ?? '';
     if (name.startsWith(whole) || startsAll(asked, person.first_name)) groups.name.push({ person, in: 'name' });
     else if (name.includes(whole)) inside.push({ person, in: 'name' });
     else if (startsAll(asked, `${person.first_name} ${tags}`)) groups.tag.push({ person, in: 'tag' });
-    else if (startsAll(asked, `${person.first_name} ${tags} ${note}`)) groups.note.push({ person, in: 'note' });
-    else if (startsAll(asked, `${person.first_name} ${tags} ${note} ${by}`)) groups.introducer.push({ person, in: 'introducer' });
+    else if (sentence && startsAll(asked, `${person.first_name} ${tags} ${sentence}`)) groups.sentence.push({ person, in: 'sentence' });
+    else if (startsAll(asked, `${person.first_name} ${tags} ${sentence} ${note}`)) groups.note.push({ person, in: 'note' });
+    else if (startsAll(asked, `${person.first_name} ${tags} ${sentence} ${note} ${by}`)) groups.introducer.push({ person, in: 'introducer' });
   }
-  return [...groups.name, ...inside, ...groups.tag, ...groups.note, ...groups.introducer];
+  return [...groups.name, ...inside, ...groups.tag, ...groups.sentence, ...groups.note, ...groups.introducer];
 }
 
 const EXCERPT = 60;
 
-/** My line, cut so the words asked for show: "…keeps bees on her roof and knows who fixes". */
+/** My line, or their sentence, cut so the words asked for show: "…keeps bees on her roof and knows who fixes". */
 export function excerpt(note: string, query: string): string {
   const asked = askedFor(query);
   const starts = [...note.matchAll(/[\p{L}\p{N}\p{M}+#.]+/gu)];

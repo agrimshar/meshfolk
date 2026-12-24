@@ -8,6 +8,9 @@ const SMALL_MAP = { usual: 270, largeText: 390 } as const;
 const WORDS_PAD = 12;
 const ROW_MIN = 56;
 
+/** The least the map keeps for you and the place of the first person; the words under it scroll before that. */
+export const FIRST_MAP = 176;
+
 export type HomeInput = {
   /** Of the screen. */
   height: number;

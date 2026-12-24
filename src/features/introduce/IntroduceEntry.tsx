@@ -17,7 +17,7 @@ export function IntroduceEntry({ id, firstName }: { id: string; firstName: strin
   if (!canIntroduce(network.data ?? [])) return null;
   return (
     <View style={{ marginTop: space[6], marginHorizontal: space[2], borderTopWidth: stroke.hairline, borderTopColor: colors.outline }}>
-      <EntryRow label={pairCopy.entry(firstName)} onPress={() => nav.push(routes.introduce({ first: id }))} />
+      <EntryRow face="sm" label={pairCopy.entry(firstName)} onPress={() => nav.push(routes.introduce({ first: id }))} />
     </View>
   );
 }

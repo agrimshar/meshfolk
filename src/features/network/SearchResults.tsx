@@ -19,7 +19,7 @@ import {
 } from '@/components';
 import { useTheme } from '@/theme';
 
-import type { AskTarget, DirectRowVM, NetworkSearchModel } from './hooks';
+import type { AskTarget, NetworkSearchModel, PersonRowVM } from './hooks';
 import { MatchedChips } from './MatchedChips';
 import { ThroughRow } from './ThroughRow';
 
@@ -28,10 +28,10 @@ const FIRST_DIRECT = 3;
 
 /**
  * What a search found, in place of the map. "Already connected", my own people as plain rows on the
- * paper; then the matched tags over one card, "Through your connections", with how many people each
- * of mine knows who can help, and the way to ask. My people stand there from the first letter on,
- * and what comes later comes under them: "Message" never moves from under a finger. Nobody: two ways
- * on, never the end. Only what the hook gives is drawn; a person I have not met is a number.
+ * paper; then the matched tags over one card, "Through your connections": who of mine may know someone
+ * who can help, and the way to ask (ThroughRow). My people stand there from the first letter on, and
+ * what comes later comes under them: "Message" never moves from under a finger. Nobody: the ways on,
+ * never the end. Only what the hook gives is drawn; a person I have not met is a covered face.
  */
 export function SearchResults({
   search,
@@ -51,11 +51,13 @@ export function SearchResults({
       <MatchedChips chips={search.chips} refining={search.refining} refiningLabel={copy.refining} />
     ) : null;
 
+  const underTabBar = frame.bottom(layout.tabBar.bottom + layout.tabBar.height);
+  if (search.resting) return <EmptyState announced scene="coffee" {...search.resting} bottomPadding={underTabBar} />;
   if (search.status === 'error') {
     return (
       <>
         {chips}
-        <ScreenState state="error" message={search.error} onRetry={search.retry} />
+        <ScreenState state="error" message={search.error} onRetry={search.retry ?? undefined} />
       </>
     );
   }
@@ -76,7 +78,7 @@ export function SearchResults({
           body={none.body}
           primaryAction={asked ?? kept}
           quietAction={asked ? kept : undefined}
-          bottomPadding={frame.bottom(layout.tabBar.bottom + layout.tabBar.height)}
+          bottomPadding={underTabBar}
         />
       </>
     );
@@ -91,7 +93,7 @@ export function SearchResults({
           <Card padding="search" style={{ marginTop: space[5] }}>
             <SectionLabel text={copy.throughLabel} spacing="cardFirst" />
             {through.map((row, index) => (
-              <ThroughRow key={row.key} row={row} first={index === 0} onAsk={onAsk} onAsked={onAsked} />
+              <ThroughRow key={row.key} row={row} index={index} filled={row.key === search.filled} onAsk={onAsk} onAsked={onAsked} />
             ))}
           </Card>
           <IconCaption icon={icons.private} text={copy.privacyCaption} />
@@ -106,7 +108,7 @@ export function SearchResults({
       {rest && rest.state !== 'loading' ? (
         <StatusText style={{ marginTop: space[4], marginHorizontal: space[2] }}>{rest.line}</StatusText>
       ) : null}
-      {rest?.state === 'error' ? <Button label="Try again" variant="text" size="sm" onPress={search.retry} style={{ alignSelf: 'flex-start', marginLeft: -space[2] }} /> : null}
+      {rest?.state === 'error' && search.retry ? <Button label="Try again" variant="text" size="sm" onPress={search.retry} style={{ alignSelf: 'flex-start', marginLeft: -space[2] }} /> : null}
     </TabScrollView>
   );
 }
@@ -142,16 +144,17 @@ function MyPeople({ search }: { search: NetworkSearchModel }) {
   );
 }
 
-/** One of my own: why they are here under the name, and "Message". The face and the name open their page. */
-function DirectRow({ row, first, search }: { row: DirectRowVM; first: boolean; search: NetworkSearchModel }) {
+/** One of my own: why they are here under the name, my line about them, and "Message". The face and the name open their page. */
+function DirectRow({ row, first, search }: { row: PersonRowVM; first: boolean; search: NetworkSearchModel }) {
+  const { message } = search.copy;
   return (
     <PersonRow
       first={first}
       leading={<Avatar face={row.face} weakTie={row.weakTie} />}
       title={row.firstName}
       subtitle={row.subtitle}
-      // "Introduced by Sam" wraps on a narrow phone rather than end in "…".
-      subtitleLines={row.weakTie ? 2 : row.lines}
+      subtitleLines={2}
+      aside={row.aside ?? undefined}
       accessibilityLabel={row.accessibilityLabel}
       onPressMain={() => {
         Keyboard.dismiss();
@@ -159,11 +162,11 @@ function DirectRow({ row, first, search }: { row: DirectRowVM; first: boolean; s
       }}
       trailing={
         <Button
-          label={row.messageLabel}
+          label={message}
           size="sm"
           variant="outline"
           loading={search.messagePendingId === row.id}
-          accessibilityLabel={`${row.messageLabel} ${row.firstName}`}
+          accessibilityLabel={`${message} ${row.firstName}`}
           onPress={() => {
             Keyboard.dismiss();
             search.message(row.id);

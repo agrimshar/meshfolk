@@ -1,18 +1,12 @@
-import { useEffect, useId } from 'react';
+import { useId } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, {
-  cancelAnimation,
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import Svg, { Circle, Defs, LinearGradient, RadialGradient, Stop } from 'react-native-svg';
 
 import { useTheme } from '@/theme';
 
 import { decorativeSvg } from '../decorative';
+import type { IdleClock } from './idle';
 
 /** How far the glow container reaches outside the face, on every side: room for the halos to fade to nothing. */
 export const REACH = 30;
@@ -30,13 +24,13 @@ const HALO_OFFSET = 8;
 /** Start directions of the two halo circles (degrees, SVG axes: 0 is right, negative is up). */
 const HALO_A_ANGLE = -40;
 const HALO_B_ANGLE = 150;
-/** Turn times in ms. */
-const RING_MS = 6000;
-const HALO_A_MS = 9000;
-const HALO_B_MS = 14000;
+/** Seconds for one turn. */
+const RING_S = 6;
+const HALO_A_S = 9;
+const HALO_B_S = 14;
 /** The halos' wrapper breathes between this opacity and 1, 2.6 s each way. */
 const BREATHE_FLOOR = 0.75;
-const BREATHE_MS = 2600;
+const BREATHE_S = 2.6;
 /**
  * Peak opacity of each halo. Light needs more: a glow on cream paper is a soft tint, on
  * Olive night it is light.
@@ -58,9 +52,9 @@ const RING_WIDTH = 3;
  * halos that drift round the face and breathe. It tells you the face is a control (a tap
  * opens Your profile) and looks alive, never busy.
  *
- * - `size`: the face's diameter (avatarSizes.me, 80). `animate`: false holds everything
- *   still (Reduce Motion, tab not focused, paused): rotations stay where they are,
- *   breathing returns to 1.
+ * - `size`: the face's diameter (avatarSizes.me, 80). `idle`: the clock of the map (idle.ts).
+ *   It turns and breathes with the rest of the map and comes to rest with it, a few seconds after
+ *   the last touch: rotations stay where they are, breathing returns to 1.
  * - One static container, `size + 2 * REACH` square (REACH 30), absolute, REACH up and left
  *   of its parent's top-left corner (put it in a zero-size view on the face's corner),
  *   `pointerEvents` none, hidden from screen readers. It never rotates and never resizes;
@@ -77,45 +71,19 @@ const RING_WIDTH = 3;
  * - Motion: Reanimated on the UI thread; each rotating view holds a static drawing, so a
  *   frame is a transform. No SVG prop is animated.
  */
-export function GlowRing({ size, animate }: { size: number; animate: boolean }) {
+export function GlowRing({ size, idle }: { size: number; idle: IdleClock }) {
   const { colors, scheme } = useTheme();
   const id = useId().replace(/:/g, '');
   const box = size + REACH * 2;
   const c = box / 2;
 
-  const ring = useSharedValue(0);
-  const haloA = useSharedValue(0);
-  const haloB = useSharedValue(0);
-  const breathe = useSharedValue(1);
-
-  useEffect(() => {
-    if (!animate) {
-      cancelAnimation(ring);
-      cancelAnimation(haloA);
-      cancelAnimation(haloB);
-      cancelAnimation(breathe);
-      breathe.set(1);
-      return undefined;
-    }
-    const turn = (to: number, duration: number) =>
-      withRepeat(withTiming(to, { duration, easing: Easing.linear }), -1, false);
-    // Continue from where each one stopped: the loop restarts a full turn from here.
-    ring.set(turn(ring.get() + 360, RING_MS));
-    haloA.set(turn(haloA.get() + 360, HALO_A_MS));
-    haloB.set(turn(haloB.get() - 360, HALO_B_MS));
-    breathe.set(withRepeat(withTiming(BREATHE_FLOOR, { duration: BREATHE_MS, easing: Easing.inOut(Easing.ease) }), -1, true));
-    return () => {
-      cancelAnimation(ring);
-      cancelAnimation(haloA);
-      cancelAnimation(haloB);
-      cancelAnimation(breathe);
-    };
-  }, [animate, ring, haloA, haloB, breathe]);
-
-  const ringStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${ring.get()}deg` }] }));
-  const haloAStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${haloA.get()}deg` }] }));
-  const haloBStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${haloB.get()}deg` }] }));
-  const breatheStyle = useAnimatedStyle(() => ({ opacity: breathe.get() }));
+  const { seconds, energy } = idle;
+  const ringStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${(seconds.get() / RING_S) * 360}deg` }] }));
+  const haloAStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${(seconds.get() / HALO_A_S) * 360}deg` }] }));
+  const haloBStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${(-seconds.get() / HALO_B_S) * 360}deg` }] }));
+  const breatheStyle = useAnimatedStyle(() => ({
+    opacity: 1 - (1 - BREATHE_FLOOR) * energy.get() * (0.5 - 0.5 * Math.cos((Math.PI * seconds.get()) / BREATHE_S)),
+  }));
 
   const peakA = HALO_A_PEAK[scheme];
   const peakB = HALO_B_PEAK[scheme];

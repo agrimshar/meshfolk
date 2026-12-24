@@ -59,7 +59,7 @@ export function RequestPopup({ visible, requestId, onClose }: RequestPopupProps)
             style={{ marginBottom: theme.space[4] }}
           />
         ) : request ? (
-          <IntroChain myFace={m.myFace} mutualFace={request.mutual.face} mutualName={request.mutual.firstName} />
+          <IntroChain myFace={m.myFace} mutualFace={request.mutual.face} mutualName={request.mutual.firstName} asked />
         ) : undefined
       }
       focusKey="view"

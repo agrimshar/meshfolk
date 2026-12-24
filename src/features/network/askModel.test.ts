@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AskStatus } from '@/lib/api.types';
+import type { AskStatus, NetworkContact } from '@/lib/api.types';
 
 import {
   askAgainAt,
@@ -9,8 +9,13 @@ import {
   askPopupCopy,
   askState,
   fallbackIntroDraft,
+  MAX_ASK,
   midSentence,
   nextAskChange,
+  originOf,
+  someoneToAsk,
+  unsentFor,
+  type AskTarget,
 } from './askModel';
 
 describe('the words of an ask', () => {
@@ -22,12 +27,16 @@ describe('the words of an ask', () => {
     });
   });
   it('drafts a plain request when AI is unavailable', () => {
-    expect(fallbackIntroDraft('Who knows fundraising?', 'Sam', ['fundraising', 'venture-capital', 'startups'])).toBe(
-      'Hi Sam, I am looking for someone who knows fundraising, venture capital and startups. Could you help, or do you know someone who can?',
+    expect(fallbackIntroDraft('Someone who knows fundraising', 'Sam', [])).toBe(
+      'Hi Sam, I am looking for someone who knows fundraising. Could you help, or do you know someone who can?',
     );
-    expect(fallbackIntroDraft('ML hiring advice', 'Dev', ['ml-hiring'])).toBe(
-      'Hi Dev, I am looking for someone who knows ML hiring. Could you help, or do you know someone who can?',
+    // The name of a tag is a topic, however many words it has.
+    expect(fallbackIntroDraft('Product design', 'Sam', ['branding', 'product-design'])).toBe(
+      'Hi Sam, I am looking for someone who knows product design. Could you help, or do you know someone who can?',
     );
+    expect(fallbackIntroDraft('Help with product design', 'Sam', [])).toMatch(/^Hi Sam, I am looking for help with product design\. Could/);
+    expect(fallbackIntroDraft('help me move a piano', 'Sam', [])).toMatch(/^Hi Sam, help me move a piano\. Could/);
+    expect(fallbackIntroDraft('A lawyer?', 'Sam', [])).toMatch(/^Hi Sam, a lawyer\? Could/);
     expect(fallbackIntroDraft('i need a lawyer', 'Sam', [])).toBe(
       'Hi Sam, I need a lawyer. Could you help, or do you know someone who can?',
     );
@@ -41,6 +50,20 @@ describe('the words of an ask', () => {
     );
     // No words of mine yet: nothing is put in my mouth.
     expect(fallbackIntroDraft('', 'Sam', [])).toBe('');
+  });
+  it('never leaves out what I typed, whatever tags it matched', () => {
+    expect(fallbackIntroDraft('Who can look over my seed deck before Friday?', 'Sam', ['fundraising', 'venture-capital', 'startups'])).toBe(
+      'Hi Sam, who can look over my seed deck before Friday? Could you help, or do you know someone who can?',
+    );
+    expect(fallbackIntroDraft('ML hiring advice for a team of two', 'Dev', ['ml-hiring'])).toBe(
+      'Hi Dev, ML hiring advice for a team of two. Could you help, or do you know someone who can?',
+    );
+    // So long that the greeting and the question would push it over what can be sent: the words stay.
+    const long = `I need ${'a very patient person '.repeat(22)}`.trim();
+    const draft = fallbackIntroDraft(long, 'Sam', ['patience']);
+    expect(draft).toContain(long);
+    expect(draft.length).toBeLessThanOrEqual(MAX_ASK);
+    expect(fallbackIntroDraft('x y'.repeat(166), 'Sam', [])).toBe('x y'.repeat(166));
   });
 });
 
@@ -113,29 +136,24 @@ describe('Ask limits (fixes F24)', () => {
     expect(askButtonVM({ kind: 'ask' }, 'Sam', 'search', NOW)).toEqual({
       label: 'Ask Sam',
       accessibilityLabel: 'Ask Sam',
-      variant: 'primary',
-      disabled: false,
     });
     expect(askButtonVM({ kind: 'ask' }, 'Sam', 'profile', NOW).label).toBe('Ask Sam for help');
     expect(askButtonVM({ kind: 'asked', requestId: 'r1' }, 'Sam', 'profile', NOW)).toEqual({
-      label: 'Asked',
-      accessibilityLabel: 'Asked Sam',
-      variant: 'outline',
-      disabled: false,
+      label: 'Asked, waiting',
+      accessibilityLabel: 'Asked, waiting for Sam',
     });
     expect(askButtonVM({ kind: 'cooldown', until: '2026-12-05T21:40:00Z' }, 'Sam', 'search', NOW)).toEqual({
-      label: 'Ask again at 9:40',
-      accessibilityLabel: 'Ask Sam again at 9:40 PM today',
-      variant: 'primary',
-      disabled: true,
+      label: 'Ask again at 9:40 PM',
+      accessibilityLabel: 'Ask Sam again at 9:40 PM',
     });
-    expect(askButtonVM({ kind: 'cooldown', until: '2026-12-06T02:40:00Z' }, 'Sam', 'profile', NOW).accessibilityLabel).toBe(
-      'Ask Sam again at 2:40 AM tomorrow',
-    );
+    expect(askButtonVM({ kind: 'cooldown', until: '2026-12-06T02:40:00Z' }, 'Sam', 'profile', NOW)).toMatchObject({
+      label: 'Ask again tomorrow at 2:40 AM',
+      accessibilityLabel: 'Ask Sam again tomorrow at 2:40 AM',
+    });
     // The server's cooldown ends mid-minute: show the next whole minute, never one that would still be refused.
-    expect(askButtonVM({ kind: 'cooldown', until: '2026-12-05T21:39:30.512Z' }, 'Sam', 'search', NOW).label).toBe('Ask again at 9:40');
+    expect(askButtonVM({ kind: 'cooldown', until: '2026-12-05T21:39:30.512Z' }, 'Sam', 'search', NOW).label).toBe('Ask again at 9:40 PM');
     expect(askButtonVM({ kind: 'cooldown', until: '2026-12-05T21:59:01Z' }, 'Sam', 'search', NOW).accessibilityLabel).toBe(
-      'Ask Sam again at 10:00 PM today',
+      'Ask Sam again at 10:00 PM',
     );
   });
 
@@ -151,6 +169,18 @@ describe('Ask limits (fixes F24)', () => {
     );
   });
 
+  it('knows whether there is anybody to ask right now', () => {
+    const person = (id: string, kind: 'met' | 'introduced' = 'met') => ({ id, kind }) as NetworkContact;
+    const held = status({ mutuals: [{ mutual_id: 'sam', open_request_id: 'r1', cooldown_until: null }, { mutual_id: 'dev', open_request_id: null, cooldown_until: '2026-12-05T21:40:00Z' }] });
+    expect(someoneToAsk([person('sam'), person('dev')], held, NOW)).toBe(false);
+    expect(someoneToAsk([person('sam'), person('dev'), person('jia', 'introduced')], held, NOW)).toBe(false);
+    expect(someoneToAsk([person('sam'), person('priya')], held, NOW)).toBe(true);
+    expect(someoneToAsk([person('sam'), person('dev')], held, new Date('2026-12-05T21:40:00Z'))).toBe(true);
+    // Before the status is there: nothing says no.
+    expect(someoneToAsk([person('sam')], undefined, NOW)).toBe(true);
+    expect(someoneToAsk([person('priya')], status({ open_count: 5 }), NOW)).toBe(false);
+  });
+
   it('knows when the status changes by itself', () => {
     expect(nextAskChange(undefined, NOW)).toBeNull();
     expect(nextAskChange(status(), NOW)).toBeNull();
@@ -162,5 +192,28 @@ describe('Ask limits (fixes F24)', () => {
       ],
     });
     expect(nextAskChange(s, NOW)).toBe(Date.parse('2026-12-05T21:40:00Z'));
+  });
+});
+
+const asked = { id: 's', firstName: 'Sam', face: 1 };
+const page: AskTarget = { mutual: asked, count: null, ask: '', tags: [] };
+const searched: AskTarget = { mutual: asked, count: 2, ask: 'Fundraising', tags: ['fundraising'] };
+const other: AskTarget = { ...searched, ask: 'Design', tags: ['design'] };
+
+describe('unsentFor', () => {
+  it('has what I typed for this person when the same ask is opened again', () => {
+    const all = { s: { from: originOf(searched), text: 'Hi Sam, two words' } };
+    // The tags may have grown since.
+    expect(unsentFor(all, { ...searched, tags: ['fundraising', 'venture-capital'] })).toBe('Hi Sam, two words');
+    expect(unsentFor(all, { ...searched, mutual: { ...asked, id: 'd' } })).toBeNull();
+  });
+  it('keeps them from another ask, which has words of its own', () => {
+    const all = { s: { from: originOf(searched), text: 'Hi Sam, two words' } };
+    expect(unsentFor(all, other)).toBeNull();
+    expect(unsentFor(all, { ...page, message: 'Someone who can cook' })).toBeNull();
+  });
+  it('has them on their page, where there is nothing else to show', () => {
+    expect(unsentFor({ s: { from: originOf(searched), text: 'Hi Sam, two words' } }, page)).toBe('Hi Sam, two words');
+    expect(unsentFor({ s: { from: originOf(page), text: '' } }, page)).toBe('');
   });
 });

@@ -3,9 +3,8 @@ import { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated';
 import { useReducedMotion, useTheme } from '@/theme';
 
 /**
- * How the parts of Network come and go: a plain fade, shorter with Reduce Motion. Not
- * useListMotion().entering: on the web Reanimated leaves a view that enters with its own first
- * values at `position: absolute`, so it drops out of the row it stands in.
+ * How the parts of Network come and go: a plain fade on every device, shorter with Reduce Motion. A
+ * row that joins a list also rises (useListMotion).
  */
 export function useFade() {
   const { motion } = useTheme();

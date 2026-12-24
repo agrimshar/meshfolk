@@ -117,7 +117,7 @@ describe('errors', () => {
   });
 
   it('keeping an ask has its own words for the limit', () => {
-    expect(errorText(new ApiError('ask_open_limit'), 'keep')).toBe('You keep 5 asks already. Stop looking for one to keep another.');
+    expect(errorText(new ApiError('ask_open_limit'), 'keep')).toBe("You're looking for 5 things already. Stop looking for one to start another.");
     expect(errorText(new ApiError('invalid_input'), 'keep')).toBe('Keep your ask under 500 characters.');
   });
 

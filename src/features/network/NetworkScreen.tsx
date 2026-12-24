@@ -1,6 +1,5 @@
-import { useRef, useState, type ReactNode } from 'react';
-import { Keyboard, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated from 'react-native-reanimated';
+import { useMemo, useRef, useState } from 'react';
+import { Keyboard, Platform, Pressable, StyleSheet, useWindowDimensions } from 'react-native';
 
 import {
   NetworkGraph,
@@ -15,15 +14,16 @@ import {
 } from '@/components';
 import { RequestPopup } from '@/features/inbox/popups/RequestPopup';
 import { ThankPopup } from '@/features/introduce/popups/ThankPopup';
+import { useTourStage } from '@/features/tour/hooks';
 import { useTourTarget } from '@/features/tour/targets';
 import { nativeScreenReaderHidden } from '@/lib/accessibility';
 import { useFontScale, useTheme } from '@/theme';
 
-import { EmptyNetwork } from './EmptyNetwork';
-import { useFade } from './fade';
-import { homeLayout, type HomeLayout } from './homeLayout';
+import { FadesIn } from './FadesIn';
+import { FirstPerson } from './FirstPerson';
+import { FIRST_MAP, homeLayout, type HomeLayout } from './homeLayout';
 import { HomeRow } from './HomeRow';
-import { useNetwork, useNetworkSearch, useNextStep, useThreads, type AskTarget } from './hooks';
+import { useArrivals, useHomeCard, useNetwork, useNetworkSearch, useNextStep, useThreads, type AskTarget, type NetworkModel } from './hooks';
 import { AskPopup } from './popups/AskPopup';
 import { SearchPanel } from './SearchPanel';
 import { SearchResults } from './SearchResults';
@@ -34,31 +34,39 @@ import { useCloseWhenLeft, useSearchExit, useSearchShortcuts } from './useSearch
  *
  * - The map of my people (NetworkGraph) fills the screen, behind the search bar and the row over the
  *   tab bar.
- * - That row holds "All people" and, most days not, one next step (HomeRow). homeLayout.ts keeps the
- *   room for a step also when there is none, so nobody on the map moves.
+ * - That row holds "All people" and, most days not, one card, the next step (HomeRow). homeLayout.ts
+ *   keeps the room for it also when there is none, so nobody on the map moves.
+ * - Somebody I met since I last looked takes their place in front of me (useArrivals): the map keeps
+ *   without them until nothing covers it. Then a toast says who it is.
  * - The search bar opens on focus (web also `/`, or Cmd+K / Ctrl+K): a scrim over the paused map,
  *   and the panel with a few asks. Typing puts the results in place of the map. Only Cancel, the
  *   scrim, Escape and Android back close it; leaving the tab closes it when it is empty. On the web,
  *   Tab past the panel into the map closes it as Cancel does. On a phone the map under the scrim is
  *   hidden from the screen reader.
- * - Nobody met yet: EmptyNetwork, without a search bar.
+ * - Nobody met yet: the same map, with me and an empty place, and FirstPerson under it. There is
+ *   nobody to search, so no search bar.
  *
  * Tour targets: your face (testID network-me), the search bar (network-search-bar), All people
- * (network-all-people); empty, the face beside the title (network-profile).
+ * (network-all-people).
  */
 export function NetworkScreen() {
   const net = useNetwork();
   const next = useNextStep();
   const search = useNetworkSearch();
+  const { hidden: touring } = useTourStage();
+  const arrivals = useArrivals(search.expanded || search.active || touring);
   const home = useHomeLayout();
   const frame = useFrameInsets();
+  const { layout, space } = useTheme();
+  const window = useWindowDimensions();
   // The target stays while the popup closes, so its exit animation still shows it.
   const [ask, setAsk] = useState<{ open: boolean; target: AskTarget | null }>({ open: false, target: null });
   // The request popup of an "Asked" pill: mounted only while open or leaving.
   const [requestId, setRequestId] = useState<string | null>(null);
-  const request = usePopupSwitch(requestId);
+  // An "Asked" pill's ask, or the one of a step that says it has closed.
+  const request = usePopupSwitch(requestId ?? next.asked);
   const thanks = usePopupSwitch(next.thanks);
-  const popupOpen = ask.open || requestId !== null || next.thanks !== null;
+  const popupOpen = ask.open || requestId !== null || next.asked !== null || next.thanks !== null;
 
   const inputRef = useRef<TextInputRef>(null);
   // Open, at large text, the bar grows with its words: the panel hangs from where it ends.
@@ -73,65 +81,78 @@ export function NetworkScreen() {
     if (Platform.OS !== 'web') inputRef.current?.clear();
     search.close();
   };
-  const empty = net.status === 'empty' && !search.active;
+  const empty = (net.status === 'empty' || arrivals.first) && !search.active;
   useSearchExit(search.expanded && !popupOpen, endSearch);
   useSearchShortcuts(!empty && !popupOpen, inputRef);
   useCloseWhenLeft(search.showExamples, endSearch);
 
-  const thankPopup = thanks.mounted ? (
-    <ThankPopup key={thanks.mounted.conversation_id} visible={thanks.visible} thanks={thanks.mounted} onClose={next.closeThanks} />
-  ) : null;
-  if (empty) {
-    return (
-      <>
-        <EmptyNetwork net={net} home={home} next={next} />
-        {thankPopup}
-      </>
-    );
-  }
-
-  const ready = net.status === 'ready' && !search.active;
+  // How high the words under a map with nobody are; the map waits for it, so it does not jump.
+  const [wordsHeight, setWordsHeight] = useState(0);
+  const comes = arrivals.arriving.length > 0;
+  const ready = net.status === 'ready' && !empty && !search.active && arrivals.read;
   const atRest = ready && !search.expanded;
+  const card = useHomeCard(next, atRest && !comes);
+  const people = useMemo(
+    () => (arrivals.waiting.size === 0 ? net.bloom.people : net.bloom.people.filter((p) => !arrivals.waiting.has(p.id))),
+    [net.bloom.people, arrivals.waiting],
+  );
+  const firstTop = frame.top(space[10]);
+  const mapInsets = useMemo(
+    () => (empty ? { top: firstTop, bottom: wordsHeight } : home.insets),
+    [empty, firstTop, wordsHeight, home.insets],
+  );
 
   return (
-    <Screen title="Network" top={56} padX={16}>
-      <View ref={searchBarRef} collapsable={false} testID="network-search-bar" onLayout={(e) => setBarHeight(e.nativeEvent.layout.height)} style={styles.searchBar}>
-        <SearchBar
-          value={search.text}
-          onChangeText={search.setText}
-          placeholder={home.narrow ? search.copy.searchPlaceholderShort : search.copy.searchPlaceholder}
-          accessibilityLabel={search.copy.searchLabel}
-          onSubmit={() => {
-            search.submit();
-            Keyboard.dismiss();
-          }}
-          ask={{
-            expanded: search.expanded,
-            onFocus: search.open,
-            onCancel: endSearch,
-            cancelLabel: search.copy.cancel,
-            ai: search.about.ai,
-          }}
-          inputRef={inputRef}
-        />
-        {search.showExamples ? (
-          <SearchPanel
-            {...search.about}
-            examples={search.examples}
-            onPick={(example) => {
-              search.fillExample(example);
+    <Screen title={net.copy.title} top={56} padX={16}>
+      {empty ? null : (
+        <FadesIn
+          ref={searchBarRef}
+          collapsable={false}
+          testID="network-search-bar"
+          // It comes with the first person.
+          at={comes}
+          onLayout={(e) => setBarHeight(e.nativeEvent.layout.height)}
+          style={styles.searchBar}
+        >
+          <SearchBar
+            value={search.text}
+            onChangeText={search.setText}
+            placeholder={home.narrow ? search.copy.searchPlaceholderShort : search.copy.searchPlaceholder}
+            accessibilityLabel={search.copy.searchLabel}
+            onSubmit={() => {
+              search.submit();
               Keyboard.dismiss();
             }}
-            kept={search.openKept ? { label: search.copy.noMatch.see, open: search.openKept } : null}
-            top={frame.top(56) + barHeight}
+            ask={{
+              expanded: search.expanded,
+              onFocus: search.open,
+              onCancel: endSearch,
+              cancelLabel: search.copy.cancel,
+              ai: search.about.ai,
+            }}
+            inputRef={inputRef}
           />
-        ) : null}
-      </View>
+          {search.showExamples ? (
+            <SearchPanel
+              {...search.about}
+              examples={search.examples}
+              onPick={(example) => {
+                search.fillExample(example);
+                Keyboard.dismiss();
+              }}
+              kept={search.openKept ? { label: search.copy.noMatch.see, open: search.openKept } : null}
+              top={frame.top(56) + barHeight}
+            />
+          ) : null}
+        </FadesIn>
+      )}
       {/* After the search bar: the DOM order is the web Tab order. The bar's zIndex keeps it on top. */}
-      {ready ? (
+      {ready || (empty && wordsHeight > 0) ? (
         <PeopleMap
           net={net}
-          home={home}
+          people={empty ? NOBODY : people}
+          arrivals={arrivals}
+          insets={mapInsets}
           paused={search.expanded}
           onFocusInside={search.showExamples ? endSearch : undefined}
           underScrim={search.showExamples}
@@ -139,30 +160,51 @@ export function NetworkScreen() {
       ) : null}
       {search.showExamples ? <Scrim onPress={endSearch} /> : null}
       {search.active ? (
-        <FadeInFill>
+        <FadesIn style={styles.fill}>
           <StatusText spokenOnly>{search.spoken}</StatusText>
           <SearchResults
             search={search}
             onAsk={(target) => setAsk({ open: true, target })}
             onAsked={(id) => setRequestId(id)}
           />
-        </FadeInFill>
+        </FadesIn>
       ) : net.status === 'loading' ? (
         <ScreenState state="loading" shape="network" underScrim={search.showExamples} />
       ) : net.status === 'error' ? (
         <ScreenState state="error" message={net.error} onRetry={net.retry} underScrim={search.showExamples} />
       ) : null}
-      {atRest ? <HomeRow home={home} next={next} allPeople={{ label: net.copy.allPeople, onPress: net.openAllPeople }} /> : null}
+      {empty ? (
+        <FirstPerson
+          net={net}
+          bottom={card ? home.insets.bottom + space[2] : frame.bottom(layout.tabBar.bottom + layout.tabBar.height) + space[4]}
+          most={window.height - firstTop - FIRST_MAP}
+          card={card !== null}
+          onHeight={setWordsHeight}
+        />
+      ) : null}
+      {atRest || empty ? (
+        <HomeRow
+          home={home}
+          card={card}
+          allPeople={empty ? null : { label: net.copy.allPeople, onPress: net.openAllPeople }}
+          aside={comes}
+        />
+      ) : null}
       <AskPopup visible={ask.open} target={ask.target} onClose={() => setAsk((a) => ({ ...a, open: false }))} />
       {request.mounted ? (
         <RequestPopup
           key={request.mounted}
           visible={request.visible}
           requestId={request.mounted}
-          onClose={() => setRequestId(null)}
+          onClose={() => {
+            setRequestId(null);
+            next.closeAsked();
+          }}
         />
       ) : null}
-      {thankPopup}
+      {thanks.mounted ? (
+        <ThankPopup key={thanks.mounted.conversation_id} visible={thanks.visible} thanks={thanks.mounted} onClose={next.closeThanks} />
+      ) : null}
     </Screen>
   );
 }
@@ -181,47 +223,54 @@ function useHomeLayout(): HomeLayout & { narrow: boolean } {
   return { ...home, narrow: largeText || width < layout.compactWidth };
 }
 
+/** On the map before the first person comes. */
+const NOBODY: NetworkModel['bloom']['people'] = [];
+
 /**
- * The map, full bleed, fading in. `onFocusInside`, web only: keyboard focus reached a face (React's
+ * The map, full bleed. It fades in the first time, and again after a search: on return from another
+ * screen it stands there as it was. `onFocusInside`, web only: keyboard focus reached a face (React's
  * onFocus bubbles). `underScrim`, on a phone only: the faces leave the screen reader; the web keeps
  * them reachable by Tab, which closes the bar.
  */
 function PeopleMap({
   net,
-  home,
+  people,
+  arrivals,
+  insets,
   paused,
   onFocusInside,
   underScrim,
 }: {
-  net: ReturnType<typeof useNetwork>;
-  home: HomeLayout;
+  net: NetworkModel;
+  people: NetworkModel['bloom']['people'];
+  arrivals: ReturnType<typeof useArrivals>;
+  insets: HomeLayout['insets'];
   paused: boolean;
   onFocusInside?: () => void;
   underScrim: boolean;
 }) {
-  const { entering } = useFade();
   const meRef = useTourTarget('networkMe');
-  const { joins, onJoinDrawn } = useThreads(paused);
+  const threads = useThreads(people, paused || arrivals.arriving.length > 0);
   return (
-    <Animated.View
+    <FadesIn
       testID="network-bloom"
       style={StyleSheet.absoluteFill}
-      entering={entering}
       onFocus={Platform.OS === 'web' ? onFocusInside : undefined}
       {...nativeScreenReaderHidden(underScrim)}
     >
       <NetworkGraph
         myFace={net.myFace}
-        people={net.bloom.people}
+        people={people}
         onPressPerson={net.openPerson}
         onPressMe={net.openProfile}
         paused={paused}
-        insets={home.insets}
-        joins={joins}
-        onJoinDrawn={onJoinDrawn}
+        insets={insets}
+        arriving={arrivals.arriving}
+        onArrived={arrivals.onArrived}
+        {...threads}
         meRef={meRef}
       />
-    </Animated.View>
+    </FadesIn>
   );
 }
 
@@ -231,12 +280,8 @@ function PeopleMap({
  */
 function Scrim({ onPress }: { onPress: () => void }) {
   const theme = useTheme();
-  const { entering } = useFade();
   return (
-    <Animated.View
-      entering={entering}
-      style={[StyleSheet.absoluteFill, styles.scrim, { backgroundColor: theme.colors.scrim }]}
-    >
+    <FadesIn style={[StyleSheet.absoluteFill, styles.scrim, { backgroundColor: theme.colors.scrim }]}>
       <Pressable
         onPress={onPress}
         accessible={false}
@@ -244,17 +289,7 @@ function Scrim({ onPress }: { onPress: () => void }) {
         focusable={false}
         style={StyleSheet.absoluteFill}
       />
-    </Animated.View>
-  );
-}
-
-/** Fills the rest of the column and fades in. */
-function FadeInFill({ children }: { children: ReactNode }) {
-  const { entering } = useFade();
-  return (
-    <Animated.View style={styles.fill} entering={entering}>
-      {children}
-    </Animated.View>
+    </FadesIn>
   );
 }
 

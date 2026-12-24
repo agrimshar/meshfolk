@@ -1,10 +1,10 @@
 import { View } from 'react-native';
 
 import { Button, Field, icons, IntroChain, Popup, StatusText, SuggestionChip, Text } from '@/components';
-import { useTheme } from '@/theme';
+import { useFontScale, useTheme } from '@/theme';
 
 import type { AskTarget } from '../askModel';
-import { useAskPopup } from '../useAsk';
+import { useAskPopup } from '../useAskPopup';
 
 export type AskPopupProps = {
   visible: boolean;
@@ -17,26 +17,29 @@ export type AskPopupProps = {
  * "Ask Sam, or someone Sam knows": one field, who will read it, "Send to Sam" (the one filled
  * button). Opens from a search result, from a person's page and from "Ask someone else". While the
  * field is empty two real asks stand under it as chips; a tap puts one in the field. A limit of
- * mine holds Send and says why.
+ * mine holds Send and says why. Sent, the dotted thread to Sam becomes whole, then the popup closes.
  */
 export function AskPopup({ visible, target, onClose }: AskPopupProps) {
   const theme = useTheme();
-  const m = useAskPopup(target, { onClose });
+  const large = useFontScale() >= theme.layout.largeText;
+  const m = useAskPopup(target, { visible, onClose });
+  const writing = m.phase === 'writing';
   return (
     <Popup
       visible={visible}
-      onClose={onClose}
+      onClose={m.close}
       title={m.title}
       header={<IntroChain {...m.chain} />}
-      dismissable={!m.sending}
+      dismissable={writing}
       error={m.error}
       actions={
         <Button
-          label={m.sendLabel}
-          icon={icons.send}
+          label={large ? m.sendLabel.split(' ')[0] : m.sendLabel}
+          accessibilityLabel={m.sendLabel}
+          icon={m.phase === 'sent' ? icons.accepted : icons.send}
           block
-          loading={m.sending}
-          disabled={!m.canSend && !m.sending}
+          loading={m.phase === 'sending'}
+          disabled={writing && !m.canSend}
           onPress={m.send}
         />
       }

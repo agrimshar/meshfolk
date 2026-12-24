@@ -29,11 +29,11 @@ describe('pastSections', () => {
     });
     const sections = pastSections([introduced, passed, asked], [asked, notNow], NOW);
     expect(sections.map((s) => s.label)).toEqual(['December', 'November 2026', 'October 2026']);
-    expect(sections[0]?.rows[0]).toMatchObject({ title: 'Dev introduced you to Maya', line: 'You said not now. Introduced Tuesday' });
+    expect(sections[0]?.rows[0]).toMatchObject({ title: 'Dev wanted you to meet Maya', line: 'You said not now. Tuesday' });
     expect(sections[1]?.rows).toMatchObject([{ title: 'You asked Sam', ask: 'Someone who has raised a seed round.', line: 'Closed. Asked Nov\u00a020', mine: true }]);
     expect(sections[2]?.rows.map((r) => [r.title, r.ask, r.line])).toEqual([
       // Written to Sam and read by Agrim here: only a greeting to the reader is taken off.
-      ['You introduced Maya to Priya', 'Hi Sam, I am looking for someone who has raised a seed round.', 'Accepted. Asked Oct\u00a030'],
+      ['You introduced Maya to Priya', 'Hi Sam, I am looking for someone who has raised a seed round.', 'Opened. Asked Oct\u00a030'],
       ['Maya asked you', 'Hi Sam, I am looking for someone who has raised a seed round.', 'You passed. Asked Oct\u00a021'],
     ]);
   });
@@ -57,14 +57,33 @@ describe('pastRow', () => {
     ],
   });
 
-  it('names every person I introduced with how it ended for them', () => {
+  it('says "introduced" only of those who said yes, and how it ended for each', () => {
     expect(pastRow(introduced, NOW)).toMatchObject({
-      title: 'You introduced Agrim to Priya and Dev',
-      line: 'Priya: Accepted. Dev: Closed. Asked today',
+      title: 'You introduced Agrim to Priya',
+      line: 'Priya: said yes. Dev: closed. Asked today',
       href: '/chat/c9',
       mine: false,
     });
     expect(targetsLine([])).toBe('');
+  });
+
+  it('nobody was introduced without a yes, for the one who tried', () => {
+    const [first, second] = introduced.targets ?? [];
+    const closed = { ...introduced, status: 'closed' as const, conversation_id: null, targets: [{ ...first!, status: 'closed' as const }] };
+    expect(pastRow(closed, NOW)).toMatchObject({ title: 'You wanted Agrim to meet Priya', line: 'Closed. Asked today', href: null });
+    const both = { ...closed, targets: [...closed.targets, second!] };
+    // Each of them closed: once is enough.
+    expect(pastRow(both, NOW)).toMatchObject({ title: 'You wanted Agrim to meet Priya and Dev', line: 'Closed. Asked today' });
+    // Whoever left the app has no name any more.
+    expect(pastRow({ ...closed, targets: [] }, NOW).title).toBe('You wanted Agrim to meet someone');
+  });
+
+  it('nor for the one who was to meet them', () => {
+    const asked = req({ id: 't', role: 'target', status: 'closed', asked_at: null, vouched_at: '2026-11-20T10:00:00Z' });
+    expect(pastRow(asked, NOW)).toMatchObject({ title: 'Sam wanted you to meet Agrim', line: 'Closed. Nov\u00a020' });
+    expect(pastRow({ ...asked, outcome: 'ignored', vouched_at: '2026-12-05T10:00:00Z' }, NOW).line).toBe('You said not now. Today');
+    const yes = { ...asked, status: 'accepted' as const };
+    expect(pastRow(yes, NOW)).toMatchObject({ title: 'Sam introduced you to Agrim', line: 'You said yes. Introduced Nov\u00a020' });
   });
 
   it('says it when somebody helped, on both sides', () => {

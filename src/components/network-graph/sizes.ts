@@ -48,6 +48,24 @@ export type SizeInput = {
   padX: number;
 };
 
+/** For the empty place of a map with nobody: the same faces, without words. */
+export function placeSizes({ faces }: SizeInput): [NodeSize, ...NodeSize[]] {
+  const size = (face: FaceSize): NodeSize => ({
+    face,
+    name: 'bloomName',
+    lines: 0,
+    avatar: faces[face],
+    halo: 0,
+    gap: 0,
+    nameHeight: 0,
+    namePadX: 0,
+    charWidth: 0,
+    maxNameWidth: 0,
+    meRadius: faces.me / 2 + 6,
+  });
+  return [size('chain'), size('md'), size('bloomSm')];
+}
+
 /** The sizes to try, the most generous first. */
 export function nodeSizes({ people, width, line, faces, gap, padX }: SizeInput): [NodeSize, ...NodeSize[]] {
   const size = (face: FaceSize, name: NodeSize['name'], lines: NodeSize['lines'], maxNameWidth: number): NodeSize => ({

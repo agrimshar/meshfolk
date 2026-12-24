@@ -1,19 +1,20 @@
 // The one clock of an ask, in words: until when I can answer, and when it closes.
-import { calendarDaysAgo, clockSpoken, dayAhead, listTimeSpoken } from '@/lib/format';
+import { clockLabel } from '@/lib/clock';
+import { calendarDaysAgo, dayAhead, listTimeSpoken } from '@/lib/format';
 
-/** "Answer by Thursday". On the last day the hour counts: "Answer by 9:40 PM today". */
+/** "Answer by Thursday". On the last day the hour counts: "Answer by 9:40 PM today", on the clock of the phone. */
 export function answerByLine(answerBy: string, now: Date): string {
-  return calendarDaysAgo(answerBy, now) >= 0 ? `Answer by ${clockSpoken(answerBy)} today` : `Answer by ${dayAhead(answerBy, now)}`;
+  return calendarDaysAgo(answerBy, now) >= 0 ? `Answer by ${clockLabel(answerBy)} today` : `Answer by ${dayAhead(answerBy, now)}`;
 }
 
 /** "by Thursday", "by tomorrow"; on the last day "before 9:40 PM". */
 export function answerBefore(answerBy: string, now: Date): string {
-  return calendarDaysAgo(answerBy, now) >= 0 ? `before ${clockSpoken(answerBy)}` : `by ${dayAhead(answerBy, now)}`;
+  return calendarDaysAgo(answerBy, now) >= 0 ? `before ${clockLabel(answerBy)}` : `by ${dayAhead(answerBy, now)}`;
 }
 
 /** "Closes Sunday.", and on the last day "Closes today at 9:40 PM." */
 export function closesLine(closesAt: string, now: Date): string {
-  return calendarDaysAgo(closesAt, now) >= 0 ? `Closes today at ${clockSpoken(closesAt)}.` : `Closes ${dayAhead(closesAt, now)}.`;
+  return calendarDaysAgo(closesAt, now) >= 0 ? `Closes today at ${clockLabel(closesAt)}.` : `Closes ${dayAhead(closesAt, now)}.`;
 }
 
 /** The day it closes, after "closes": "on Sunday", "tomorrow", "next Thursday", "on Jan 2". */

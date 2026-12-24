@@ -11,6 +11,7 @@ import { BUMP_LINE, BumpButton, BumpLine } from './BumpButton';
 import { useBump, useMeet } from './hooks';
 import { LiveCode } from './LiveCode';
 import { BumpSignPopup } from './popups/BumpSignPopup';
+import { MEET_GAP } from './meetLayout';
 import { useMeetLayout } from './useMeetLayout';
 
 /**
@@ -19,7 +20,8 @@ import { useMeetLayout } from './useMeetLayout';
  * One thing to show and one thing to press: my live code, as large as the window lets it be, and
  * Scan at the foot, always in view above the tab bar (meetLayout.ts). The title says "Your code.",
  * or "You're in." with "Now let them scan your code." for someone who joined from a code that is
- * over. Large text or a very short window: the part above Scan scrolls.
+ * over. Where that leaves no room for a code that a camera reads (a phone on its side in a browser, a
+ * page at 200%, large text), the code comes first and whole, Scan beside or under it, and the page scrolls.
  *
  * Who I meet comes up over any screen, not only this one: MeetPopups. Only two quiet toasts about my
  * code show here: "Scanned. Give them a moment." when a phone camera opened it, and "Already
@@ -56,42 +58,64 @@ export function MeetScreen() {
     m.openScan();
   };
 
+  const pinned = fit.scan === 'foot';
+  const beside = fit.scan === 'beside';
+  const subtitle = fit.fewWords ? m.shortSubtitle : m.subtitle;
+  const words = (
+    <View key="words">
+      <Text variant={fit.title} accessibilityRole="header" onLayout={fit.onTitleLayout}>
+        {m.title}
+      </Text>
+      {subtitle ? (
+        <Text variant="body" color="onSurfaceVariant" style={{ marginTop: theme.space[2] }} onLayout={fit.onSubtitleLayout}>
+          {subtitle}
+        </Text>
+      ) : null}
+    </View>
+  );
+  const foot = (
+    <View key="foot" onLayout={fit.onFootLayout}>
+      {bump.available ? <BumpLine line={bump.line} roomy={!fit.largeText} /> : null}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.space[3] }}>
+        <View ref={scanRef} collapsable={false} testID="tour-meet-scan" style={{ flexGrow: 1000 }}>
+          <Button label={m.scanLabel} accessibilityHint={m.scanHint} icon={icons.scan} block onPress={openScan} />
+        </View>
+        {bump.available ? <BumpButton bump={bump} /> : null}
+      </View>
+    </View>
+  );
+
   return (
     <Screen top={fit.top} padX={24}>
-      <Animated.View style={[{ flex: 1, minHeight: 0 }, squashStyle]}>
+      <Animated.View onLayout={fit.onColumnLayout} style={[{ flex: 1, minHeight: 0 }, squashStyle]}>
         <ScrollView
           ref={scrollRef}
-          onLayout={fit.onRoomLayout}
           style={{ flex: 1, minHeight: 0 }}
-          contentContainerStyle={{ flexGrow: 1, paddingBottom: fit.scrolls ? theme.space[4] : 0 }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: pinned ? 0 : fit.footBottom }}
           showsVerticalScrollIndicator={false}
           alwaysBounceVertical={false}
         >
-          <Text variant={fit.title} accessibilityRole="header" onLayout={fit.onTitleLayout}>
-            {fit.titleOnly ? m.shortTitle : m.title}
-          </Text>
-          {m.subtitle && !fit.titleOnly ? (
-            <Text variant="body" color="onSurfaceVariant" style={{ marginTop: theme.space[2] }} onLayout={fit.onSubtitleLayout}>
-              {m.subtitle}
-            </Text>
-          ) : null}
-          <View collapsable={false} testID="tour-meet-code" style={{ flexGrow: 1, justifyContent: 'center' }}>
-            <LiveCode
-              code={m.code}
-              size={fit.code}
-              over={bump.available ? <BumpFinding controller={bump.impact} myFace={bump.myFace} /> : null}
-            />
-          </View>
-        </ScrollView>
-        <View style={{ paddingBottom: fit.footBottom }}>
-          {bump.available ? <BumpLine line={bump.line} roomy={!fit.largeText} /> : null}
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.space[3] }}>
-            <View ref={scanRef} collapsable={false} testID="tour-meet-scan" style={{ flexGrow: 1000 }}>
-              <Button label={m.scanLabel} accessibilityHint={m.scanHint} icon={icons.scan} block onPress={openScan} />
+          {pinned ? words : null}
+          <View key="code" style={{ flexGrow: 1, flexDirection: beside ? 'row' : 'column', gap: beside ? MEET_GAP : 0 }}>
+            <View collapsable={false} testID="tour-meet-code" style={beside ? { width: fit.code } : { flexGrow: 1, justifyContent: 'center' }}>
+              <LiveCode
+                code={m.code}
+                size={fit.code}
+                peeker={pinned}
+                over={bump.available ? <BumpFinding controller={bump.impact} myFace={bump.myFace} /> : null}
+              />
             </View>
-            {bump.available ? <BumpButton bump={bump} /> : null}
+            {beside ? <View style={{ flex: 1, height: fit.code, justifyContent: 'center' }}>{foot}</View> : null}
           </View>
-        </View>
+          {pinned ? null : (
+            // "Your code." says nothing under the code itself: only a screen reader gets it there.
+            <View style={subtitle ? { marginTop: theme.space[6], marginBottom: theme.space[4] } : { height: theme.space[4], overflow: 'hidden', opacity: 0 }}>
+              {words}
+            </View>
+          )}
+          {fit.scan === 'under' ? foot : null}
+        </ScrollView>
+        {pinned ? <View style={{ paddingBottom: fit.footBottom }}>{foot}</View> : null}
       </Animated.View>
       {bump.available ? <BumpImpact controller={bump.impact} /> : null}
       <BumpSignPopup sign={bump.sign} />

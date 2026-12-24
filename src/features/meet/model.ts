@@ -8,7 +8,9 @@ export const meetCopy = {
   title: 'Your code.',
   /** Meet: first run (05), shown while I have no connections. */
   firstTitle: 'Meet your first person.',
-  firstSub: 'Show them your code, or scan theirs.',
+  firstSub: "Start with someone you already know. They don't need the app: their phone's camera reads your code.",
+  /** The same on one line, for a short window. */
+  firstSubShort: 'No app needed, just their camera.',
   /** In place of a code, when none could be made. The next try comes by itself, so nothing asks for a press. */
   noCode: {
     offline: "You're offline.\nYour code is back when you are.",
@@ -25,6 +27,8 @@ export const meetCopy = {
   closeCamera: 'Close camera',
   /** Scan, under the viewfinder (F11). */
   scanCaption: 'It connects as soon as it reads.',
+  /** In its place while another code stays in the picture. */
+  scanForeign: "That's not a Meshfolk code.",
   showMyCode: 'Show my code',
   /** Scan, the flashlight button (F11, native only). The label says what a press does. */
   torchTurnOn: 'Turn on flashlight',
@@ -54,7 +58,8 @@ export const meetCopy = {
     action: 'Scan again',
     close: 'Close',
   },
-  /** Connected (17, 55). */
+  /** Connected (17, 55). Under my own face. */
+  you: 'You',
   sayHello: 'Say hello',
   close: 'Close',
   /** Connected after an introduced connection became met (F22 `upgraded`); in place of her sentence. */
@@ -83,10 +88,8 @@ export function countdownText(secondsLeft: number): string {
   return `New code in ${secondsLeft}s`;
 }
 
-/** Said once by a screen reader when a code appears: what to do with it, for someone who cannot see it. */
-export function countdownAnnouncement(secondsLeft: number): string {
-  return `Your code is on screen. Hold your phone up so they can scan it, or press Scan to read theirs. New code in ${secondsLeft} seconds.`;
-}
+/** Said once by a screen reader when a code appears: what to do with it, for someone who cannot see it. The time is under the code (QRFrame). */
+export const codeAnnouncement = 'Your code is on screen. Hold your phone up so they can scan it, or press Scan to read theirs.';
 
 /**
  * When the code stops working, on the device clock. The server's expires_at is used only if
@@ -225,6 +228,25 @@ export function tagChips(tags: readonly string[], myTags: readonly string[] = []
   return tags.map((tag) => ({ tag, label: formatTag(tag), shared: mine.has(tag) }));
 }
 
+/** The two people of a new connection, for <TieScene>. */
+export type TieVM = {
+  people: readonly [{ face: number; name: string }, { face: number; name: string }];
+  /** Which of them is not me. */
+  them: 0 | 1;
+  seed: string;
+};
+
+/** One picture for both phones: the same order and the same knot on each. Only "You" stands under another face. */
+export function tieOf(me: { id: string; face: number }, them: { id: string; face: number; name: string }): TieVM {
+  const [mine, theirs] = [{ face: me.face, name: meetCopy.you }, { face: them.face, name: them.name }];
+  const first = me.id < them.id;
+  return {
+    people: first ? [mine, theirs] : [theirs, mine],
+    them: first ? 1 : 0,
+    seed: first ? me.id + them.id : them.id + me.id,
+  };
+}
+
 /** What a scan that connects did (F22). The popup is the same for all three; upgraded adds a line. */
 export type ConnectedOutcome = 'connected' | 'upgraded' | 'reconnected';
 
@@ -301,10 +323,11 @@ export function metAgainVM(
 /** Scan, after a code was read: who it was, on the card over the camera. */
 export type ScannedVM = {
   contactId: string;
+  firstName: string;
   face: number;
   title: string;
   line: string | null;
-  /** A new connection: the card celebrates. */
+  /** A new connection: the card ties the two (TieScene). */
   fresh: boolean;
   chatLabel: string;
   chatAccessibilityLabel: string;
@@ -316,6 +339,7 @@ export function scannedVM(result: RedeemResult, now: Date = new Date()): Scanned
     const again = metAgainVM(contact, { metAgain: result.met_again, lastMetAt: result.last_met_at }, now);
     return {
       contactId: contact.id,
+      firstName: contact.first_name,
       face: contact.avatar,
       title: again.title,
       line: again.line,
@@ -327,6 +351,7 @@ export function scannedVM(result: RedeemResult, now: Date = new Date()): Scanned
   const vm = connectedVM(contact, [], outcome);
   return {
     contactId: contact.id,
+    firstName: contact.first_name,
     face: contact.avatar,
     title: vm.title,
     line: vm.metLine,

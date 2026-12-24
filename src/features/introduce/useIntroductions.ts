@@ -1,4 +1,4 @@
-// "Introductions you made": my own private list, and the way to make another.
+// "Introductions you made": my own private list of those that opened, and the way to make another.
 import { useState } from 'react';
 
 import { useNetworkQuery } from '@/features/network/queries';
@@ -21,7 +21,7 @@ export type IntroductionsModel = {
 };
 
 export function useIntroductions(): IntroductionsModel {
-  const q = useIntroductionsQuery();
+  const q = useIntroductionsQuery(true);
   const network = useNetworkQuery();
   const [now] = useState(() => new Date());
   const rows = madeRows(q.data?.introductions ?? [], now);

@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react';
+import { useMemo } from 'react';
+import { SectionList, View } from 'react-native';
 
-import { Card, EmptyState, Screen, ScreenHeader, ScreenState, SectionLabel, TabScrollView, Text, usePopupSwitch } from '@/components';
+import { CardGround, EmptyState, Screen, ScreenHeader, ScreenState, SectionLabel, Text, usePopupSwitch, useTabListEdges } from '@/components';
 import { useTheme } from '@/theme';
 
 import { RequestPopup } from './popups/RequestPopup';
@@ -38,34 +39,48 @@ export function PastRequestsScreen() {
   );
 }
 
+/**
+ * A SectionList, not TabScrollView: up to 200 rows are over. One card per month, as drawn, each row
+ * painting its own piece of it, so only what is on the screen is drawn.
+ */
 function Months({ m }: { m: PastRequestsModel }) {
+  const { colors, radius, space } = useTheme();
+  const edges = useTabListEdges();
+  const sections = useMemo(() => m.sections.map(({ rows, ...month }) => ({ ...month, data: rows })), [m.sections]);
   return (
-    <TabScrollView>
-      {m.sections.map((section) => (
-        <SectionCard key={section.key} label={section.label}>
-          {section.rows.map((row, index) => (
+    <SectionList
+      sections={sections}
+      keyExtractor={(row) => row.id}
+      renderSectionHeader={({ section }) => <SectionLabel text={section.label} spacing="list" />}
+      renderItem={({ item, index, section }) => (
+        <CardGround>
+          <View
+            style={[
+              { backgroundColor: colors.surfaceContainer, paddingHorizontal: space[6] },
+              index === 0 ? { paddingTop: space[1], borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg } : null,
+              index === section.data.length - 1
+                ? { paddingBottom: space[1], borderBottomLeftRadius: radius.lg, borderBottomRightRadius: radius.lg }
+                : null,
+            ]}
+          >
             <RequestRow
-              key={row.id}
-              face={row.face}
-              title={row.title}
-              ask={row.ask}
-              line={row.line}
-              accessibilityLabel={row.accessibilityLabel}
+              face={item.face}
+              title={item.title}
+              ask={item.ask}
+              line={item.line}
+              accessibilityLabel={item.accessibilityLabel}
               first={index === 0}
-              onOpen={m.opener(row)}
+              onOpen={m.opener(item)}
             />
-          ))}
-        </SectionCard>
-      ))}
-    </TabScrollView>
-  );
-}
-
-function SectionCard({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <>
-      <SectionLabel text={label} spacing="list" />
-      <Card padding="rows">{children}</Card>
-    </>
+          </View>
+        </CardGround>
+      )}
+      stickySectionHeadersEnabled={false}
+      showsVerticalScrollIndicator={false}
+      initialNumToRender={8}
+      windowSize={9}
+      style={[{ flex: 1, minHeight: 0, marginHorizontal: -space[4] }, edges.ends]}
+      contentContainerStyle={{ paddingHorizontal: space[4], paddingBottom: edges.paddingBottom }}
+    />
   );
 }

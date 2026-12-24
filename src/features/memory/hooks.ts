@@ -10,7 +10,8 @@
 // useLastPlace()                Where I met somebody last, as I wrote it (this device only).
 // useFirstNote(contactId, onDone)  Everything <FirstNote> shows.
 import { useMutationState, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 
 import { useSession } from '@/features/auth/session';
 import { useNetworkQuery } from '@/features/network/queries';
@@ -136,34 +137,57 @@ export function useLastPlace(): { last: LastPlace | null; remember: (place: Last
 export type FirstNoteModel = {
   /** 'hidden': I have written about them before, so there is nothing to ask. */
   state: 'hidden' | 'idle' | 'saving' | 'saved';
+  /** The field is open. */
+  open: boolean;
+  start: () => void;
   text: string;
   setText: (text: string) => void;
   maxLength: number;
   canSave: boolean;
   save: () => void;
+  /** Throws the words away and closes the field. Nothing else does. */
+  cancel: () => void;
   /** Keep the place of the last person for this one too; null when there is none to offer. */
   samePlace: (() => void) | null;
   error: string | null;
   copy: typeof firstNoteCopy;
 };
 
+/**
+ * Whatever ends the writing keeps the words: Save, the popup closed or left for the chat, the app or
+ * the tab left (there the field is still open on the way back). Only Cancel takes them back.
+ */
 export function useFirstNote(contactId: Uuid, onDone?: () => void): FirstNoteModel {
   const contact = useNetworkQuery().data?.find((c) => c.id === contactId);
   const { value, save } = useNote(contactId, contact?.note ?? null);
   const { last, remember } = useLastPlace();
+  const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [step, setStep] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [error, setError] = useState<string | null>(null);
   const [openedAt] = useState(() => Date.now());
+  /** The words of this field that are kept already, without a press on Save. */
+  const kept = useRef('');
 
+  const hand = async (words: string) => {
+    if (words === kept.current) return;
+    const before = kept.current;
+    kept.current = words;
+    try {
+      await save(words);
+    } catch (e) {
+      if (kept.current === words) kept.current = before;
+      throw e;
+    }
+    const place = placeIn(words);
+    if (place) remember({ text: place, at: Date.now(), contactId });
+  };
   const keep = async (words: string) => {
     if (!words || step !== 'idle') return;
     setStep('saving');
     setError(null);
     try {
-      await save(words);
-      const place = placeIn(words);
-      if (place) remember({ text: place, at: Date.now(), contactId });
+      await hand(words);
       setStep('saved');
       onDone?.();
     } catch (e) {
@@ -171,15 +195,39 @@ export function useFirstNote(contactId: Uuid, onDone?: () => void): FirstNoteMod
       setError(errorText(e, 'person'));
     }
   };
-  const place = placeFor(last, contactId, openedAt);
 
+  const leave = useRef(() => {});
+  useLayoutEffect(() => {
+    leave.current = () => {
+      if (open && step === 'idle') void hand(tidy(text)).catch(() => undefined);
+    };
+  });
+  useEffect(() => {
+    const app = AppState.addEventListener('change', (now) => {
+      if (now !== 'active') leave.current();
+    });
+    return () => {
+      app.remove();
+      leave.current();
+    };
+  }, []);
+
+  const place = placeFor(last, contactId, openedAt);
   return {
-    state: step === 'idle' && value ? 'hidden' : step,
+    state: step === 'idle' && value && !open ? 'hidden' : step,
+    open,
+    start: () => setOpen(true),
     text,
     setText,
     maxLength: NOTE_MAX,
     canSave: tidy(text) !== '',
     save: () => void keep(tidy(text)),
+    cancel: () => {
+      setOpen(false);
+      setText('');
+      setError(null);
+      void hand('').catch(() => undefined);
+    },
     samePlace: place ? () => void keep(place) : null,
     error,
     copy: firstNoteCopy,

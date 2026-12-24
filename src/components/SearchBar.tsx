@@ -171,6 +171,8 @@ export function SearchBar({
         onChangeText={onChangeText}
         placeholder={placeholder}
         placeholderTextColor={theme.colors.onSurfaceVariant}
+        cursorColor={theme.colors.onSurface}
+        selectionHandleColor={theme.colors.onSurface}
         accessibilityLabel={accessibilityLabel}
         returnKeyType="search"
         onSubmitEditing={onSubmit}

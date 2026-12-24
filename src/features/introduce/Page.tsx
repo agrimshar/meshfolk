@@ -1,16 +1,19 @@
-import { useRef, useState, type ReactNode } from 'react';
-import { Platform, ScrollView, useWindowDimensions, View } from 'react-native';
+import { useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { FlatList, Platform, ScrollView, useWindowDimensions, View, type ScrollViewProps } from 'react-native';
 
 import { Screen, ScreenHeader, StatusText, useFrameInsets, useTitleFocus } from '@/components';
+import { longList } from '@/features/network/longList';
 import { useFontScale, useTheme } from '@/theme';
 
-export type PageProps = {
+export type PageProps<T> = {
   title: string;
   /** Focus goes to the title when the person arrives. Off when it belongs in a field. @default true */
   focusTitle?: boolean;
   backLabel: string;
   onBack: () => void;
   children: ReactNode;
+  /** More than a screen of them: under `children`, and only those near the window are drawn. */
+  rows?: { data: readonly T[]; keyOf: (row: T) => string; render: (row: T) => ReactElement };
   /** The filled button. */
   foot?: ReactNode;
   /** Why it did not go through, over the button. */
@@ -25,7 +28,7 @@ const SHORT_WINDOW = 480;
  * the foot, over the keyboard, under a hairline while there is more above it. At large text and in a
  * short window it would cover the page, so it stands at its end.
  */
-export function Page({ title, focusTitle = true, backLabel, onBack, children, foot, error = null }: PageProps) {
+export function Page<T>({ title, focusTitle = true, backLabel, onBack, children, rows, foot, error = null }: PageProps<T>) {
   const { colors, layout, space, stroke } = useTheme();
   const { height } = useWindowDimensions();
   const inFlow = useFontScale() >= layout.largeText || height < SHORT_WINDOW;
@@ -60,25 +63,43 @@ export function Page({ title, focusTitle = true, backLabel, onBack, children, fo
       {foot}
     </View>
   ) : null;
+  const scroll: ScrollViewProps = {
+    onLayout: (e) => measure({ view: e.nativeEvent.layout.height }),
+    onContentSizeChange: (_, content) => measure({ content }),
+    onScroll: (e) => measure({ y: e.nativeEvent.contentOffset.y }),
+    scrollEventThrottle: 32,
+    // To the edges of the window, so nothing is cut in the middle of the paper.
+    style: { flex: 1, marginTop: -frame.top(0), marginHorizontal: -space[4] },
+    contentContainerStyle: { flexGrow: 1, paddingTop: frame.top(56), paddingHorizontal: space[4], paddingBottom: pinned ? space[6] : frame.bottom(24) },
+    keyboardShouldPersistTaps: 'handled',
+    // Web: on-drag would take the focus away on every scroll (see Screen).
+    keyboardDismissMode: Platform.OS === 'web' ? 'none' : 'on-drag',
+    showsVerticalScrollIndicator: false,
+  };
+  const top = (
+    <>
+      <ScreenHeader kind="back-title" title={title} titleVariant="screenTitle" backLabel={backLabel} onBack={onBack} titleFocus={titleFocus} />
+      {children}
+    </>
+  );
   return (
     <Screen top={0} bottom={pinned ? 24 : 0} padX={16} keyboard>
-      <ScrollView
-        onLayout={(e) => measure({ view: e.nativeEvent.layout.height })}
-        onContentSizeChange={(_, content) => measure({ content })}
-        onScroll={(e) => measure({ y: e.nativeEvent.contentOffset.y })}
-        scrollEventThrottle={32}
-        // To the edges of the window, so nothing is cut in the middle of the paper.
-        style={{ flex: 1, marginTop: -frame.top(0), marginHorizontal: -space[4] }}
-        contentContainerStyle={{ flexGrow: 1, paddingTop: frame.top(56), paddingHorizontal: space[4], paddingBottom: pinned ? space[6] : frame.bottom(24) }}
-        keyboardShouldPersistTaps="handled"
-        // Web: on-drag would take the focus away on every scroll (see Screen).
-        keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}
-        showsVerticalScrollIndicator={false}
-      >
-        <ScreenHeader kind="back-title" title={title} titleVariant="screenTitle" backLabel={backLabel} onBack={onBack} titleFocus={titleFocus} />
-        {children}
-        {inFlow ? action : null}
-      </ScrollView>
+      {rows ? (
+        <FlatList
+          {...scroll}
+          {...longList}
+          data={rows.data}
+          keyExtractor={rows.keyOf}
+          renderItem={({ item }) => rows.render(item)}
+          ListHeaderComponent={top}
+          ListFooterComponent={inFlow && action ? action : undefined}
+        />
+      ) : (
+        <ScrollView {...scroll}>
+          {top}
+          {inFlow ? action : null}
+        </ScrollView>
+      )}
       {pinned ? action : null}
     </Screen>
   );

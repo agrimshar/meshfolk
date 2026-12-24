@@ -1,5 +1,6 @@
 // Introductions of two people in the Inbox: the card with Sam's words and its answers
-// (useOffers), and the rows of what waits (useOffersUnderway). My yes and my "Not now" wait on the phone when there is no network (offline.ts).
+// (useOffers), and the rows of what waits (useOffersUnderway). My yes and my "Not now" wait on the phone
+// when there is no network (offline.ts).
 import { onlineManager, useMutation } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 
@@ -67,9 +68,10 @@ export function useOffers(quiet: boolean): OffersModel {
       void answer
         .mutateAsync({ request_id: id, accept: true })
         .then(({ status }) => {
+          // When it opened, the moment tells it, with its own haptic (features/inbox/moment).
+          if (status !== 'waiting') return;
           done();
-          // When it opened, the moment tells it (features/inbox/moment).
-          if (status === 'waiting' && wasOnline) toast.show(offerCopy.saidYes);
+          if (wasOnline) toast.show(offerCopy.saidYes);
         })
         // The Inbox notice says why (useFailedAnswers).
         .catch(() => undefined);
@@ -81,8 +83,10 @@ export function useOffers(quiet: boolean): OffersModel {
     },
     closePopup,
     sayNotNow: (id) => {
+      const said = popup?.notNow.said;
       closePopup();
       answer.mutate({ request_id: id, accept: false });
+      if (said) toast.say(said);
     },
   };
 }

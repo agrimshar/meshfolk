@@ -10,9 +10,9 @@ import { useIntroductions } from './useIntroductions';
 
 /**
  * "Introductions you made". Route: app/introductions.tsx, over the tabs, from People. A private
- * keepsake: the two faces joined by the thread of my own network, the day, and under them what
- * people wrote to me. No total, nothing about what became of them, nothing to open. Empty, it says how
- * an introduction works.
+ * keepsake of those that opened: the two faces joined by the thread of my own network, the day, and
+ * under them what people wrote to me. No total, nothing about what became of them, nothing to open.
+ * What still waits stands in the Inbox. Empty, it says how an introduction works.
  */
 export function IntroductionsScreen() {
   const { space } = useTheme();
@@ -22,6 +22,7 @@ export function IntroductionsScreen() {
       title={madeCopy.title}
       backLabel={madeCopy.back}
       onBack={m.back}
+      rows={m.status === 'ready' ? { data: m.rows, keyOf: (row) => row.id, render: (row) => <Introduction row={row} /> } : undefined}
       foot={m.status === 'ready' && m.introduce ? <Button label={madeCopy.introduce} block onPress={m.introduce} /> : undefined}
     >
       {m.status === 'loading' ? <ScreenState state="loading" foot="none" /> : null}
@@ -30,14 +31,9 @@ export function IntroductionsScreen() {
         <EmptyState scene="string" title={m.empty.title} body={m.empty.body} primaryAction={m.empty.action} bottomPadding={space[14]} />
       ) : null}
       {m.status === 'ready' ? (
-        <View style={{ marginTop: space[3], marginHorizontal: space[2] }}>
-          <Text variant="body" color="onSurfaceVariant">
-            {madeCopy.private}
-          </Text>
-          {m.rows.map((row) => (
-            <Introduction key={row.id} row={row} />
-          ))}
-        </View>
+        <Text variant="body" color="onSurfaceVariant" style={{ marginTop: space[3], marginHorizontal: space[2] }}>
+          {madeCopy.private}
+        </Text>
       ) : null}
     </Page>
   );
@@ -47,7 +43,7 @@ function Introduction({ row }: { row: MadeVM }) {
   const { layout, space } = useTheme();
   const large = useFontScale() >= layout.largeText;
   return (
-    <View style={{ marginTop: space[8] }}>
+    <View style={{ marginTop: space[8], marginHorizontal: space[2] }}>
       <View
         accessible
         accessibilityLabel={row.accessibilityLabel}

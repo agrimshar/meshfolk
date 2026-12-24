@@ -49,6 +49,9 @@ html[data-theme="light"] { --mf-ink: ${colorTokens.light.onSurface}; }
 html[data-theme="dark"] { --mf-ink: ${colorTokens.dark.onSurface}; }
 .mf-loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--mf-ink); font: 0.875rem/1.4 system-ui, sans-serif; opacity: 0; animation: mf-appear 240ms ease-out 1s forwards; }
 .mf-loading svg { stroke: var(--mf-ink); }
+.mf-loading :is(strong, span) { max-width: 300px; padding: 0 24px; text-align: center; text-wrap: balance; }
+.mf-loading span { font-size: 1rem; }
+.mf-loading strong { font-size: 1.25rem; line-height: 1.3; font-weight: 600; }
 @keyframes mf-appear { to { opacity: 1; } }
 .mf-plain { position: fixed; inset: 0; overflow: auto; color: var(--mf-ink); font: 1rem/1.5 system-ui, sans-serif; }
 .mf-plain > div { max-width: 432px; margin: 0 auto; padding: 32px 24px; }

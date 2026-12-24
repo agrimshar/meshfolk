@@ -17,6 +17,7 @@ export const firstNoteCopy = {
   placeholder: 'Where you met',
   privacy: 'Only you see this',
   save: 'Save',
+  cancel: 'Cancel',
   saved: 'Saved. Only you see this.',
   /** Not the place itself: the other person is looking at this screen. */
   samePlace: 'Same place as before',
@@ -81,16 +82,18 @@ function daysWord(facts: readonly StoryFact[], now: Date): string {
   return year ? `${days}, ${year}` : days;
 }
 
-function title(fact: StoryFact, name: string): string {
+/** `first`: the first time the two met in person, which after a link is not the day they connected. */
+function title(fact: StoryFact, name: string, first: boolean): string {
   switch (fact.kind) {
     case 'introduced_by':
       return fact.person ? `${fact.person.first_name} introduced you` : 'You were introduced';
     case 'introduced_me':
       return fact.person ? `${name} introduced you to ${fact.person.first_name}` : `${name} introduced you to someone`;
     case 'met':
-      return 'Met in person';
+      // A code opened as a link can come from anywhere: say what happened and no more.
+      return fact.how === 'link' ? 'Connected by link' : 'Met in person';
     case 'met_again':
-      return 'Met again';
+      return first ? 'Met in person' : 'Met again';
   }
 }
 
@@ -120,11 +123,12 @@ export function storyEntries(
   const { name, met, all = false, now = new Date() } = options;
   const groups = byMonth(facts);
   const firstMet = groups.findIndex(([f]) => f.kind === 'met');
+  const inPerson = facts.find((f) => (f.kind === 'met' || f.kind === 'met_again') && f.how !== 'link');
   const entries = groups.map((group, i): TimelineEntry => {
     const [fact] = group;
     return {
       id: `${fact.kind}-${fact.at}-${fact.person?.id ?? ''}`,
-      title: title(fact, name),
+      title: title(fact, name, fact === inPerson),
       detail: daysWord(group, now),
       open: !met || i < firstMet,
       face: fact.person?.avatar,

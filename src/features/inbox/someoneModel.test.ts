@@ -41,7 +41,7 @@ describe('ask someone else', () => {
     const [matches, ...rest] = someoneSections({ ...input, found });
     expect(matches?.rows.map((r) => [r.firstName, r.line])).toEqual([
       ['Dev', 'Design'],
-      ['Priya', 'Knows 2 people who may help'],
+      ['Priya', 'May know 2 people who can help'],
     ]);
     expect(rest).toEqual([]);
   });
@@ -52,8 +52,8 @@ describe('ask someone else', () => {
       { mutual_id: 'd', open_request_id: null, cooldown_until: '2026-12-05T21:39:30Z' },
     ]);
     const rows = someoneSections({ ...input, status: limits })[0]?.rows;
-    expect(rows?.map((r) => r.held)).toEqual(['Asked, waiting', 'Ask again at 9:40']);
-    expect(rows?.[1]?.accessibilityLabel).toBe('Ask Dev. Design. Your note: Rows on Tuesdays. Ask again at 9:40 PM today');
+    expect(rows?.map((r) => r.held)).toEqual(['Asked, waiting', 'Ask again at 9:40 PM']);
+    expect(rows?.[1]?.accessibilityLabel).toBe('Ask Dev. Design. Your private line: Rows on Tuesdays. Ask again at 9:40 PM');
   });
 
   it('searches my notes too', () => {

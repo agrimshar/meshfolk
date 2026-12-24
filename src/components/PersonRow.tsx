@@ -9,6 +9,7 @@ import { icons } from './icons';
 import { personRowLabel } from './personRowLabel';
 import { Text } from './Text';
 import { Touchable } from './Touchable';
+import { useLineHeight } from './useLineHeight';
 
 /**
  * One person or one chat in a list (.mf-row). 72px tall at least, 12px over and under, 12px
@@ -16,8 +17,10 @@ import { Touchable } from './Touchable';
  *
  * 1. `leading`: an <Avatar>, or an <AvatarStack> for a group.
  * 2. The words. `title` in bodyStrong. `subtitle` in bodySmall, on `subtitleLines` lines, then an
- *    ellipsis. `note` between them: what this row is ("Sam introduced you"), one line.
- *    A chat also has `time` at the end of the title's line, and marks at the end of the subtitle's:
+ *    ellipsis. `note` between them: what this row is ("Sam introduced you"), one line. `aside` under
+ *    them, two lines at most: my own line about this person, with a lock before it (`mine`), or a
+ *    plain one ("Met in October").
+ *    A chat also has `time` at the end of the title's first line, and marks at the end of the subtitle's:
  *    a dot when `unread` (and the subtitle in `label`), the bell when `muted`. Never a count.
  * 3. `trailing`: 'chevron' for a row that opens something, or a small <Button>.
  *
@@ -27,7 +30,8 @@ import { Touchable } from './Touchable';
  * Press: `onPress` makes the whole row one button. `onPressMain` only the face and the words, beside
  * a trailing button of its own. With neither, a row with an `accessibilityLabel` reads as that one line.
  * A screen reader hears "{title}, {subtitle}, {time}" or `accessibilityLabel`; "New" is always put
- * in front and "Muted" after it (personRowLabel). `note` is not: put it into `accessibilityLabel`.
+ * in front and "Muted" after it (personRowLabel). `note` and `aside` are not: put them into
+ * `accessibilityLabel`.
  */
 export type PersonRowProps = {
   leading: ReactNode;
@@ -39,6 +43,8 @@ export type PersonRowProps = {
   subtitleTone?: 'danger';
   /** Lines the subtitle may take before its ellipsis. @default 1 */
   subtitleLines?: number;
+  /** One line more, under the subtitle. `mine`: only I read it, so it has a lock. Put it into `accessibilityLabel` too. */
+  aside?: { text: string; mine: boolean };
   trailing?: 'chevron' | ReactNode;
   onPress?: () => void;
   /** Press on the face and the words only, when `trailing` is a Button. `onPress` wins over it. */
@@ -64,6 +70,7 @@ export function PersonRow({
   subtitle,
   subtitleTone,
   subtitleLines = 1,
+  aside,
   trailing,
   onPress,
   onPressMain,
@@ -76,6 +83,8 @@ export function PersonRow({
   const theme = useTheme();
   const label = personRowLabel({ title, subtitle, time, accessibilityLabel, unread, muted });
   const large = useFontScale() >= theme.layout.largeText;
+  const nameLine = useLineHeight('bodyStrong');
+  const asideLine = useLineHeight('bodySmall');
 
   const rowStyle = {
     flexDirection: 'row',
@@ -124,13 +133,25 @@ export function PersonRow({
       accessible={mainOnly ? undefined : readAsOne}
       accessibilityLabel={readAsOne ? label : undefined}
     >
-      {when && !large ? <LineWithEnd end={when}>{name}</LineWithEnd> : name}
+      {when && !large ? <LineWithEnd end={when} height={nameLine}>{name}</LineWithEnd> : name}
       {note ? (
         <Text variant="caption" color="onSurfaceVariant" numberOfLines={large ? 3 : 1}>
           {note}
         </Text>
       ) : null}
-      {marks && !large ? <LineWithEnd end={marks}>{words}</LineWithEnd> : words}
+      {marks && !large ? <LineWithEnd end={marks} height={asideLine}>{words}</LineWithEnd> : words}
+      {aside ? (
+        <View style={{ flexDirection: 'row', gap: theme.space[1.5] }}>
+          {aside.mine ? (
+            <View style={{ height: asideLine, justifyContent: 'center' }}>
+              <Icon icon={icons.private} size="sm" color="onSurfaceVariant" />
+            </View>
+          ) : null}
+          <Text variant="bodySmall" color={aside.mine ? 'onSurface' : 'onSurfaceVariant'} numberOfLines={large ? 4 : 2} style={{ flexShrink: 1 }}>
+            {aside.text}
+          </Text>
+        </View>
+      ) : null}
       {large && (when || marks) ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.space[2], marginTop: theme.space[1] }}>
           {when}
@@ -193,13 +214,13 @@ export function PersonRow({
   );
 }
 
-/** A line of text that takes what is left beside something small at its end. */
-function LineWithEnd({ children, end }: { children: ReactNode; end: ReactNode }) {
+/** Text that takes what is left beside something small at the end of its first line. `height`: of one line. */
+function LineWithEnd({ children, end, height }: { children: ReactNode; end: ReactNode; height: number }) {
   const { space } = useTheme();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[2] }}>
+    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space[2] }}>
       <View style={{ flex: 1, minWidth: 0 }}>{children}</View>
-      {end}
+      <View style={{ height, justifyContent: 'center' }}>{end}</View>
     </View>
   );
 }

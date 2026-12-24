@@ -48,6 +48,16 @@ export const metAgainStore = createStore<MetAgainVM | null>(null);
  */
 export const codeNoteStore = createStore<string | null>(null);
 
+/** Whose knot closed on the screen last: a picture that comes back (after the note, under App lock) stands still and tells nothing. */
+export const knotStore = createStore<string | null>(null);
+
+/** The knot of the picture closed (TieScene onKnot): the one haptic and the chime, once for each connection. */
+export function knotted(contactId: string) {
+  if (knotStore.get() === contactId) return;
+  knotStore.set(contactId);
+  celebrate();
+}
+
 /** The last Connected popup shown on this device. Persisted so a reload does not replay it. */
 const lastConnectedStore = createStore<LastConnected | null>(null, { persistKey: 'last-connected' });
 
@@ -74,7 +84,7 @@ function isNew(contactId: string, source: 'scan' | 'bump' | 'notification'): boo
 }
 
 /**
- * Open the Connected popup with this person and celebrate (haptics and chime, celebrate.ts).
+ * Open the Connected popup with this person. Its picture ties the two and celebrates (knotted).
  * source: 'scan' after my own redeem (scan or link), 'bump' after my own matched bump
  * (useBump), 'notification' when the server tells me.
  * Does nothing if this connection already had its popup (see connectedIsNew).
@@ -85,9 +95,9 @@ export function showConnected(
   outcome: ConnectedOutcome = 'connected',
 ) {
   if (!isNew(contact.id, source)) return;
+  knotStore.set(null);
   connectedStore.set(connectedVM(contact, myTags(), outcome));
   lastConnectedStore.set({ contactId: contact.id, at: Date.now(), closed: false });
-  celebrate();
 }
 
 /** Close the popup (Close, or Say hello on its way to the chat). It does not open again for this connection. */
@@ -96,7 +106,7 @@ export function closeConnected() {
   lastConnectedStore.set((last) => (last && !last.closed ? { ...last, closed: true } : last));
 }
 
-/** One light tap and the popup: no sound, no confetti. */
+/** One light tap and the popup: no picture, no sound. */
 function showMetAgain(vm: MetAgainVM) {
   if (metAgainStore.get()?.contactId === vm.contactId) return;
   metAgainStore.set(vm);
@@ -130,7 +140,7 @@ export function noteMet({ outcome, contact }: RedeemResult) {
     return;
   }
   lastConnectedStore.set({ contactId: contact.id, at: Date.now(), closed: true });
-  celebrate();
+  knotStore.set(null);
 }
 
 /** They said yes to the ask I sent through a link; heard by asking, in case the notification was missed. */

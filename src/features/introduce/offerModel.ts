@@ -3,12 +3,11 @@
 //
 // Until both said yes the phone itself does not know who the other one is, or who has answered:
 // nothing here can say more than "Waiting".
-import type { ChatListItem, InboxIntroduction } from '@/lib/api.types';
-import { routes } from '@/lib/routes';
+import type { InboxIntroduction } from '@/lib/api.types';
 
 import type { PendingAnswers, PersonVM } from '../inbox/model';
 import { personVM, sentences } from '../inbox/model';
-import type { Moment } from '../inbox/moment/model';
+import { introducedMoment, openedMoment, unread, type Moment, type MomentChat } from '../inbox/moment/model';
 import { answerByLine, closesLine, closesOn } from '../inbox/when';
 
 export const offerCopy = {
@@ -24,22 +23,21 @@ export const offerCopy = {
   queued: "Saved. It sends when you're back online.",
   needsAnswer: 'Needs an answer',
   toMeet: 'Someone to meet',
-  /** As the private list is called: "You introduced" beside it is about what others asked me. */
-  youIntroduced: 'Introductions you made',
   through: (introducer: string) => `Through ${introducer}`,
 } as const;
 
 /** Somebody's own words are the largest text of their card, unless they would fill a small phone by themselves. */
 export const wordsVariant = (text: string) => (text.length <= 90 ? 'popupTitle' : text.length <= 240 ? 'sectionHead' : 'body');
 
-/** "Not now" cannot be taken back, so it is asked once. */
+/** "Not now" cannot be taken back, so it is asked once, with the words of the button that asks. */
 export function notNowCopy(introducer: string, closesAt: string, now: Date) {
   return {
-    title: 'Skip this one?',
+    title: 'Say not now to meeting someone?',
     body: `Nobody is told. For ${introducer} it simply closes ${closesOn(closesAt, now)}. You can't change this later.`,
-    // The word of the title, as everywhere: "Not now" would read as closing the question.
-    confirm: 'Skip',
-    cancel: 'Keep it',
+    confirm: offerCopy.no,
+    cancel: 'Go back',
+    /** For a screen reader, once the card is gone. */
+    said: 'You said not now. Nobody is told.',
   };
 }
 
@@ -78,7 +76,7 @@ export type OfferSections = {
   offers: OfferVM[];
   /** I said yes, and it waits or closed. */
   toMeet: UnderwayRowVM[];
-  /** I introduced two people, and it waits or closed. */
+  /** I introduced two people, and it waits or closed. In "You introduced" (RequestsSegment). */
   made: UnderwayRowVM[];
   empty: boolean;
 };
@@ -128,25 +126,18 @@ export function pairNames(names: readonly (string | null)[]): string {
 /** Every introduction of two that opened, as its moment for me (features/inbox/moment). */
 export function offerMoments(list: readonly InboxIntroduction[]): Moment[] {
   return list.flatMap((o): Moment[] => {
-    if (o.status !== 'opened' || !o.conversation_id) return [];
-    const base = { key: o.conversation_id, href: routes.chat(o.conversation_id) };
+    const chat = o.conversation_id;
+    if (o.status !== 'opened' || !chat) return [];
     if (o.role === 'introduced') {
       if (!o.other) return [];
-      const title = `${o.introducer.first_name} introduced you to ${o.other.first_name}`;
-      return [{ ...base, kind: 'introduced', title, first: 'me', second: personVM(o.other), covered: true }];
+      return [introducedMoment({ chat, introducer: o.introducer, other: o.other, words: o.note ? { text: o.note } : null, covered: true })];
     }
-    const [a, b] = (o.people ?? []).map((p) => p.person);
-    if (!a || !b) return [];
-    return [{ ...base, kind: 'opened', title: `${a.first_name} and ${b.first_name} both said yes. You introduced them.`, first: personVM(a), second: personVM(b) }];
+    const [first, second] = (o.people ?? []).map((p) => p.person);
+    if (!first || !second) return [];
+    return [openedMoment({ chat, title: `${first.first_name} and ${second.first_name} both said yes`, first, second })];
   });
 }
 
-/** News until its chat is opened on any of my phones, and once on this one (as freshMoments). */
-export function freshOfferMoments(input: {
-  list: readonly InboxIntroduction[];
-  chats: readonly Pick<ChatListItem, 'id' | 'unread'>[] | undefined;
-  seen: readonly string[];
-}): Moment[] {
-  const { list, chats = [], seen } = input;
-  return offerMoments(list).filter((m) => !seen.includes(m.key) && chats.some((c) => c.id === m.key && c.unread));
-}
+/** Those that are news to me (as freshMoments). */
+export const freshOfferMoments = (input: { list: readonly InboxIntroduction[]; chats: readonly MomentChat[] | undefined; seen: readonly string[] }): Moment[] =>
+  unread(offerMoments(input.list), input.chats, input.seen);

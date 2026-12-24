@@ -10,7 +10,7 @@ const ask = (id: string, first_name: string, minutes: number) => ({
 describe('"Nora scanned your code"', () => {
   it('shows who, when, and nothing else', () => {
     expect(nextAsk([ask('a', 'Nora', 5)], [], now)).toMatchObject({
-      id: 'a', title: 'Nora scanned your code', when: '5 min ago', acceptLabel: 'Connect', declineLabel: 'Not now', more: null,
+      id: 'a', title: 'Nora scanned your code', when: '5 min ago', acceptLabel: 'Connect', declineLabel: 'Not now', reportLabel: 'Report Nora', more: null,
     });
   });
   it('several wait their turn, the newest first', () => {

@@ -46,6 +46,20 @@ describe('stepVM', () => {
     expect(met([])).toBeNull();
   });
 
+  it('my ask has closed: the same words for every ending, without the ask', () => {
+    const vm = step({ kind: 'ask_closed', ref: 'r', message: 'Who has fixed an old wooden boat?', tags: ['boats'] });
+    expect(vm).toEqual({ kind: 'ask_closed', ref: 'r', face: null, title: 'Your ask has closed', action: 'See the ask', go: { to: 'asked', id: 'r' } });
+  });
+
+  it('cuts two long names sooner, so what happened stays readable beside them', () => {
+    const [long, longer] = [{ ...sam, first_name: 'Maximiliana-Josephina' }, { ...priya, first_name: 'Bartholomew-James' }];
+    const opened = { kind: 'opened', ref: 'c', person: longer, conversation_id: 'chat' } as const;
+    expect(step({ ...opened, other: long })?.title).toBe('Maximiliana… introduced you to Bartholomew…');
+    expect(step({ kind: 'met', ref: '2026-12-23', people: [long, longer] })?.title).toBe('You met Maximiliana… and Bartholomew… yesterday');
+    // The thank-you itself has the whole names.
+    expect(step({ kind: 'thanks', ref: 'c', person: long, other: longer, conversation_id: 'c' })?.go).toMatchObject({ thanks: { introducer: long, other: longer } });
+  });
+
   it('cuts a very long name, and shows nothing for a kind it does not know', () => {
     const long = { ...sam, first_name: 'Maximiliano-Alexander-Bartholomew' };
     expect(step({ kind: 'answer_ask', ref: 'r', person: long, request_id: 'r' })?.title).toBe('Maximiliano-Alexa… asked you for help');

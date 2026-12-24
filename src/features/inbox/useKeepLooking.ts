@@ -20,12 +20,12 @@ export function useKeepLooking(): ((requestId: string) => void) | null {
     const lists = [queryKeys.inbox, queryKeys.pastRequests].flatMap((key) => client.getQueryData<InboxRequest[]>(key) ?? []);
     const ask = lists.find((r) => r.id === requestId);
     if (!ask) {
-      toast.show(errorText({ code: 'not_allowed' }, 'keep'));
+      toast.show(errorText({ code: 'not_allowed' }, 'keep'), { problem: true });
       return;
     }
     keep(
       { message: askPreview(ask.message, ask.mutual.first_name), tags: ask.tags },
-      { onKept: kept, onError: (line) => toast.show(line) },
+      { onKept: kept, onError: (line) => toast.show(line, { problem: true }) },
     );
   };
 }

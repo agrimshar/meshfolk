@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type { MadeIntroduction, OpenThanks } from '@/lib/api.types';
+import type { ChatListItem, MadeIntroduction, OpenThanks } from '@/lib/api.types';
 
-import { canSendThanks, madeCopy, madeRows, thankCopy } from './madeModel';
+import { tellsAll } from '../inbox/moment/model';
+import { canSendThanks, freshThanks, madeCopy, madeRows, mayBeThanks, thankCopy } from './madeModel';
 
 const now = new Date(2026, 11, 7, 10, 0);
 const sam = { id: 'sam', first_name: 'Sam', avatar: 1 };
@@ -13,30 +14,35 @@ const made = (over: Partial<MadeIntroduction> = {}): MadeIntroduction => ({
   people: [ben, maya],
   made_at: new Date(2026, 10, 12, 10, 0).toISOString(),
   closes_at: new Date(2026, 10, 19, 10, 0).toISOString(),
-  opened_at: null,
-  status: 'closed',
-  conversation_id: null,
+  opened_at: new Date(2026, 10, 14, 10, 0).toISOString(),
+  status: 'opened',
+  conversation_id: 'c',
   thanks: [],
   ...over,
 });
 
 describe('introductions I made', () => {
-  it('is two faces, a day and the thanks', () => {
-    const [row] = madeRows([made({ status: 'opened', thanks: [{ person: ben, body: 'We are building a tandem.', sent_at: now.toISOString() }] })], now);
+  it('is two faces, the day they were joined and the thanks', () => {
+    const [row] = madeRows([made({ thanks: [{ person: ben, body: 'We are building a tandem.', sent_at: now.toISOString() }] })], now);
     expect(row).toMatchObject({
       first: { face: 2, name: 'Ben' },
       names: 'Ben and Maya',
-      date: 'Nov 12',
+      date: 'Nov 14',
       thanks: [{ by: 'Ben wrote', text: 'We are building a tandem.' }],
-      accessibilityLabel: 'You introduced Ben and Maya. Nov 12',
+      accessibilityLabel: 'You introduced Ben and Maya. Nov 14',
     });
   });
 
-  it('reads the same whatever came of it', () => {
-    const [closed, waiting, opened] = madeRows([made(), made({ status: 'waiting' }), made({ status: 'opened' })], now);
-    expect(waiting).toEqual(closed);
-    expect(opened).toEqual(closed);
-    expect(JSON.stringify([closed, madeCopy])).not.toMatch(/waiting|closed|reply|yet|\d+ (introductions|people)/i);
+  it('holds what opened, the last one first, and nothing that waits or closed', () => {
+    const list = [
+      made({ id: 'waits', status: 'waiting', opened_at: null }),
+      made({ id: 'closed', status: 'closed', opened_at: null }),
+      made({ id: 'first' }),
+      // Asked before the other one, opened after it.
+      made({ id: 'last', made_at: new Date(2026, 10, 10).toISOString(), opened_at: new Date(2026, 10, 15).toISOString() }),
+    ];
+    expect(madeRows(list, now).map((r) => r.id)).toEqual(['last', 'first']);
+    expect(JSON.stringify([madeRows(list, now), madeCopy])).not.toMatch(/waiting|closed|reply|yet|\d+ (introductions|people)/i);
   });
 
   it('keeps the place of someone who left', () => {
@@ -56,5 +62,47 @@ describe('the thank-you', () => {
     expect(canSendThanks('  ')).toBe(false);
     expect(canSendThanks('Thank you')).toBe(true);
     expect(canSendThanks('x'.repeat(2001))).toBe(false);
+  });
+});
+
+describe('a thank-you I get', () => {
+  const sent = '2026-12-07T09:00:00+00:00';
+  const later = '2026-12-07T09:05:00+00:00';
+  const list = [made({ thanks: [{ person: ben, body: 'We are building a tandem.', sent_at: sent }] })];
+  const chat = (at = sent, unread = true): ChatListItem => ({
+    id: 'direct',
+    kind: 'direct',
+    created_at: sent,
+    members: [{ ...ben, role: 'member', left: false }],
+    last_message: { id: 7, sender_id: 'ben', sender_first_name: 'Ben', kind: 'text', preview: 'We are', created_at: at },
+    unread,
+    muted: false,
+  });
+  const fresh = (over: Partial<Parameters<typeof freshThanks>[0]> = {}) => freshThanks({ list, chats: [chat()], seen: [], readAt: () => undefined, ...over });
+
+  it('is told once, with all of its words', () => {
+    const { news } = fresh();
+    expect(news).toMatchObject([
+      { kind: 'thanked', title: 'Ben wrote to you', words: { text: 'We are building a tandem.' }, line: 'You introduced Ben and Maya.', action: 'Open chat', chat: 'direct' },
+    ]);
+    expect(tellsAll(news[0], [chat()])).toBe(true);
+    expect(tellsAll(news[0], [chat(later)])).toBe(false);
+    expect(fresh({ seen: [news[0].key] }).news).toEqual([]);
+    expect(fresh({ chats: [chat(sent, false)] }).news).toEqual([]);
+    expect(fresh({ chats: [] }).news).toEqual([]);
+  });
+
+  it('under a newer message is news only while I have not read as far as that', () => {
+    const chats = [chat(later)];
+    expect(fresh({ chats })).toEqual({ news: [], ask: 'direct' });
+    expect(fresh({ chats, readAt: () => null }).news).toHaveLength(1);
+    expect(fresh({ chats, readAt: () => '2026-12-07T08:00:00+00:00' }).news).toHaveLength(1);
+    expect(fresh({ chats, readAt: () => '2026-12-07T09:01:00+00:00' })).toEqual({ news: [], ask: null });
+  });
+
+  it('is looked for when somebody I introduced writes', () => {
+    expect(mayBeThanks(list, [chat()])).toBe('7');
+    expect(mayBeThanks(list, [chat(sent, false)])).toBe('');
+    expect(mayBeThanks([made({ status: 'waiting' })], [chat()])).toBe('');
   });
 });

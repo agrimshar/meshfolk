@@ -8,6 +8,7 @@ export const askCopy = {
   body: 'Connect if you met.',
   accept: 'Connect',
   decline: 'Not now',
+  report: (name: string) => `Report ${name}`,
   /** Several at once: "2 more after this". */
   more: (count: number) => `${count} more after this`,
 } as const;
@@ -28,6 +29,8 @@ export type LinkAskVM = {
   body: string;
   acceptLabel: string;
   declineLabel: string;
+  /** Under the answers, quiet: a name is somebody's words, and this is the only place they show. */
+  reportLabel: string;
   more: string | null;
 };
 
@@ -53,6 +56,7 @@ export function nextAsk(
     body: askCopy.body,
     acceptLabel: askCopy.accept,
     declineLabel: askCopy.decline,
+    reportLabel: askCopy.report(ask.first_name),
     more: open.length > 1 ? askCopy.more(open.length - 1) : null,
   };
 }

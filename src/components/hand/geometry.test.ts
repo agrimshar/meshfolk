@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { hatchedBlob, LOOSE_END, looseEnd, pencilLine, pencilLoop, pencilUnderline, threadThrough, type Point } from './geometry';
+import { hatchedBlob, LOOSE_END, looseEnd, pencilLine, pencilLoop, pencilUnderline, threadThrough, tie, type Point } from './geometry';
 
 /** The points a path passes or steers by, as [x, y] pairs. */
 const pointsOf = (d: string): Point[] => {
@@ -46,6 +46,46 @@ describe('thread', () => {
       expect(y).toBeGreaterThanOrEqual(12);
       expect(y).toBeLessThanOrEqual(12 + LOOSE_END);
     }
+  });
+});
+
+describe('tie', () => {
+  const ACROSS = 184;
+
+  it('one thread from each side, both to one crossing, where the loop starts and ends', () => {
+    for (const seed of seeds) {
+      const { left, right, loop } = tie(ACROSS, seed);
+      const [l, r, o] = [left, right, loop].map((s) => pointsOf(s.d));
+      expect(l[0]).toEqual([0, 0]);
+      expect(r[0]).toEqual([ACROSS, 0]);
+      expect(r.at(-1)).toEqual(l.at(-1));
+      expect(o[0]).toEqual(l.at(-1));
+      expect(o.at(-1)).toEqual(l.at(-1));
+    }
+  });
+
+  it('is one knot for one pair, and another for the next', () => {
+    expect(tie(ACROSS, 'ab')).toEqual(tie(ACROSS, 'ab'));
+    expect(tie(ACROSS, 'ab').loop.d).not.toBe(tie(ACROSS, 'ac').loop.d);
+  });
+
+  it('stays between two faces of 96 and in the room TieScene gives it', () => {
+    for (const seed of seeds) {
+      const { left, right, loop, ticks } = tie(ACROSS, seed);
+      for (const [x, y] of [...ticks, loop].flatMap((s) => pointsOf(s.d))) {
+        expect(x).toBeGreaterThan(48);
+        expect(x).toBeLessThan(ACROSS - 48);
+        expect(y).toBeGreaterThan(-59);
+      }
+      for (const [, y] of [left, right, loop].flatMap((s) => pointsOf(s.d))) expect(y).toBeLessThan(23);
+    }
+  });
+
+  it('runs through the crossing without a corner', () => {
+    const { left, loop } = tie(ACROSS, 'ab');
+    const [a, b] = [pointsOf(left.d), pointsOf(loop.d)];
+    const [[ax, ay], [x, y]] = a.slice(-2);
+    expect(Math.atan2(y - ay, x - ax)).toBeCloseTo(Math.atan2(b[1][1] - y, b[1][0] - x), 1);
   });
 });
 

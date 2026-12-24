@@ -7,7 +7,7 @@
 // waiting, accepted, closed, newest activity first in each. Nothing here sorts strings.
 import type { ChatListItem, InboxRequest, RequestStatus } from '@/lib/api.types';
 import { OFFLINE_BANNER } from '@/lib/errors';
-import { joinNames, possessive } from '@/lib/format';
+import { joinNames } from '@/lib/format';
 import { routes } from '@/lib/routes';
 
 import { answerByLine, closesLine, closesOn } from './when';
@@ -32,14 +32,13 @@ export const inboxCopy = {
   help: 'I can help',
   pass: 'Pass',
   notNow: 'Not now',
-  meet: (name: string) => `Meet ${name}`,
   addAnother: 'Add someone else',
   askElse: 'Ask someone else',
   keepLooking: 'Keep looking',
   /** Nothing in Requests: with somebody to ask, and with nobody met yet. */
   empty: {
     some: { title: 'Nothing here yet', body: 'When you ask someone for help, or someone asks you, it shows up here.', action: 'Ask someone' },
-    none: { title: 'Nothing here yet', body: 'Meet someone in person. Then you can ask each other for help.', action: 'Meet someone' },
+    none: { title: 'Nothing here yet', body: 'Meet someone in person. Then you can ask each other for help.', action: 'Show my code' },
   },
   /** No chats: with people I met to write to, and with nobody met yet. */
   emptyChats: {
@@ -130,7 +129,8 @@ export type CompactRowVM = {
   id: string;
   face: number;
   title: string;
-  subtitle: string;
+  /** "Answer by Thursday". */
+  line: string;
   accessibilityLabel: string;
 };
 
@@ -156,8 +156,10 @@ export type IntroducedRowVM = {
   requester: PersonVM;
   /** Whom I introduced, in the order picked. */
   people: PersonVM[];
-  /** "Agrim to Priya". */
+  /** "Agrim and Priya", or "Agrim to Priya and Dev": each of them meets the asker alone. */
   title: string;
+  /** The asker, and somebody who can still say yes. */
+  faces: readonly number[];
   ask: string;
   /** "Waiting for Priya". */
   line: string;
@@ -194,13 +196,13 @@ export function cardVM(r: Req, pending: PendingAnswer | undefined, now: Date, on
 
 export function compactRow(r: Req, now: Date): CompactRowVM {
   const title = needsTitle(r);
-  const subtitle = r.answer_by ? answerByLine(r.answer_by, now) : askPreview(r.message, r.mutual.first_name);
+  const line = r.answer_by ? answerByLine(r.answer_by, now) : askPreview(r.message, r.mutual.first_name);
   return {
     id: r.id,
     face: r.role === 'target' ? r.mutual.avatar : r.requester.avatar,
     title,
-    subtitle,
-    accessibilityLabel: sentences([title, subtitle]),
+    line,
+    accessibilityLabel: sentences([title, line]),
   };
 }
 
@@ -234,8 +236,9 @@ export function introducedRow(r: Req, sending: readonly PersonVM[], online: bool
   const there = r.targets ?? [];
   const added = sending.filter((p) => !there.some((t) => t.person.id === p.id));
   const people = [...there.map((t) => personVM(t.person)), ...added];
-  const title = `${r.requester.first_name} to ${joinNames(people.map((p) => p.firstName))}`;
+  const title = `${r.requester.first_name} ${people.length > 1 ? 'to' : 'and'} ${joinNames(people.map((p) => p.firstName))}`;
   const queued = added.length > 0 && !online;
+  const open = [...there.filter((t) => t.status === 'waiting').map((t) => personVM(t.person)), ...added][0] ?? people[0];
   const ask = askPreview(r.message, r.mutual.first_name);
   const named = (status: ShownStatus) => there.filter((t) => t.status === status).map((t) => t.person.first_name);
   const yes = named('accepted');
@@ -246,6 +249,7 @@ export function introducedRow(r: Req, sending: readonly PersonVM[], online: bool
     requester: personVM(r.requester),
     people,
     title,
+    faces: [r.requester.avatar, open?.face ?? r.mutual.avatar],
     ask,
     line,
     // One answer per ask can wait on the phone at a time.
@@ -277,8 +281,8 @@ export type RequestSections = {
 
 /**
  * The Requests segment, in the server's order:
- * 1. Needs an answer: the newest is a full card, or the one tapped open (`expandedId`); the rest
- *    are compact rows under it.
+ * 1. Needs an answer: what closes first is a full card, or the one tapped open (`expandedId`); the
+ *    rest are compact rows under it.
  * 2. You asked: every ask of mine, waiting, then a yes, then closed.
  * 3. You introduced: while somebody I picked can still say yes.
  * An answer counts the moment it is given, also while it waits for the network: a pass takes the
@@ -436,29 +440,59 @@ export function requestPopupCopy(mutual: string) {
     confirmBody: `Your ask closes now, and ${mutual} can no longer answer it.`,
     confirm: 'Stop waiting',
     keep: 'Keep waiting',
+    /** For a screen reader, once it is closed. */
+    said: `Your ask to ${mutual} is closed.`,
   };
 }
 
+/** The way out of a question that has not been answered: never close to "Not now". */
+const goBack = 'Go back';
+
 /**
- * Pass, and "Not now" to an introduction: a no that nobody hears about, and that stays a no. The
- * button repeats the verb of the question.
+ * Pass, and "Not now" to an introduction: a no that nobody hears about, and that stays a no. It keeps
+ * the name of the button that opened it, here and in Past requests. `said`: for a screen reader, once
+ * the card is gone.
  */
 export function passConfirmCopy(requester: string, closesAt: string, now: Date) {
   return {
-    title: `Pass on ${possessive(requester)} ask?`,
+    title: 'Pass this time?',
     body: `Nobody is told. For ${requester} it simply closes ${closesOn(closesAt, now)}. You can't change this later.`,
     confirm: inboxCopy.pass,
-    cancel: 'Not yet',
+    cancel: goBack,
+    said: 'You passed. Nobody is told.',
   };
 }
 
 export function notNowConfirmCopy(requester: string, mutual: string, closesAt: string, now: Date) {
   return {
-    title: `Skip meeting ${requester}?`,
+    title: `Say not now to meeting ${requester}?`,
     body: `Nobody is told. For ${requester} and ${mutual} it simply closes ${closesOn(closesAt, now)}. You can't change this later.`,
-    confirm: 'Skip',
-    cancel: 'Not yet',
+    confirm: inboxCopy.notNow,
+    cancel: goBack,
+    said: 'You said not now. Nobody is told.',
   };
+}
+
+/** Somebody whose words a card shows: Report and Block for each. */
+export type CardPerson = PersonVM & {
+  /** What blocking does, where it is not the usual: somebody I have never met is not in my network. */
+  block?: { sub: string; body: string };
+};
+
+/** The one I have not met first: their words are the reason for the menu. */
+export function cardPeople(card: CardVM): CardPerson[] {
+  if (card.role === 'mutual') return [card.requester];
+  const { firstName: name } = card.requester;
+  return [
+    {
+      ...card.requester,
+      block: {
+        sub: `This closes, and ${name} can't reach you.`,
+        body: `This closes for you, and ${name} can't message you or ask you for anything. ${name} isn't told. You can unblock in Settings.`,
+      },
+    },
+    card.mutual,
+  ];
 }
 
 export const MAX_LINE = 500;
@@ -469,7 +503,7 @@ export function helpCopy(requester: string) {
     body: `Your chat with ${requester} opens, with the question at the top.`,
     fieldLabel: 'Say something first (optional)',
     confirm: inboxCopy.help,
-    cancel: 'Not yet',
+    cancel: goBack,
     saved: "Saved. It sends when you're back online.",
   };
 }

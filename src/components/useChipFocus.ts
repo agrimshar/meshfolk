@@ -15,11 +15,15 @@ export function useChipFocus(): { ref: RefObject<ViewInstance | null>; next: (in
   const waiting = useRef<number | null>(null);
   useEffect(() => {
     const index = waiting.current;
-    waiting.current = null;
     if (Platform.OS !== 'web' || index === null) return;
-    // Focus is somewhere already: the chip is still there, or something else took it.
-    if (document.activeElement && document.activeElement !== document.body) return;
-    const buttons = (ref.current as unknown as HTMLElement | null)?.querySelectorAll<HTMLElement>('button, [role="button"]');
+    const row = ref.current as unknown as HTMLElement | null;
+    const active = document.activeElement;
+    // Still on the chip: it goes with a later render (a save writes the cache a moment after the press).
+    if (active && row?.contains(active)) return;
+    waiting.current = null;
+    // Something else took the focus.
+    if (active && active !== document.body) return;
+    const buttons = row?.querySelectorAll<HTMLElement>('button, [role="button"]');
     if (buttons?.length) buttons[Math.min(index, buttons.length - 1)].focus({ preventScroll: true });
   });
   return {

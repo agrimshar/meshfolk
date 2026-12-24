@@ -18,7 +18,6 @@ import {
   tagsToAdd,
   whyTags,
 } from './model';
-import { findMine } from './people';
 
 const contact = (over: Partial<NetworkContact> & Pick<NetworkContact, 'id' | 'first_name'>): NetworkContact => ({
   avatar: 1,
@@ -88,22 +87,18 @@ describe('mergeSearch (keyword results stay put while AI refines)', () => {
     expect(mergeSearch(undefined, refined)).toBe(refined);
   });
 
-  it('builds the frame 10 and 19 rows', () => {
+  it('says who may know someone, with a covered face for each, three at most', () => {
     const vm = searchVM(keyword, '  Who knows fundraising? ');
     expect(vm.chips).toEqual([{ tag: 'fundraising', label: 'Fundraising' }]);
-    expect(vm.through[0]).toMatchObject({
-      title: 'Dev',
-      subtitle: '1 person can help',
-      askLabel: 'Ask Dev',
-      accessibilityLabel: 'Dev knows 1 person who can help.',
-    });
+    expect(vm.through[0]).toMatchObject({ title: 'Dev may know someone who can help', covered: 1 });
     expect(vm.through[0]?.askTarget).toEqual({
       mutual: { id: 'd', firstName: 'Dev', face: 2 },
       count: 1,
       ask: 'Who knows fundraising?',
       tags: ['fundraising'],
     });
-    expect(vm.direct[0]?.messageLabel).toBe('Message');
+    const many = searchVM({ ...keyword, through: [{ mutual: dev, count: 12 }] }, 'x').through[0];
+    expect(many).toMatchObject({ title: 'Dev may know 12 people who can help', covered: 3 });
   });
 });
 
@@ -126,35 +121,15 @@ describe('what is searched', () => {
 
   it('is said aloud in one sentence', () => {
     const [sam, dev] = [{ id: 's', first_name: 'Sam', avatar: 1 }, { id: 'd', first_name: 'Dev', avatar: 2 }];
-    const direct = [{ ...sam, tags: ['design'], kind: 'met' as const, introduced_by_name: null, matched_tags: ['design'] }];
-    const through = [{ mutual: sam, count: 1 }, { mutual: dev, count: 2 }];
-    const spoken = (found: Partial<SearchResult>) => searchSpoken(searchVM({ tags: [], direct: [], through: [], ...found }, 'design'));
-    expect(spoken({ direct, through: [through[1]!] })).toBe('Found Sam, and Dev knows 2 people who can help.');
-    expect(spoken({ direct, through })).toBe('Found Sam, and Sam and Dev each know someone who can help.');
-    expect(spoken({ through: [through[1]!] })).toBe('Dev knows 2 people who can help.');
-    expect(spoken({ direct })).toBe('Found Sam.');
-    expect(spoken({})).toBe('No one matches yet, but you can ask someone anyway or keep looking.');
-  });
-
-  it('a name, a tag or my line finds my own people on this phone, before what the server found', () => {
-    const mine = [
-      contact({ id: 's', first_name: 'Sam', tags: ['branding', 'design-systems'], note: 'Keeps bees on her roof' }),
-      contact({ id: 'd', first_name: 'Dev', tags: ['bookkeeping'] }),
-    ];
-    const rows = (query: string, result?: SearchResult) => searchVM(result, query, findMine(mine, query)).direct;
-    expect(rows('Sam').map((r) => r.firstName)).toEqual(['Sam']);
-    expect(rows('design')[0]?.subtitle).toBe('Design systems');
-    expect(rows('bees')[0]).toMatchObject({ firstName: 'Sam', subtitle: 'Keeps bees on her roof', lines: 2 });
-    const server: SearchResult = {
-      tags: ['bookkeeping'],
-      direct: [
-        { id: 'd', first_name: 'Dev', avatar: 2, tags: ['cooking', 'bookkeeping'], kind: 'met', introduced_by_name: null, matched_tags: ['bookkeeping'] },
-        { id: 's', first_name: 'Sam', avatar: 1, tags: ['branding'], kind: 'met', introduced_by_name: null, matched_tags: [] },
-      ],
-      through: [],
-    };
-    // Dev is not there twice, and a match the phone did not see comes after, with the reason.
-    expect(rows('sam', server).map((r) => [r.firstName, r.subtitle])).toEqual([['Sam', 'Keeps bees on her roof'], ['Dev', 'Bookkeeping']]);
+    const [viaSam, viaDev] = [{ mutual: sam, count: 1 }, { mutual: dev, count: 2 }];
+    const spoken = (direct: { firstName: string }[], through: SearchResult['through']) =>
+      searchSpoken({ direct, through: searchVM({ tags: [], direct: [], through }, 'design').through });
+    const found = [{ firstName: 'Sam' }];
+    expect(spoken(found, [viaDev])).toBe('Found Sam, and Dev may know 2 people who can help.');
+    expect(spoken(found, [viaSam, viaDev])).toBe('Found Sam, and Sam and Dev may each know someone who can help.');
+    expect(spoken([], [viaDev])).toBe('Dev may know 2 people who can help.');
+    expect(spoken(found, [])).toBe('Found Sam.');
+    expect(spoken([], [])).toBe("No one matches yet. Keep looking, and you'll hear when someone may be able to help.");
   });
 
   it('two whole tags at most say why somebody is there', () => {
@@ -196,6 +171,17 @@ describe('askInput (the Network search field, fixes handoff F8)', () => {
       'Someone who knows fundraising',
     ]);
     expect(exampleAsks(['Feedback on a design'])).toEqual(['Feedback on a design', 'Someone who knows fundraising', 'Help moving apartments']);
+  });
+  it('starts with what the person I know best can help with, so the first tap finds somebody', () => {
+    const known = [
+      contact({ id: 'a', first_name: 'Ana', closeness_rank: 2, tags: ['moving-help'] }),
+      contact({ id: 's', first_name: 'Sam', closeness_rank: 1, tags: ['product-design', 'fundraising'] }),
+      contact({ id: 'd', first_name: 'Dev', closeness_rank: 3 }),
+    ];
+    // Of the fixed ones first those that a tag in my network answers.
+    expect(exampleAsks([], known)).toEqual(['Help with product design', 'Someone who knows fundraising', 'Feedback on a design']);
+    expect(exampleAsks(['A plumber', 'A cook', 'A singer'], known)).toEqual(['Help with product design', 'A plumber', 'A cook']);
+    expect(exampleAsks([], [contact({ id: 'd', first_name: 'Dev' })])).toEqual([...networkCopy.examples]);
   });
   it('leaves each example ask as it is', () => {
     for (const example of networkCopy.examples) expect(askInput(example)).toBe(example);

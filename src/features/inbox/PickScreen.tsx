@@ -11,7 +11,7 @@ import { usePick, type PickModel } from './usePick';
 
 /**
  * "Who could help Agrim?" Route: app/pick/[id].tsx, over the tabs. Those whose tags fit first, then
- * everyone else I met, with a search over names, tags and my own notes. One tap opens the confirm;
+ * everyone else I met, with a search over names, tags and my private lines. One tap opens the confirm;
  * "Add another" there comes back here with the people picked so far in a bar at the foot.
  */
 export function PickScreen() {
@@ -46,6 +46,7 @@ export function PickScreen() {
           query={m.query}
           setQuery={m.setQuery}
           placeholder={m.copy.placeholder}
+          placeholderShort={m.copy.placeholderShort}
           searchLabel={m.copy.searchLabel}
           noMatch={m.noMatch}
           found={m.found}

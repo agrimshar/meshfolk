@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { VouchCandidate } from '@/lib/api.types';
 
-import { fallbackNote, introduceCopy, nobodyFits, pickSections, pickTitle, sentToast } from './pickModel';
+import { fallbackNote, introduceCopy, nobodyFits, pickCopy, pickSections, pickTitle, savedToast, sentCopy } from './pickModel';
 import { dev, NOW, priya } from './testRequests';
 
 const LINE = 'Harbour market, she sold me a lamp';
@@ -37,8 +37,16 @@ describe('whom to introduce', () => {
     expect(found('zzz')).toEqual([]);
   });
 
-  it('reads my line aloud as mine', () => {
-    expect(pickSections(people, '')[0]?.rows[0]?.accessibilityLabel).toBe(`Priya. Fundraising, Angel investing. Your note: ${LINE}`);
+  it('reads my private line aloud as private', () => {
+    expect(pickSections(people, '')[0]?.rows[0]?.accessibilityLabel).toBe(`Priya. Fundraising, Angel investing. Your private line: ${LINE}`);
+  });
+
+  it('calls what only I read a private line, and never a note', () => {
+    const { placeholder, searchLabel, private: only, noMatch } = pickCopy;
+    for (const line of [placeholder, searchLabel, only, noMatch]) {
+      expect(line).toMatch(/private line/);
+      expect(line).not.toMatch(/note/);
+    }
   });
 
   it('says until when somebody new can still be added', () => {
@@ -52,12 +60,14 @@ describe('the confirm', () => {
   it('says who reads what, for one and for several', () => {
     expect(introduceCopy('Agrim', ['Priya'])).toMatchObject({
       title: 'Introduce Agrim to Priya?',
-      body: 'Priya sees your note and what Agrim wrote. If Priya says yes, a chat opens for the three of you. If not, nobody is told.',
+      body: "Priya sees Agrim's name and picture, what Agrim wrote and your note. If Priya says yes, a chat for the three of you opens with your note, so Agrim reads it too. If not, nobody is told.",
       confirm: 'Introduce Agrim',
     });
     const several = introduceCopy('Agrim', ['Priya', 'Dev', 'Leo']);
     expect(several.title).toBe('Introduce Agrim to Priya, Dev and Leo?');
-    expect(several.body).toBe('Each sees only your note to them and what Agrim wrote. Every yes opens its own chat for three. If not, nobody is told.');
+    expect(several.body).toBe(
+      "Each sees Agrim's name and picture, what Agrim wrote and only their own note. Every yes opens a chat for three with that note in it, so Agrim reads it too. If not, nobody is told.",
+    );
   });
 
   it('drafts a note that is true for anyone I met and never holds my line', () => {
@@ -65,7 +75,8 @@ describe('the confirm', () => {
   });
 
   it('tells what happens now, and offline that it waits', () => {
-    expect(sentToast(['Priya', 'Dev'], true)).toBe('Sent. Waiting for Priya and Dev.');
-    expect(sentToast(['Priya'], false)).toBe("Saved. It sends when you're back online.");
+    expect(sentCopy(['Priya'])).toEqual({ title: 'Sent to Priya', body: "You'll hear if Priya says yes. If not, nobody is told." });
+    expect(sentCopy(['Priya', 'Dev'])).toEqual({ title: 'Sent to Priya and Dev', body: "You'll hear when someone says yes. If not, nobody is told." });
+    expect(savedToast).toBe("Saved. It sends when you're back online.");
   });
 });

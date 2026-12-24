@@ -3,7 +3,7 @@
 import { createStore } from '@/lib/store';
 
 export type MomentMemory = {
-  /** Moments shown, or whose chat I opened, by key. */
+  /** Moments shown, by key. */
   seen: string[];
   /** Asks this phone has shown as open. */
   watched: string[];
@@ -13,6 +13,9 @@ export type MomentMemory = {
 const KEEP = 200;
 
 export const momentStore = createStore<MomentMemory>({ seen: [], watched: [] }, { persistKey: 'intro-moments' });
+
+/** The chats whose moment is on screen, or was left with its button. In memory: the next start asks again. */
+export const toldStore = createStore<readonly string[]>([]);
 
 const add = (all: readonly string[], more: readonly string[]) => [...all, ...more.filter((x) => !all.includes(x))].slice(-KEEP);
 

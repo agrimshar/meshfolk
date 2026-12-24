@@ -157,20 +157,6 @@ export function relativeTime(value: DateInput, now: DateInput = new Date()): str
   return dayWords(days, then, current);
 }
 
-/**
- * How long ago, to the day, for a request's topic line ("Fundraising. Today"; frames 21,
- * 28, 30): "Just now" for the first minute, then "Today", "Yesterday", "2 days ago",
- * "Last week", "Nov 20".
- */
-export function relativeDay(value: DateInput, now: DateInput = new Date()): string {
-  const then = toDate(value);
-  const current = toDate(now);
-  if (current.getTime() - then.getTime() < MINUTE) return 'Just now';
-  const days = calendarDaysAgo(then, current);
-  if (days <= 0) return 'Today';
-  return dayWords(days, then, current);
-}
-
 function dayWords(days: number, then: Date, now: Date): string {
   if (days === 1) return 'Yesterday';
   if (days < 7) return `${days} days ago`;
@@ -204,11 +190,6 @@ export function possessive(name: string): string {
 /** "1 person", "2 people". */
 export function countPeople(count: number): string {
   return count === 1 ? '1 person' : `${count} people`;
-}
-
-/** Search row subtitle: "1 person can help", "2 people can help" (frames 10, 19). */
-export function peopleCanHelp(count: number): string {
-  return `${countPeople(count)} can help`;
 }
 
 /** The hint counter under a field: "68 / 120". */

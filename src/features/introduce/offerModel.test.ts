@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { InboxIntroduction } from '@/lib/api.types';
 
 import type { PendingAnswers } from '../inbox/model';
-import { freshOfferMoments, notNowCopy, offerNeedsAnswer, offerSections, pairNames, wordsVariant } from './offerModel';
+import { freshOfferMoments, notNowCopy, offerCopy, offerNeedsAnswer, offerSections, pairNames, wordsVariant } from './offerModel';
 
 const now = new Date(2026, 11, 7, 10, 0);
 const closes_at = new Date(2026, 11, 10, 10, 0).toISOString();
@@ -72,11 +72,12 @@ describe('the Inbox', () => {
     expect(pairNames([null, 'Maya'])).toBe('Maya and someone');
   });
 
-  it('asks once before a no', () => {
+  it('asks once before a no, with the word of its button', () => {
     expect(notNowCopy('Sam', closes_at, now)).toMatchObject({
-      title: 'Skip this one?',
+      title: 'Say not now to meeting someone?',
       body: "Nobody is told. For Sam it simply closes on Thursday. You can't change this later.",
-      confirm: 'Skip',
+      confirm: offerCopy.no,
+      cancel: 'Go back',
     });
   });
 });
@@ -87,10 +88,21 @@ describe('the moment it opens', () => {
 
   it('uncovers the other one, and tells Sam', () => {
     expect(freshOfferMoments({ list: [offer({ ...opened, other: maya })], chats, seen: [] })).toMatchObject([
-      { key: 'c', kind: 'introduced', title: 'Sam introduced you to Maya', first: 'me', second: { firstName: 'Maya' }, covered: true, href: '/chat/c' },
+      {
+        key: 'c',
+        chat: 'c',
+        kind: 'introduced',
+        title: 'Sam introduced you to Maya',
+        first: 'me',
+        second: { firstName: 'Maya' },
+        by: { firstName: 'Sam' },
+        covered: true,
+        words: { by: 'Sam wrote', text: 'You both restore old bikes' },
+        action: 'Say hello to Maya',
+      },
     ]);
     const [forSam] = freshOfferMoments({ list: [made(opened)], chats, seen: [] });
-    expect(forSam).toMatchObject({ title: 'Ben and Maya both said yes. You introduced them.' });
+    expect(forSam).toMatchObject({ title: 'Ben and Maya both said yes', line: 'You introduced them.', by: 'me' });
     expect(forSam.covered).toBeUndefined();
   });
 

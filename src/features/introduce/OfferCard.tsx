@@ -1,12 +1,14 @@
 import { useWindowDimensions, View } from 'react-native';
 
 import { Button, ButtonRow, CardGround, heading, IconButton, icons, JoinedFaces, StatusText, Text, type TitleFocus } from '@/components';
-import { useFontScale, useTheme } from '@/theme';
+import { useFontScale, useTheme, type TextVariant } from '@/theme';
 
 import { offerCopy, wordsVariant, type OfferVM } from './offerModel';
 
 export type OfferCardProps = {
   offer: OfferVM;
+  /** How large the words are. @default as they fit (wordsVariant) */
+  words?: TextVariant;
   /** Without them the card only shows: what each will see, before I ask. */
   answer?: {
     onYes: () => void;
@@ -24,10 +26,11 @@ export type OfferCardProps = {
  * thread to a face under paper (CoveredFace), Sam's words as its largest text, and the one rule that
  * matters now. Nothing on it hints at who the other one is, because the phone does not know.
  *
- * "Not now" and "I'm up for it" side by side, the day it closes under them. More (Report) sits in the
+ * "Not now" and "I'm up for it" side by side, the day it closes under them. As on RequestCard a no is
+ * always the tonal one; a yes is the outline one where another card has the filled button. More (Report) sits in the
  * corner.
  */
-export function OfferCard({ offer, answer, titleFocus }: OfferCardProps) {
+export function OfferCard({ offer, words = wordsVariant(offer.note), answer, titleFocus }: OfferCardProps) {
   const theme = useTheme();
   const { space } = theme;
   const { introducer } = offer;
@@ -50,7 +53,7 @@ export function OfferCard({ offer, answer, titleFocus }: OfferCardProps) {
         <Text variant="label" color="onSurfaceVariant" {...heading(3)} {...titleFocus} style={{ marginTop: space[5] }}>
           {offer.title}
         </Text>
-        <Text variant={wordsVariant(offer.note)} style={{ marginTop: space[1] }}>
+        <Text variant={words} style={{ marginTop: space[1] }}>
           {offer.note}
         </Text>
         <Text variant="bodySmall" color="onSurfaceVariant" style={{ marginTop: space[3] }}>
@@ -65,7 +68,7 @@ export function OfferCard({ offer, answer, titleFocus }: OfferCardProps) {
             <ButtonRow style={{ marginTop: space[5] }}>
               <Button
                 label={offerCopy.no}
-                variant={answer.quiet ? 'text' : 'tonal'}
+                variant="tonal"
                 block
                 disabled={offer.sending}
                 onPress={answer.onNotNow}
@@ -73,7 +76,7 @@ export function OfferCard({ offer, answer, titleFocus }: OfferCardProps) {
               />
               <Button
                 label={offerCopy.yes}
-                variant={answer.quiet ? 'tonal' : 'primary'}
+                variant={answer.quiet ? 'outline' : 'primary'}
                 block
                 haptic
                 loading={offer.sending}

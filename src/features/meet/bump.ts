@@ -93,6 +93,8 @@ export const bumpCopy = {
   },
   /** Nobody was found, or one of us said "Different". */
   miss: 'No match this time. Try again, or scan.',
+  /** The same end, while more than two phones were bumped at that moment: another try is no better. */
+  unclear: 'Several phones at once. Scan their code.',
   /** The picture was up for 30 seconds without two yeses. */
   late: 'That took too long. Try again, or scan.',
   /** bumpConnect() answered rate_limited. */

@@ -1,7 +1,7 @@
 // What a domain hands to the live updates (registry.ts lists the domains).
 import type { QueryClient } from '@tanstack/react-query';
 
-import type { AppNotification, NotificationKind, Unsubscribe, Uuid } from '../api.types';
+import type { AppNotification, NotificationKind, Unsubscribe, Uuid, Versions } from '../api.types';
 import type { WatchedList } from './versions';
 
 export interface LiveTools {
@@ -16,6 +16,8 @@ export interface LiveTools {
 export interface CatchUp {
   /** The lists that are not what they were: src/lib/realtime/versions.ts fetches those again itself. */
   changed: ReadonlySet<WatchedList>;
+  /** What the server said, for what is no watched list itself. Null: it does not say. */
+  versions: Versions | null;
   /** Live updates were gone for a while: the app comes back to the front, online or from a lost channel. */
   wasAway: boolean;
 }

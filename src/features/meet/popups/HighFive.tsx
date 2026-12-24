@@ -13,7 +13,7 @@ const HEIGHT = 180;
 const HANDS_AT = 0.47;
 
 /**
- * The `highfive` scene on Connected (17, 55) and on the page of a scanned code. Design README,
+ * The `highfive` scene on the page of a scanned code (ConnectLinkScreen). Design README,
  * Motion: "the two monsters of highfive slide in from each side over 480ms with a spring". Fix
  * F12: the scene also drops in from 24px above and fades in, `delay` ms after the card starts to
  * open (80). The scene is one drawing, so it is shown twice, each copy clipped to one side of

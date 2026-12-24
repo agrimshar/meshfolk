@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { View } from 'react-native';
 
-import { Avatar, Button, Popup, Text } from '@/components';
+import { Avatar, Button, ButtonRow, Popup, Text } from '@/components';
 import { PopupKeysProvider } from '@/components/popupKeys';
 import { useFontScale, useTheme } from '@/theme';
 
@@ -12,7 +12,9 @@ import type { MeetPopup } from '../useMeetPopups';
  * "Nora scanned your code": over any screen of the code's owner. Her face, her name and when.
  * "Connect" connects us both (then the celebration takes this popup's place); "Not now" is a no
  * that she is never told about; X and a tap beside it keep the question for later. Several people
- * take turns: "2 more after this".
+ * take turns: "2 more after this". No is on the left and tonal, yes on the right, as on every card
+ * that asks. "Report Nora" stands under them, quiet: her name is all I see of her, and this is the
+ * only place that shows it.
  *
  * It comes by itself, maybe under a finger or in the middle of a sentence, so its buttons wait
  * ASK_SETTLE_MS, and Enter never presses Connect unless the button itself has the focus (a
@@ -20,12 +22,12 @@ import type { MeetPopup } from '../useMeetPopups';
  */
 export function LinkAskPopup({ popup, visible }: { popup: Extract<MeetPopup, { kind: 'ask' }>; visible: boolean }) {
   const theme = useTheme();
-  const { ask, pending, error, answer, later } = popup;
+  const { ask, pending, error, answer, later, report } = popup;
   const settled = useSettled(visible, ask.id);
   /** On a small phone the words must be in view over the buttons. */
   const largeText = useFontScale() > theme.layout.largeText;
-  const press = (yes: boolean) => () => {
-    if (settled.current) answer(yes);
+  const press = (then: () => void) => () => {
+    if (settled.current) then();
   };
   return (
     <Popup
@@ -37,15 +39,26 @@ export function LinkAskPopup({ popup, visible }: { popup: Extract<MeetPopup, { k
       error={error}
       actions={
         <PopupKeysProvider value={null}>
-          <Button label={ask.acceptLabel} block loading={pending === 'yes'} disabled={pending === 'no'} onPress={press(true)} />
-          <Button
-            label={ask.declineLabel}
-            variant="text"
-            block
-            loading={pending === 'no'}
-            disabled={pending === 'yes'}
-            onPress={press(false)}
-          />
+          <ButtonRow>
+            <Button
+              label={ask.declineLabel}
+              variant="tonal"
+              block
+              loading={pending === 'no'}
+              disabled={pending === 'yes'}
+              onPress={press(() => answer(false))}
+              style={{ flex: 1 }}
+            />
+            <Button
+              label={ask.acceptLabel}
+              block
+              loading={pending === 'yes'}
+              disabled={pending === 'no'}
+              onPress={press(() => answer(true))}
+              style={{ flex: 1 }}
+            />
+          </ButtonRow>
+          <Button label={ask.reportLabel} variant="text" size="sm" disabled={pending !== null} onPress={press(report)} style={{ alignSelf: 'center' }} />
         </PopupKeysProvider>
       }
     >

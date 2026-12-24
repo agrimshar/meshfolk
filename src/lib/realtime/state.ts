@@ -16,6 +16,12 @@ export function useRealtimeState(): RealtimeState {
   return useStore(realtimeStore);
 }
 
+/**
+ * True once the server has said which of my lists changed, and those were asked for again. From then
+ * on a list that is not being fetched is current: one that did not change is never fetched at all.
+ */
+export const caughtUpStore = createStore(false);
+
 export function setStatus(status: LiveState) {
   realtimeStore.set((s) => (s.status === status ? s : { ...s, status }));
 }

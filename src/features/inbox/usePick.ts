@@ -1,22 +1,18 @@
 // "Introduce someone": the people I can pick for one ask, and the confirm that opens over them.
-import { onlineManager, useMutation, useQueries, useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useQueries, useQuery } from '@tanstack/react-query';
+import { useMemo, useRef, useState } from 'react';
 
-import { useToast } from '@/components';
 import { useMyLines } from '@/features/memory/hooks';
 import { aiStaleTime, aiText, withAiCap } from '@/lib/ai';
 import type { VouchCandidate } from '@/lib/api.types';
 import { api } from '@/lib/backend';
 import { errorText } from '@/lib/errors';
 import { countPeople, joinNames, tidy } from '@/lib/format';
-import { hapticOutcome } from '@/lib/haptics';
 import { nav, routes } from '@/lib/nav';
-import { offlineKeys } from '@/lib/offlineQueue';
 import { queryKeys } from '@/lib/queryKeys';
 import { isRouteId } from '@/lib/routes';
 
 import { MAX_LINE, personVM, type PersonVM, type Req } from './model';
-import type { VouchVariables } from './offline';
 import {
   fallbackNote,
   introduceCopy,
@@ -25,12 +21,12 @@ import {
   pickCopy,
   pickSections,
   pickTitle,
-  sentToast,
   type PickSection,
 } from './pickModel';
 import { usePendingAnswers } from './queries';
 import { useClock } from './useClock';
 import { useOpenRequest } from './useOpenRequest';
+import { useSendIntroduction, type SentIntroduction } from './useSendIntroduction';
 
 export type IntroNote = PersonVM & {
   note: string;
@@ -55,7 +51,11 @@ export type IntroduceModel = {
   confirm: () => void;
   /** "Add another": back to the list with everyone picked so far. Null at three, or with nobody left. */
   another: { label: string; onPress: () => void } | null;
-  /** Closed without sending: a person just tapped is not picked after all. */
+  /** On its way: the button spins. */
+  sending: boolean;
+  /** The server has it: the form makes room for this for a moment, then the way out is taken. */
+  sent: SentIntroduction | null;
+  /** Closed without sending: a person just tapped is not picked after all. After it: back to Inbox. */
   close: () => void;
 };
 
@@ -78,7 +78,7 @@ export type PickModel = {
   noMatch: string | null;
   /** Said to a screen reader while searching: "3 people". */
   found: string | null;
-  /** "Only you see your notes.", when somebody has one. */
+  /** "Only you see your private lines.", when somebody has one. */
   privateLine: string | null;
   /** "If you meet someone by Thursday, they show up here." */
   nobodyLine: string | null;
@@ -94,9 +94,10 @@ const canPick = (r: Req) => r.role === 'mutual' && (r.status === 'needs_answer' 
 export function usePick(requestId: string): PickModel {
   const id = isRouteId(requestId) ? requestId : '';
   const leave = () => nav.back(routes.inboxRequests);
-  const { inbox, sure, request, answered, answeredHere: sent } = useOpenRequest(id, leave, canPick);
+  // Once I press "Introduce Agrim" the way out is taken below, when the picture has been seen.
+  const pressed = useRef(false);
+  const { inbox, sure, request, answered, answeredHere } = useOpenRequest(id, () => (pressed.current ? undefined : leave()), canPick);
   const now = useClock();
-  const toast = useToast();
   // An answer to this ask already waits on the phone.
   const waiting = usePendingAnswers().has(id);
   const open = Boolean(request && canPick(request)) && !waiting;
@@ -115,7 +116,12 @@ export function usePick(requestId: string): PickModel {
   const [tapped, setTapped] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [typed, setTyped] = useState<Record<string, string>>({});
-  const vouch = useMutation<void, unknown, VouchVariables>({ mutationKey: offlineKeys.submitVouch });
+  // What the screen showed when I sent: my own answer does not reorder it behind the popup.
+  const [left, setLeft] = useState<{ title: string; sections: PickSection[] } | null>(null);
+  const sending = useSendIntroduction(id, () => {
+    setConfirming(false);
+    leave();
+  });
 
   const requester = request?.requester.first_name ?? '';
   const chosen = useMemo(
@@ -162,27 +168,17 @@ export function usePick(requestId: string): PickModel {
   });
   const ready = open && notes.length > 0 && notes.length <= places && notes.every((n) => tidy(n.note).length > 0);
 
+  const title = request ? pickTitle(requester, kept.length + (request.targets?.length ?? 0) > 0) : '';
   const send = () => {
     if (!ready || !answered()) return;
-    const wasOnline = onlineManager.isOnline();
-    // The screen moves on at once and the answer may wait for the network: the haptic plays only
-    // when the server takes it soon. A refusal is told by the Inbox notice.
-    const done = hapticOutcome('success');
-    vouch
-      .mutateAsync({
-        request_id: id,
-        targets: notes.map((n) => ({ target_id: n.id, note: tidy(n.note) })),
-        people: notes.map(({ id: personId, firstName, face }) => ({ id: personId, firstName, face })),
-      })
-      .then(done, () => undefined);
-    setConfirming(false);
-    toast.show(sentToast(notes.map((n) => n.firstName), wasOnline));
-    leave();
+    pressed.current = true;
+    setLeft({ title, sections });
+    sending.send(notes);
   };
 
   let status: PickModel['status'] = 'loading';
-  // Sent: the screen is on its way out and keeps what it shows.
-  if (sent) status = 'ready';
+  // Answered: the screen is on its way out and keeps what it shows.
+  if (answeredHere) status = 'ready';
   else if ((sure && !open) || waiting || id === '') status = 'gone';
   else if (open && candidates.data) status = 'ready';
   else if (candidates.isError || inbox.isError) status = 'error';
@@ -192,7 +188,7 @@ export function usePick(requestId: string): PickModel {
   return {
     status,
     copy: pickCopy,
-    title: request ? pickTitle(requester, kept.length + (request.targets?.length ?? 0) > 0) : '',
+    title: left?.title ?? title,
     ask: request?.message ?? '',
     error: status === 'error' ? errorText(candidates.error ?? inbox.error, 'load') : null,
     retry: () => {
@@ -203,7 +199,7 @@ export function usePick(requestId: string): PickModel {
     meet: () => nav.push(routes.meet),
     query,
     setQuery,
-    sections,
+    sections: left?.sections ?? sections,
     noMatch: status === 'ready' && searching && count === 0 ? pickCopy.noMatch : null,
     found: searching && count > 0 ? countPeople(count) : null,
     privateLine: people.some((c) => c.note) ? pickCopy.private : null,
@@ -248,7 +244,9 @@ export function usePick(requestId: string): PickModel {
               },
             }
           : null,
-      close: () => setConfirming(false),
+      sending: sending.sending,
+      sent: sending.sent,
+      close: () => (answeredHere ? sending.close() : setConfirming(false)),
     },
   };
 }

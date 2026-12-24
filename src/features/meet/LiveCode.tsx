@@ -20,29 +20,31 @@ import { CODE_BELOW, peeker } from './meetLayout';
  *   large text it grows with its words.
  * - The monster ducks when a code goes and comes up with the next one: the one thing that moves on
  *   this screen, once a minute or when somebody used my code. With Reduce Motion it stays put.
+ *   `peeker` false (a short window): no monster, so that the code is larger.
  * - Each code fades in over QRFrame's cross-fade time. An old code is never on screen.
  * - A screen reader hears once what is on screen and what to do with it, when the first code
  *   appears after Meet comes into view (web: a polite live region).
  * - `over` lies on the code square (the bump, while it looks for the other phone).
  */
-export function LiveCode({ code, size, over }: { code: MyCodeModel; size: number; over?: ReactNode }) {
+export function LiveCode({ code, size, peeker: peeks = true, over }: { code: MyCodeModel; size: number; peeker?: boolean; over?: ReactNode }) {
   const theme = useTheme();
   const live = useAnnounceOnce(code.link !== null, code.announcement);
   // The guided tour (F17) points at the code square, not the monster or the timer.
   const codeRef = useTourTarget('meetCode');
-  const { above } = peeker(size);
-  const largeText = useFontScale() > theme.layout.largeText;
+  const above = peeks ? peeker(size).above : 0;
+  // A square of the code's size is too small for the reason why there is none.
+  const wide = useFontScale() > theme.layout.largeText || !peeks;
 
   return (
     <View style={{ alignSelf: 'stretch', alignItems: 'center' }}>
-      <Peeker size={size} up={code.link !== null} />
+      {peeks ? <Peeker size={size} up={code.link !== null} /> : null}
       <View
         ref={codeRef}
         collapsable={false}
         testID="tour-meet-qr"
-        style={{ width: code.error && largeText ? '100%' : size, minHeight: size }}
+        style={{ width: code.error && wide ? '100%' : size, minHeight: size }}
       >
-        <NoCode reason={code.link ? null : code.error} icon={largeText ? null : code.offline ? icons.offline : icons.notSent} />
+        <NoCode reason={code.link ? null : code.error} icon={wide ? null : code.offline ? icons.offline : icons.notSent} />
       </View>
       <View style={{ height: CODE_BELOW }} />
       {code.link ? (

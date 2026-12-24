@@ -6,7 +6,7 @@ import {
   BUMP_REPEAT_MS,
   connectedIsNew,
   connectedVM,
-  countdownAnnouncement,
+  codeAnnouncement,
   countdownText,
   isOwnRedeemEcho,
   lastMetIn,
@@ -16,6 +16,7 @@ import {
   scannedVM,
   secondsLeft,
   shouldFetchCode,
+  tieOf,
   visibleCode,
   type LastConnected,
 } from './model';
@@ -121,9 +122,8 @@ describe('the Connected popup opens once per connection', () => {
 describe('the live code', () => {
   it('counts down in the frame words', () => {
     expect(countdownText(42)).toBe('New code in 42s');
-    expect(countdownAnnouncement(42)).toBe(
-      'Your code is on screen. Hold your phone up so they can scan it, or press Scan to read theirs. New code in 42 seconds.',
-    );
+    // Said once and then left on the page for a screen reader: a time in it would soon be wrong.
+    expect(codeAnnouncement).not.toMatch(/\d/);
   });
   it('trusts the server expiry only when the clocks agree', () => {
     const received = Date.parse('2026-12-05T15:00:00Z');
@@ -212,12 +212,28 @@ describe('the card on Scan', () => {
   const contact = { id: 'p', first_name: 'Priya', avatar: 3, bio: 'Raised two rounds.', tags: ['fundraising'], connected_at: '2026-12-24T10:00:00Z' };
   it('a new person: celebrates, and says hello', () => {
     expect(scannedVM({ outcome: 'connected', contact, met_again: false, last_met_at: null })).toMatchObject({
-      title: "You're connected with Priya", line: null, fresh: true, chatLabel: 'Say hello', chatAccessibilityLabel: 'Say hello to Priya',
+      firstName: 'Priya', title: "You're connected with Priya", line: null, fresh: true, chatLabel: 'Say hello', chatAccessibilityLabel: 'Say hello to Priya',
     });
   });
   it('someone I know: no celebration', () => {
     expect(scannedVM({ outcome: 'already', contact, met_again: true, last_met_at: '2026-01-05T12:00:00Z' })).toMatchObject({
-      title: 'Good to see you again', fresh: false, chatLabel: 'Message',
+      firstName: 'Priya', title: 'Good to see you again', fresh: false, chatLabel: 'Message',
     });
+  });
+});
+
+describe('the picture of two people who just met', () => {
+  const sam = { id: 'a1', face: 2, name: 'Sam' };
+  const priya = { id: 'b2', face: 7, name: 'Priya' };
+  const [onSams, onPriyas] = [tieOf(sam, priya), tieOf(priya, sam)];
+  it('is the same on both phones: the same faces in the same places, tied by the same knot', () => {
+    expect(onSams.people.map((p) => p.face)).toEqual([2, 7]);
+    expect(onPriyas.people.map((p) => p.face)).toEqual([2, 7]);
+    expect(onSams.seed).toBe(onPriyas.seed);
+  });
+  it('only who is "You" differs', () => {
+    expect(onSams.people.map((p) => p.name)).toEqual(['You', 'Priya']);
+    expect(onPriyas.people.map((p) => p.name)).toEqual(['Sam', 'You']);
+    expect([onSams.them, onPriyas.them]).toEqual([1, 0]);
   });
 });

@@ -5,6 +5,7 @@ import type { BumpResult } from '@/lib/api.types';
 import { ARM_MS, createBumpMachine, FIND_MS, LISTEN_DELAY_MS, POLL_MS, SIGN_MS, SIGN_POLL_MS, type BumpStage } from './bumpMachine';
 
 const waiting: BumpResult = { outcome: 'waiting' };
+const unclear: BumpResult = { outcome: 'waiting', unclear: true };
 const proposal: BumpResult = { outcome: 'confirm', pair_id: 'pair', sign: { scene: 3, number: 47 } };
 const contact = { id: 'p', first_name: 'Priya', avatar: 2, bio: null, tags: [], connected_at: '2026-12-06' };
 const met = { outcome: 'connected', contact, met_again: false, last_met_at: null } as BumpResult;
@@ -92,6 +93,35 @@ describe('a bump', () => {
     expect(p.seen).toEqual(['armed', 'finding', 'miss']);
     expect(p.calls).toEqual(['connect', ...POLL_MS.map(() => 'status')]);
     expect(p.buzzes).toEqual(['light', 'heavy', 'light']);
+  });
+  it('more than two phones at once: the line sends me to the code, and the next bump starts clean', async () => {
+    const p = phone();
+    p.server.status = unclear;
+    p.machine.press();
+    await pass(LISTEN_DELAY_MS);
+    p.jolt();
+    await pass(FIND_MS);
+    expect(p.seen.at(-1)).toBe('unclear');
+    p.server.status = waiting;
+    p.machine.press();
+    await pass(LISTEN_DELAY_MS);
+    p.jolt();
+    await pass(FIND_MS);
+    expect(p.seen.at(-1)).toBe('miss');
+  });
+  it('more than two phones at once: the wrong one ends as unclear too, and a right one still connects', async () => {
+    const wrong = await atSign();
+    wrong.server.status = unclear;
+    await pass(SIGN_POLL_MS);
+    expect(wrong.seen.at(-1)).toBe('unclear');
+    const right = phone();
+    right.server.connect = unclear;
+    right.server.status = proposal;
+    right.machine.press();
+    await pass(LISTEN_DELAY_MS);
+    right.jolt();
+    await pass(POLL_MS[0]);
+    expect(right.seen.at(-1)).toBe('sign');
   });
   it('too many bumps', async () => {
     const p = phone();

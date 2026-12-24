@@ -26,11 +26,11 @@ import { api } from '../backend';
 import { isRetryable } from '../errors';
 import { createFeed } from './feed';
 import { liveDomains } from './registry';
-import { log, realtimeStore, setStatus } from './state';
+import { caughtUpStore, log, realtimeStore, setStatus } from './state';
 import type { LiveTools } from './types';
 import { createVersionedLists } from './versions';
 
-export { type LiveState, type RealtimeState, useRealtimeState } from './state';
+export { caughtUpStore, type LiveState, type RealtimeState, useRealtimeState } from './state';
 
 const BACKOFF_MS = [2000, 5000, 10000, 20000, 30000];
 const CHECK_MS = 5000;
@@ -123,8 +123,9 @@ export function startRealtime(userId: string, client: QueryClient): () => void {
       await soon(feed.catchUp(versions?.notifications));
       if (stopped) return;
       const changed = unsure ?? lists.refresh({ starting: reason === 'start' || reason === 'joined' });
-      for (const handler of handlers) handler.onCatchUp?.({ changed, wasAway: away });
+      for (const handler of handlers) handler.onCatchUp?.({ changed, versions, wasAway: away });
       failed = false;
+      caughtUpStore.set(true);
       log(`catch-up (${reason})${changed.size > 0 ? `: ${[...changed].join(', ')}` : ''}`);
     } catch {
       failed = true;
@@ -212,5 +213,6 @@ export function startRealtime(userId: string, client: QueryClient): () => void {
     online();
     stops.forEach((stop) => void stop());
     realtimeStore.set({ status: 'off', log: [] });
+    caughtUpStore.set(false);
   };
 }

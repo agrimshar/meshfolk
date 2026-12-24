@@ -9,6 +9,7 @@ import { IconButton } from './IconButton';
 import { icons } from './icons';
 import { Text } from './Text';
 import { Touchable } from './Touchable';
+import { useLineHeight } from './useLineHeight';
 
 /**
  * One quiet suggestion about something that really happened, with one thing to do and a way to
@@ -16,14 +17,14 @@ import { Touchable } from './Touchable';
  * once: `onDismiss` ends that reason for good. Never the words of an ask or a private line.
  *
  * A low glass card (`radius.xl`) for one row at the foot of a screen, over what the screen shows:
- * a person's `face` (32px) or the `icon`, `title` (<Text variant="label">, two lines at most), and
- * under it the action with a chevron. All of it is the press, named "You met Priya yesterday.
- * Write a line"; the X at the end is "Dismiss". 56px tall, 72 with a title on two lines. It fills
- * the row it stands in.
+ * a person's `face` (32px) or the `icon`, `title` (<Text variant="label">), and under it the action
+ * with a chevron. All of it is the press, named "You met Priya yesterday. Write a line"; the X at the
+ * end is "Dismiss". 56px tall, 72 with three lines of words. It fills the row it stands in.
  *
- * `lines`: how many lines of words the place has room for. With 2 the title has them both, and the
- * action is only said. From `layout.largeText` on the title has them all, and the face gives its
- * place to the words, so the main word is never cut; on two lines it grows to 150% at most.
+ * `lines`: how many lines of words the place has room for. The title comes first: it may take them
+ * all, and the action shows under it where a line is left (else it is only said). From
+ * `layout.largeText` on, and with 2 lines, the title has them to itself; at large text the face gives
+ * its place to the words. On two lines it grows to 150% at most.
  */
 export type StepCardProps = {
   /** Where the step is about no one person. */
@@ -45,6 +46,8 @@ export function StepCard({ icon, face, title, action, onDismiss, lines = 3 }: St
   const { layout, radius, space, type } = useTheme();
   const scale = useFontScale();
   const large = scale >= layout.largeText;
+  const line = useLineHeight('label');
+  const alone = lines === 2 || large;
   // A phone takes the limit as a prop, the web's text styles have the scale in them already.
   const limit = lines === 2 ? TWO_LINES_MAX / scale : 1;
   const { fontSize = 0, lineHeight = 0 } = type.label;
@@ -74,18 +77,19 @@ export function StepCard({ icon, face, title, action, onDismiss, lines = 3 }: St
         ) : (
           <Avatar face={face} size="sm" />
         )}
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text variant="label" numberOfLines={large ? lines : 2} style={limited} {...(lines === 2 ? { maxFontSizeMultiplier: TWO_LINES_MAX } : null)}>
+        {/* As high as the lines there are: a title that needs the third pushes the action out of it. */}
+        <View style={{ flex: 1, minWidth: 0, ...(alone ? null : { maxHeight: lines * line, overflow: 'hidden' }) }}>
+          <Text variant="label" numberOfLines={lines} style={limited} {...(lines === 2 ? { maxFontSizeMultiplier: TWO_LINES_MAX } : null)}>
             {title}
           </Text>
-          {lines > 2 && !large ? (
+          {alone ? null : (
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <Text variant="bodySmall" color="onSurfaceVariant" numberOfLines={1} style={{ flexShrink: 1 }}>
                 {action.label}
               </Text>
               <Icon icon={icons.rowChevron} size="sm" color="onSurfaceVariant" />
             </View>
-          ) : null}
+          )}
         </View>
       </Touchable>
       <IconButton icon={icons.close} variant="close" accessibilityLabel="Dismiss" onPress={onDismiss} style={{ marginHorizontal: large ? -space[1] : 0 }} />

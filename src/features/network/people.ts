@@ -1,21 +1,23 @@
 // People: everyone in my network as a list, in the order and the groups the person chose. Pure.
-import { excerpt, searchPeople, type FoundIn } from '@/features/memory/search';
-import type { NetworkContact } from '@/lib/api.types';
+import { sentences } from '@/features/inbox/model';
+import { excerpt, fold, searchPeople, type FoundIn } from '@/features/memory/search';
+import type { DirectMatch, NetworkContact } from '@/lib/api.types';
 import { monthKey, monthLabel } from '@/lib/format';
+import { routes } from '@/lib/routes';
 import { formatTagLine } from '@/lib/tags';
 
-import { networkCopy, personRow, whyTags, type MineFound, type PersonRowVM } from './model';
+import { networkCopy, whyTags } from './model';
 
 export type PeopleSort = 'recent' | 'name';
 
 export const peopleCopy = {
   title: 'People',
   back: 'Back to Network',
-  placeholder: 'Find by name, tag or note',
-  /** At large text, where the longer one would be cut. */
+  placeholder: 'Find by name, tag or private line',
+  /** At large text and on a narrow phone, where the longer one would be cut. */
   placeholderShort: 'Find someone',
-  searchLabel: 'Find someone by name, tag or your note about them',
-  noMatch: 'Nothing in names, tags or your notes.',
+  searchLabel: 'Find someone by name, tag or your private line about them',
+  noMatch: 'Nothing in names, tags or your private lines.',
   sortLabel: 'Order of the list',
   introduced: 'Introduced to you',
   empty: { title: 'No connections yet', body: "Meet someone in person and scan each other's code." },
@@ -30,30 +32,68 @@ export const sortSegments = [
 /** With fewer people the whole list is in view, and there is nothing to sort. */
 export const SORT_FROM = 6;
 
-export type PeopleRowVM = PersonRowVM & {
-  /** My own words get two lines; tags one. */
-  lines: 1 | 2;
+/** Somebody of my network, with their own sentence where this phone has read their page. */
+export type Known = NetworkContact & { sentence?: string | null };
+
+/** One person in People, and in a search's "Already connected". */
+export type PersonRowVM = {
+  id: string;
+  firstName: string;
+  face: number;
+  /** Introduced, not met: the dashed ring (Avatar weakTie). "Introduced by Sam" always stands with it. */
+  weakTie: boolean;
+  /** Their tags, or "Introduced by Sam"; in a search, what matched of them. Two lines. */
+  subtitle: string;
+  /** One line more: my own about them (`mine`: drawn with a lock), or what tells two people of one name apart. */
+  aside: { text: string; mine: boolean } | null;
+  accessibilityLabel: string;
+  /** Where tapping the row (or the name) goes: /person/<id> or /intro/<id>. */
+  href: string;
 };
 
-export type PeopleSection = { key: string; title: string | null; data: PeopleRowVM[] };
+export type PeopleSection = { key: string; title: string | null; data: PersonRowVM[] };
 
-/** Under the name: my note when there is one, else their tags or who introduced us; in a search, what matched. */
-function row(c: NetworkContact, found: FoundIn = 'name', query = ''): PeopleRowVM {
-  const base = personRow(c);
-  const plain = (subtitle: string): PeopleRowVM => ({
-    ...base,
-    subtitle,
-    lines: 1,
-    accessibilityLabel: subtitle ? `${c.first_name}. ${subtitle}` : c.first_name,
+type Shown = { person: Known; in: FoundIn; matched?: readonly string[] };
+
+/** "Met in October", with the year when it was another one. */
+const metIn = (at: string, now: Date) => `Met in ${monthLabel(at, now).replace(` ${now.getFullYear()}`, '')}`;
+
+/**
+ * A list of people as rows. Two who share a first name are told apart by my line about them, or by
+ * when we met, unless the list says that already (`byMonth`).
+ */
+function rows(found: readonly Shown[], query: string, now: Date, byMonth = false): PersonRowVM[] {
+  const called = new Map<string, number>();
+  for (const { person } of found) called.set(fold(person.first_name), (called.get(fold(person.first_name)) ?? 0) + 1);
+  return found.map(({ person: c, in: where, matched }): PersonRowVM => {
+    const weakTie = c.kind === 'introduced';
+    const theirs = where === 'tag' || where === 'sentence';
+    const why = where === 'sentence' && c.sentence ? excerpt(c.sentence, query) : formatTagLine(query ? whyTags(c.tags, query, matched) : c.tags);
+    const by = weakTie && c.introduced_by_name ? `Introduced by ${c.introduced_by_name}` : null;
+    const shared = (called.get(fold(c.first_name)) ?? 0) > 1;
+
+    let aside: PersonRowVM['aside'] = null;
+    if (c.note) aside = { text: where === 'note' ? excerpt(c.note, query) : c.note, mine: true };
+    else if (by && theirs) aside = { text: by, mine: false };
+    else if (shared && !weakTie && !byMonth) aside = { text: metIn(c.connected_at, now), mine: false };
+
+    let subtitle = why;
+    // The dashed ring always comes with its words.
+    if (by && aside?.text !== by) subtitle = theirs ? `${by}. ${why}` : by;
+    return {
+      id: c.id,
+      firstName: c.first_name,
+      face: c.avatar,
+      weakTie,
+      subtitle,
+      aside,
+      accessibilityLabel: sentences([c.first_name, subtitle, aside ? `${aside.mine ? 'Your private line: ' : ''}${aside.text}` : '']),
+      href: weakTie ? routes.intro(c.id) : routes.person(c.id),
+    };
   });
-  const why = () => plain(formatTagLine(whyTags(c.tags, query)));
-  if (found === 'tag') return why();
-  if (found === 'introducer' || !c.note) return query && c.kind === 'met' ? why() : plain(base.subtitle);
-  const note = found === 'note' ? excerpt(c.note, query) : c.note;
-  // The dashed ring always comes with its words.
-  const by = c.kind === 'introduced' && c.introduced_by_name ? `Introduced by ${c.introduced_by_name}. ` : '';
-  return { ...base, subtitle: by + note, lines: 2, accessibilityLabel: `${c.first_name}. ${by}Your note: ${note}` };
 }
+
+const everyone = (people: readonly Known[]): Shown[] => people.map((person) => ({ person, in: 'name' }));
 
 const newest = (a: NetworkContact, b: NetworkContact) => Date.parse(b.connected_at) - Date.parse(a.connected_at);
 
@@ -64,33 +104,46 @@ const newest = (a: NetworkContact, b: NetworkContact) => Date.parse(b.connected_
  * - name: one list from A to Z.
  */
 export function peopleSections(
-  contacts: readonly NetworkContact[],
+  contacts: readonly Known[],
   options: { query: string; sort: PeopleSort; now?: Date },
 ): PeopleSection[] {
   const { sort, now = new Date() } = options;
   const query = options.query.trim();
   if (contacts.length === 0) return [];
   if (query) {
-    const data = searchPeople(contacts, query).map((f) => row(f.person, f.in, query));
+    const data = rows(searchPeople(contacts, query), query, now);
     return data.length > 0 ? [{ key: 'found', title: null, data }] : [];
   }
   if (sort === 'name') {
     const byName = [...contacts].sort((a, b) => a.first_name.localeCompare(b.first_name) || newest(a, b));
-    return [{ key: 'all', title: null, data: byName.map((c) => row(c)) }];
+    return [{ key: 'all', title: null, data: rows(everyone(byName), '', now) }];
   }
-  const sections: PeopleSection[] = [];
+  const months = new Map<string, NetworkContact[]>();
   for (const c of contacts.filter((p) => p.kind === 'met').sort(newest)) {
     const key = monthKey(c.connected_at);
-    const last = sections[sections.length - 1];
-    if (last?.key === key) last.data.push(row(c));
-    else sections.push({ key, title: monthLabel(c.connected_at, now), data: [row(c)] });
+    months.set(key, [...(months.get(key) ?? []), c]);
   }
+  const sections: PeopleSection[] = [...months].map(([key, met]) => ({
+    key,
+    title: monthLabel(met[0].connected_at, now),
+    data: rows(everyone(met), '', now, true),
+  }));
   const introduced = contacts.filter((p) => p.kind === 'introduced').sort(newest);
-  if (introduced.length > 0) sections.push({ key: 'introduced', title: peopleCopy.introduced, data: introduced.map((c) => row(c)) });
+  if (introduced.length > 0) sections.push({ key: 'introduced', title: peopleCopy.introduced, data: rows(everyone(introduced), '', now) });
   return sections;
 }
 
-/** For the search on Network: my own people who match, as rows, with where the words were found. */
-export function findMine(contacts: readonly NetworkContact[], query: string): MineFound[] {
-  return searchPeople(contacts, query).map((f) => ({ row: row(f.person, f.in, query), in: f.in }));
+/**
+ * For the search on Network, "Already connected": my own people found on this phone, then those whom
+ * only the server's tags found (`direct`).
+ */
+export function findMine(contacts: readonly Known[], query: string, direct: readonly DirectMatch[] = [], now = new Date()): PersonRowVM[] {
+  const here: Shown[] = searchPeople(contacts, query);
+  const found = new Set(here.map((f) => f.person.id));
+  // Somebody who is not in my list yet came a moment ago.
+  const just = { connected_at: now.toISOString(), last_active_at: now.toISOString(), closeness_rank: null, note: null };
+  const more = direct
+    .filter((d) => !found.has(d.id))
+    .map((d): Shown => ({ person: contacts.find((c) => c.id === d.id) ?? { ...d, ...just }, in: 'tag', matched: d.matched_tags }));
+  return rows([...here, ...more], query, now);
 }

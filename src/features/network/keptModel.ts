@@ -1,4 +1,4 @@
-// The asks I keep: "Keep looking", their own screen, and the words for writing one down. Pure.
+// The asks I keep: "Keep looking", their page ("Still looking for"), and the words for writing one down. Pure.
 import type { KeptAsk } from '@/lib/api.types';
 import { KEPT_ASK_MAX, KEPT_ASKS_LIMIT } from '@/lib/contract/nextStep';
 import { shortDate, tidy } from '@/lib/format';
@@ -6,33 +6,35 @@ import { shortDate, tidy } from '@/lib/format';
 import type { AskTarget } from './askModel';
 
 export const keptCopy = {
-  title: 'Asks you keep',
+  title: 'Still looking for',
   back: 'Back to Network',
   stop: 'Stop looking',
   confirm: {
     title: 'Stop looking for this?',
-    body: 'Your words are deleted, and you hear nothing more about them.',
+    body: "Your words are deleted, and you won't hear about them again.",
     confirm: 'Stop looking',
-    cancel: 'Keep it',
+    cancel: 'Keep looking',
   },
-  another: 'Write down another',
-  full: `You keep ${KEPT_ASKS_LIMIT} at a time. Stop looking for one to add another.`,
+  another: 'Look for something else',
+  full: `You can look for ${KEPT_ASKS_LIMIT} things at a time. Stop looking for one to start another.`,
   empty: {
     title: 'Looking for help?',
-    body: 'Write it down, and you hear when someone you know may be able to help.',
-    write: 'Write it down',
+    body: "Write it down, and you'll hear when someone you know may be able to help.",
+    write: 'Start looking',
   },
   /** The popup in which an ask is written down. */
   write: {
     title: 'What are you looking for?',
-    body: 'Only you see it. For 60 days, you hear when someone you know may be able to help.',
+    body: "Only you see it. For 60 days, you'll hear when someone you know may be able to help.",
     field: 'What are you looking for?',
     placeholder: 'Someone who can fix an old bicycle',
     save: 'Start looking',
   },
-  /** After "Keep looking", in a toast. */
-  kept: 'Kept. You hear when someone may be able to help.',
+  /** What happens next, after "Keep looking" or "Start looking": in a toast. */
+  kept: "You'll hear when someone may be able to help.",
   see: 'See',
+  /** For a screen reader. */
+  stopped: 'You stopped looking for it.',
 } as const;
 
 export type KeptFindVM = {

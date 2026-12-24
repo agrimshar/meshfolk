@@ -22,7 +22,7 @@ import { closedCurve } from './network-graph/geometry';
  */
 export type CoveredFaceProps = {
   /** @default 'lg' */
-  size?: 'md' | 'lg' | 'hero';
+  size?: 'md' | 'chain' | 'lg' | 'hero';
   /** Who is under the flap: it opens. */
   face?: number;
   /** @default 0 */

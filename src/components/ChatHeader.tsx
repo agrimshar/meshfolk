@@ -40,12 +40,14 @@ import { Touchable } from './Touchable';
  * gaps 8px (space-2) instead of 12, the direct chat face 44px (size "bloomSm"), the group
  * stack size "xs" (30px), and More pulled 8px left (its icon keeps 12px of its own box
  * beside the names). At 320 the names get 132px (direct) and 126px (group), so "Met in
- * person, just now" and "Intro by Sam, 3 people" show whole. Longer titles still end in an
- * ellipsis.
+ * person, just now" and "Intro by Sam, 3 people" show whole.
  *
- * Large text (from `layout.largeText`): title and subtitle take two lines each instead of
- * ending in an ellipsis after one. When the window has room for few words at that size
- * (CROWDED), the faces go: the name says who it is, and it needs the room.
+ * The title takes a second line before it ends in an ellipsis, and a group's title a third, so a
+ * long first name does not hide the other one ("Bartholomew-Alexander and Sam").
+ *
+ * Large text (from `layout.largeText`): the subtitle takes two lines too. When the window has room
+ * for few words at that size (CROWDED), the faces go: the name says who it is, and it needs the room.
+ * On a narrow screen no title takes the third line then: the messages need the room more.
  *
  * Web: the names are the page's heading (level 1).
  *
@@ -80,7 +82,6 @@ export function ChatHeader({ title, subtitle, faces, group, onPressTitle, onMore
   const { width: windowWidth } = useWindowDimensions();
   const compact = windowWidth < theme.layout.compactWidth;
   const textScale = useFontScale();
-  const lines = textScale >= theme.layout.largeText ? 2 : 1;
   const showFaces = windowWidth / textScale >= CROWDED;
   const gap = compact ? theme.space[2] : theme.space[3];
   // Narrow screen: More's 48px box starts where the names end (its 24px icon is centred).
@@ -88,11 +89,11 @@ export function ChatHeader({ title, subtitle, faces, group, onPressTitle, onMore
 
   const names = (
     <View style={{ flexShrink: 1, minWidth: 0 }}>
-      <Text variant="bodyStrong" numberOfLines={lines}>
+      <Text variant="bodyStrong" numberOfLines={isGroup && (showFaces || !compact) ? 3 : 2}>
         {title}
       </Text>
       {subtitle ? (
-        <Text variant="caption" color="onSurfaceVariant" numberOfLines={lines}>
+        <Text variant="caption" color="onSurfaceVariant" numberOfLines={textScale >= theme.layout.largeText ? 2 : 1}>
           {subtitle}
         </Text>
       ) : null}

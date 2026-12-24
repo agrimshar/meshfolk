@@ -2,7 +2,7 @@ import { CameraView } from 'expo-camera';
 import { useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
-import { Button, EmptyState, IconButton, icons, Screen, Text, useFrameInsets, Viewfinder, type ViewRef } from '@/components';
+import { Button, EmptyState, IconButton, icons, Screen, StatusText, Text, useFrameInsets, Viewfinder, type ViewRef } from '@/components';
 import { useTheme } from '@/theme';
 
 import { useCameraAccess, useScanner, type CameraAccessModel, type ScannerModel } from './hooks';
@@ -26,7 +26,8 @@ const SHARPEN_AFTER_MS = 300;
  *
  * - Scanning: the camera fills the screen. Over it, the Viewfinder veil with a clear square
  *   (scanLayout.ts), "Point at their code." above it, and under it the caption "It connects as
- *   soon as it reads." and an outlined "Show my code" pill. Top bar: Close camera on the left,
+ *   soon as it reads." (while another app's code stays in the picture: "That's not a Meshfolk
+ *   code."; where the caption has no room the title says it) and an outlined "Show my code" pill. Top bar: Close camera on the left,
  *   the flashlight on the right (native only, while the camera is on). The scanner reads the
  *   whole camera picture, not only the square. When a code is read the brackets move in and
  *   turn accent, and the square dims under the scrim with a spinner while the code is used.
@@ -142,7 +143,7 @@ function Scanning({
                 onLayout={(e) => setTitleHeight(Math.ceil(e.nativeEvent.layout.height))}
                 style={{ position: 'absolute', top: layout.titleTop, ...wide }}
               >
-                {scanner.hint}
+                {scanner.foreign && !layout.caption ? scanner.caption : scanner.hint}
               </Text>
               <View style={{ position: 'absolute', top: layout.footTop, ...sides, alignItems: 'center', gap: SCAN_GAP }}>
                 {layout.caption ? (
@@ -155,6 +156,7 @@ function Scanning({
                     {scanner.caption}
                   </Text>
                 ) : null}
+                <StatusText spokenOnly>{scanner.foreign ? scanner.caption : null}</StatusText>
                 <View onLayout={(e) => setPillHeight(Math.ceil(e.nativeEvent.layout.height))}>
                   <Button label={scanner.showMyCode.label} variant="outline" size="sm" onPress={scanner.showMyCode.onPress} />
                 </View>

@@ -45,17 +45,16 @@ export type StateAction = {
  * is not news, so it is off by default.
  *
  * Copy from the frames, word for word:
- * - Network (wave): "Your people show up here once you meet" (docs/product.md).
  * - Requests (airplane): "Nothing here yet" / "Requests for intros land here. Check back later."
  * - Chats (coffee): "No chats yet" / "When an intro is accepted, a group chat opens here."
  * - Camera off (icon cameraOff, bottomPadding 40): "Camera access is off" /
  *   "Turn it on in Settings to scan someone's code. You can still show yours."
  *
- * Used by: 09-NetworkEmpty, 29-InboxEmpty, 32-InboxChatsEmpty, 47-CameraOff,
- * 58-InboxEmptyDark, 59-NetworkEmptyDark, 64-InboxChatsEmptyDark.
+ * Used by: 29-InboxEmpty, 32-InboxChatsEmpty, 47-CameraOff, 58-InboxEmptyDark,
+ * 64-InboxChatsEmptyDark. A Network with nobody is a map with an empty place instead.
  */
 export type EmptyStateProps = {
-  /** A monster scene (Network, Requests, Chats). Give `scene` or `icon`, not both. */
+  /** A monster scene (Requests, Chats). Give `scene` or `icon`, not both. */
   scene?: MonsterSceneName;
   /** An icon in a disc (Camera access is off). */
   icon?: LucideIcon;

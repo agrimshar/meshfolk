@@ -63,7 +63,11 @@ registerOfflineMutation<{ conversation_id: Uuid | null }, RespondVariables>(
   offlineKeys.respondToIntro,
   (v) => api.respondToIntro(v.request_id, v.accept),
   {
-    onSuccess: (data, v) => answered(v.request_id, v.accept ? { kind: 'yes', conversationId: data.conversation_id } : { kind: 'no' }),
+    onSuccess: async (data, v) => {
+      // The card gives way to the moment, which needs the new chat (moment/useMoment.ts): it spins until then.
+      if (v.accept) await queryClient.invalidateQueries({ queryKey: queryKeys.chats });
+      answered(v.request_id, v.accept ? { kind: 'yes', conversationId: data.conversation_id } : { kind: 'no' });
+    },
     onSettled: (_data, _error, v) => refreshRequests(v.accept),
   },
 );

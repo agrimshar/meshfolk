@@ -1,6 +1,7 @@
 import { useLocalSearchParams } from 'expo-router';
+import { View } from 'react-native';
 
-import { EmptyState, Screen, ScreenHeader, ScreenState, Text, usePopupSwitch } from '@/components';
+import { Button, EmptyState, Screen, ScreenHeader, ScreenState, Text, usePopupSwitch } from '@/components';
 import { AskPopup } from '@/features/network/popups/AskPopup';
 import { isRouteId } from '@/lib/routes';
 import { useTheme } from '@/theme';
@@ -11,7 +12,8 @@ import { useSomeone } from './useSomeone';
 /**
  * "Who else could help?" Route: app/ask.tsx, over the tabs. After an ask that closed (?from=<ask>)
  * its words come along and the person I asked is left out; from the empty Inbox it starts without
- * words. Those who may be able to help stand first. One tap opens the Ask popup.
+ * words. Those who may be able to help stand first. One tap opens the Ask popup. When nobody can be
+ * asked right now, "Keep looking" stands under them, so an ask never ends here.
  */
 export function AskSomeoneScreen() {
   const { from, words } = useLocalSearchParams<{ from?: string; words?: string }>();
@@ -49,15 +51,24 @@ export function AskSomeoneScreen() {
           query={m.query}
           setQuery={m.setQuery}
           placeholder={m.copy.placeholder}
+          placeholderShort={m.copy.placeholderShort}
           searchLabel={m.copy.searchLabel}
           noMatch={m.noMatch}
           found={m.found}
           footer={
-            m.privateLine ? (
-              <Text variant="bodySmall" color="onSurfaceVariant" style={{ marginTop: space[4] }}>
-                {m.privateLine}
-              </Text>
-            ) : null
+            <View style={{ gap: space[4], marginTop: space[4] }}>
+              {m.privateLine ? (
+                <Text variant="bodySmall" color="onSurfaceVariant">
+                  {m.privateLine}
+                </Text>
+              ) : null}
+              {m.wayOn ? (
+                <>
+                  <Text variant="body">{m.wayOn.line}</Text>
+                  <Button label={m.wayOn.label} loading={m.wayOn.pending} onPress={m.wayOn.onPress} style={{ alignSelf: 'flex-start' }} />
+                </>
+              ) : null}
+            </View>
           }
           onPick={m.pick}
         />

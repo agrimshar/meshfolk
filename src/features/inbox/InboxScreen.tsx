@@ -19,8 +19,8 @@ type SegmentValue = Segment | 'none';
  *
  * Fixed at the top: the serif title, the Chats / Requests segments (fixes F15), the offline
  * banner and the notice of a queued answer that failed. Under them the chosen segment
- * scrolls under the tab bar (.mf-scroll). The small answers (I can help, Pass, Not now) and one of
- * my own asks open over it as popups; picking whom to introduce is a screen (PickScreen).
+ * scrolls under the tab bar (.mf-scroll). The small answers (I can help, Pass, Not now), a card's menu
+ * and one of my own asks open over it as popups; picking whom to introduce is a screen (PickScreen).
  */
 export function InboxScreen() {
   const theme = useTheme();
@@ -71,7 +71,7 @@ export function InboxScreen() {
         </Pressable>
       ) : null}
       {body}
-      <AnswerPopups popup={m.popup} onClose={m.closePopup} />
+      <AnswerPopups popup={m.popup} onOpen={m.openPopup} onClose={m.closePopup} />
     </Screen>
   );
 }

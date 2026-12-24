@@ -1,61 +1,58 @@
-import { Keyboard, useWindowDimensions, View } from 'react-native';
+import { Keyboard, View } from 'react-native';
 
-import { Avatar, Text } from '@/components';
-import { useFontScale, useTheme } from '@/theme';
+import { Text } from '@/components';
+import { useTheme } from '@/theme';
 
 import { AskButton } from './AskButton';
 import type { AskTarget, ThroughRowVM } from './hooks';
+import { MayKnow } from './MayKnow';
+
+/** The threads of two rows start this far apart. */
+const STAGGER_MS = 80;
 
 /**
- * "Sam", "2 people can help", "Ask Sam": the app in three lines, so the count is the largest thing
- * among the results. Who they are stays with Sam: never a name, a face or a tag. Only the first ask
- * is filled (`quiet` for the others).
+ * Sam on a thread to somebody covered, "Sam may know someone who can help", "Ask Sam": the app in one
+ * picture. Who they are stays with Sam: never a name, a face or a tag. `filled`: the one filled button
+ * among the results; the other asks are tonal.
  */
 export function ThroughRow({
   row,
-  first,
+  index,
+  filled,
   onAsk,
   onAsked,
 }: {
   row: ThroughRowVM;
-  first: boolean;
+  index: number;
+  filled: boolean;
   onAsk: (target: AskTarget) => void;
   onAsked: (requestId: string) => void;
 }) {
-  const { colors, layout, space, stroke } = useTheme();
-  const large = useFontScale() >= layout.largeText;
-  // On a narrow phone the count needs a few px more to stay on one line.
-  const narrow = useWindowDimensions().width < layout.compactWidth;
+  const { colors, space, stroke } = useTheme();
   return (
     <View
       style={{
-        flexDirection: large ? 'column' : 'row',
-        gap: narrow ? space[2] : space[3],
         paddingVertical: space[4],
-        borderTopWidth: first ? 0 : stroke.hairline,
+        borderTopWidth: index === 0 ? 0 : stroke.hairline,
         borderTopColor: colors.outline,
       }}
     >
-      <Avatar face={row.mutual.face} size={narrow ? 'bloomSm' : 'md'} />
-      <View style={{ flex: large ? undefined : 1, minWidth: 0, gap: space[3] }}>
-        <View accessible accessibilityLabel={row.accessibilityLabel}>
-          <Text variant="bodyStrong">{row.title}</Text>
-          <Text variant="popupTitle">{row.subtitle}</Text>
-        </View>
-        <AskButton
-          mutual={row.mutual}
-          where="search"
-          quiet={!first}
-          onAsk={() => {
-            Keyboard.dismiss();
-            onAsk(row.askTarget);
-          }}
-          onAsked={(requestId) => {
-            Keyboard.dismiss();
-            onAsked(requestId);
-          }}
-        />
-      </View>
+      <MayKnow id={row.mutual.id} face={row.mutual.face} covered={row.covered} delay={index * STAGGER_MS} />
+      <Text variant="bodyStrong" style={{ marginTop: space[2], marginBottom: space[3] }}>
+        {row.title}
+      </Text>
+      <AskButton
+        mutual={row.mutual}
+        quiet={!filled}
+        onAsk={() => {
+          Keyboard.dismiss();
+          onAsk(row.askTarget);
+        }}
+        onAsked={(requestId) => {
+          Keyboard.dismiss();
+          onAsked(requestId);
+        }}
+      />
     </View>
   );
 }

@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   answerPopupStep,
   askPreview,
+  cardPeople,
+  cardVM,
   chooseSegment,
   compactRow,
   deadlines,
@@ -97,7 +99,7 @@ describe('sectionRequests', () => {
   });
   const mine = req({ id: 'r1', role: 'requester', status: 'waiting' });
 
-  it('opens the first (the server sends the newest first) as a card and folds the rest into rows', () => {
+  it('opens the first (the server sends what closes first, first) as a card and folds the rest into rows', () => {
     const s = sectionRequests([toMeet, toHelp, mine, introduced], { now: NOW });
     expect(s.needsAnswer?.card).toMatchObject({
       role: 'target',
@@ -108,7 +110,7 @@ describe('sectionRequests', () => {
       mutual: { firstName: 'Sam' },
       requester: { firstName: 'Agrim' },
     });
-    expect(s.needsAnswer?.rows).toMatchObject([{ title: 'Maya asks you', subtitle: 'Answer by Wednesday' }]);
+    expect(s.needsAnswer?.rows).toMatchObject([{ title: 'Maya asks you', line: 'Answer by Wednesday' }]);
     expect(s.asked.map((r) => r.id)).toEqual(['r1']);
     expect(s.introduced.map((r) => r.id)).toEqual(['m2']);
     expect(s.handled).toEqual([]);
@@ -131,7 +133,7 @@ describe('sectionRequests', () => {
     const queue = new Map([['m1', pending('vouch', [{ id: 'd', firstName: 'Dev', face: 5 }])]]);
     const offline = sectionRequests([toHelp], { now: NOW, pending: queue, online: false });
     expect(offline.needsAnswer).toBeNull();
-    expect(offline.introduced[0]).toMatchObject({ title: 'Maya to Dev', line: "Sends when you're back online", canAdd: false });
+    expect(offline.introduced[0]).toMatchObject({ title: 'Maya and Dev', faces: [3, 5], line: "Sends when you're back online", canAdd: false });
     expect(sectionRequests([toHelp], { now: NOW, pending: queue }).introduced[0]?.line).toBe('Waiting for Dev');
   });
 
@@ -221,7 +223,7 @@ describe('an introduction I made', () => {
   });
 
   it('names who can still say yes', () => {
-    expect(introducedRow(base, [], true)).toMatchObject({ title: 'Agrim to Priya and Dev', line: 'Waiting for Dev', canAdd: true });
+    expect(introducedRow(base, [], true)).toMatchObject({ title: 'Agrim to Priya and Dev', faces: [0, 5], line: 'Waiting for Dev', canAdd: true });
   });
 
   it('stays after a yes while somebody else can still say yes, and is over after the last answer', () => {
@@ -243,7 +245,7 @@ describe('an introduction I made', () => {
 describe('rows and times', () => {
   it('folds an introduction to me into a row with the face of who sends it', () => {
     const r = req({ id: 't2', role: 'target', status: 'needs_answer', requester: maya, mutual: dev, answer_by: '2026-12-06T09:00:00Z' });
-    expect(compactRow(r, NOW)).toMatchObject({ title: 'Dev wants you to meet Maya', subtitle: 'Answer by tomorrow', face: 5 });
+    expect(compactRow(r, NOW)).toMatchObject({ title: 'Dev wants you to meet Maya', line: 'Answer by tomorrow', face: 5 });
   });
 
   it('orders by time as a number, keeping the given order for ties', () => {
@@ -361,17 +363,36 @@ describe('an open answer whose request goes away (answerPopupStep)', () => {
 describe('the words of a no and of a yes', () => {
   it('says that nobody is told, when it closes, and that it stays', () => {
     expect(passConfirmCopy('Agrim', '2026-12-10T10:00:00Z', NOW)).toMatchObject({
-      title: "Pass on Agrim's ask?",
+      title: 'Pass this time?',
       body: "Nobody is told. For Agrim it simply closes on Thursday. You can't change this later.",
       confirm: 'Pass',
+      cancel: 'Go back',
     });
     expect(notNowConfirmCopy('Agrim', 'Sam', '2026-12-06T10:00:00Z', NOW)).toMatchObject({
-      title: 'Skip meeting Agrim?',
+      title: 'Say not now to meeting Agrim?',
       body: "Nobody is told. For Agrim and Sam it simply closes tomorrow. You can't change this later.",
-      confirm: 'Skip',
+      confirm: 'Not now',
+      cancel: 'Go back',
     });
   });
   it('says what "I can help" does', () => {
     expect(helpCopy('Agrim')).toMatchObject({ title: 'Help Agrim yourself?', body: 'Your chat with Agrim opens, with the question at the top.' });
+  });
+});
+
+describe('cardPeople: whose words a card shows', () => {
+  it('an ask: the one who asks, whom I know', () => {
+    const [only, ...rest] = cardPeople(cardVM(req({ id: 'm1', role: 'mutual', status: 'needs_answer', requester: maya }), undefined, NOW));
+    expect(only).toMatchObject({ id: maya.id, firstName: 'Maya' });
+    expect(only.block).toBeUndefined();
+    expect(rest).toEqual([]);
+  });
+  it('someone to meet: the stranger first, then whoever introduces them', () => {
+    const people = cardPeople(cardVM(req({ id: 't1', role: 'target', status: 'needs_answer', requester: maya, mutual: dev }), undefined, NOW));
+    expect(people.map((p) => p.firstName)).toEqual(['Maya', 'Dev']);
+    // Maya was never in my network, so blocking her cannot say that she leaves it.
+    expect(people[0].block?.sub).toBe("This closes, and Maya can't reach you.");
+    expect(people[0].block?.body).not.toContain('leaves your network');
+    expect(people[1].block).toBeUndefined();
   });
 });

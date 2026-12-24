@@ -2,6 +2,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
+import { useToast } from '@/components';
 import { api } from '@/lib/backend';
 import type { KeptAsk } from '@/lib/api.types';
 import { KEPT_ASKS_LIMIT } from '@/lib/contract/nextStep';
@@ -29,11 +30,13 @@ export function useKeptAsks(): KeptAsksModel {
   const client = useQueryClient();
   const query = useKeptAsksQuery();
   const [now] = useState(() => new Date());
+  const { say } = useToast();
   const [stopping, setStopping] = useState<string | null>(null);
   const drop = useMutation({
     mutationFn: (id: string) => api.dropAsk(id),
     onSuccess: (_, id) => {
       setStopping(null);
+      say(keptCopy.stopped);
       client.setQueryData<KeptAsk[]>(queryKeys.keptAsks, (list) => list?.filter((ask) => ask.id !== id));
       void client.invalidateQueries({ queryKey: queryKeys.nextStep });
     },

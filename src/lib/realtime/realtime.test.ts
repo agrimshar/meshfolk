@@ -1,14 +1,15 @@
 // Live updates against a fake api: what is handled once, what catch-up replays, and what happens
 // while the channel is down.
-import { onlineManager, QueryClient } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AppNotification, LiveStatus, Message, NotificationKind } from '../api.types';
+import type { ChatMessages } from '../cache';
 import { appEvents, type ConnectedEvent } from '../events';
 import { queryKeys } from '../queryKeys';
 import { checkForChanges, startRealtime } from './index';
 import { liveDomains } from './registry';
-import { realtimeStore } from './state';
+import { caughtUpStore, realtimeStore } from './state';
 
 const server = vi.hoisted(() => ({
   status: 'closed' as string,
@@ -138,6 +139,22 @@ describe('the registry', () => {
   });
 });
 
+describe('whether my lists are current', () => {
+  it('known once the server has said which changed, also when none did; not after sign-out', async () => {
+    server.refuse = 99;
+    let answer = () => undefined as void;
+    server.onAsk = () => new Promise<void>((resolve) => (answer = resolve));
+    stop = startRealtime('me', client);
+    await wait(0);
+    expect(caughtUpStore.get()).toBe(false);
+    answer();
+    await wait(0);
+    expect(caughtUpStore.get()).toBe(true);
+    stop();
+    expect(caughtUpStore.get()).toBe(false);
+  });
+});
+
 describe('what arrives live', () => {
   it('a connection refreshes the network and opens the popup, once', async () => {
     await start();
@@ -209,13 +226,13 @@ describe('what arrives live', () => {
   });
 
   it('messages go into the open chat in place; many at once refresh the Chats list once', async () => {
-    client.setQueryData(queryKeys.messages('chat'), { pages: [[message(1)]], pageParams: [undefined] });
+    client.setQueryData<ChatMessages>(queryKeys.messages('chat'), { list: [message(1)], older: false, upTo: 1 });
     await start();
     server.send(message(3));
     server.send(message(2));
     server.send(message(3));
-    const cached = client.getQueryData<{ pages: Message[][] }>(queryKeys.messages('chat'));
-    expect(cached?.pages.flat().map((m) => m.id)).toEqual([3, 2, 1]);
+    const cached = client.getQueryData<ChatMessages>(queryKeys.messages('chat'));
+    expect(cached?.list.map((m) => m.id)).toEqual([3, 2, 1]);
     expect(refreshed).toEqual([]);
     await wait(300);
     expect(refreshed).toEqual(['chats']);
@@ -317,6 +334,35 @@ describe('catching up', () => {
     await wait(60_000);
     expect(server.reads).toHaveLength(1);
     expect(refreshed).toEqual(['inbox', 'inbox', 'inbox-introductions', 'conversation']);
+  });
+
+  it('the open chat is read again when my chats changed, though the Chats list was never loaded; another as it opens', async () => {
+    const reads: string[] = [];
+    const chat = (id: string) => ({
+      queryKey: queryKeys.messages(id),
+      queryFn: async () => {
+        reads.push(id);
+        return { list: [message(1)], older: false, upTo: 1 };
+      },
+      staleTime: 30_000,
+    });
+    // Read a moment ago, before the app was closed: too new to be read again as it opens.
+    for (const id of ['open', 'other']) client.setQueryData<ChatMessages>(queryKeys.messages(id), { list: [message(1)], older: false, upTo: 1 });
+    const close = new QueryObserver(client, chat('open')).subscribe(() => undefined);
+    stop = startRealtime('me', client);
+    await wait(0);
+    expect(reads).toEqual(['open']);
+    expect(refreshed).toContain('messages/other');
+    reads.length = 0;
+    refreshed.length = 0;
+    await wait(60_500);
+    expect(reads).toEqual([]);
+    expect(refreshed).not.toContain('messages/other');
+    server.lists = 'other';
+    await wait(60_000);
+    expect(reads).toEqual(['open']);
+    expect(refreshed).toContain('messages/other');
+    close();
   });
 
   it('the next step is looked up again when a list changed or after a time away, not in a quiet minute', async () => {

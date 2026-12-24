@@ -3,24 +3,26 @@ import { describe, expect, it } from 'vitest';
 import {
   angleDiff,
   closedCurve,
-  edgesPath,
   everybodyFits,
   firstThatFits,
   getBloomLayout,
+  joinMiddle,
   joinPath,
+  joinPoints,
   joinSpecs,
-  lineCountFor,
   livePetals,
   MAX_PETALS,
+  ME_RING,
   openCurve,
   petalAngles,
   PULL_LIMIT,
-  ribbonLineCount,
   softLimit,
   softLimitInverse,
   TAU,
-  threadLoopPoints,
+  threadPoints,
+  threadsPath,
   type BloomInput,
+  type BloomLayout,
   type BloomPerson,
   type Box,
   type NodeMetrics,
@@ -85,8 +87,19 @@ function overlaps(a: Box, b: Box) {
   return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 }
 
+/** The points of a drawn line, and nine between each two. */
+function along(pts: readonly number[]): [number, number][] {
+  const out: [number, number][] = [];
+  for (let i = 0; i + 3 < pts.length; i += 2) {
+    for (let k = 0; k <= 9; k++) out.push([pts[i] + ((pts[i + 2] - pts[i]) * k) / 9, pts[i + 1] + ((pts[i + 3] - pts[i + 1]) * k) / 9]);
+  }
+  return out;
+}
+
+const inside = (b: Box, [x, y]: readonly [number, number]) => x > b.left && x < b.right && y > b.top && y < b.bottom;
+
 describe('curves reproduce the reference drawing', () => {
-  it('closed Catmull-Rom through the 8 anchors of Sam\'s petal edge (Network.html)', () => {
+  it('closed Catmull-Rom through the 8 anchors of the frame (Network.html)', () => {
     const anchors = [191.3, 405.9, 147.8, 424.4, 112.4, 395.3, 70.4, 341.7, 92.3, 284.3, 141.3, 274.5, 199.5, 308.2, 206.4, 370.1];
     expectPathClose(
       closedCurve(anchors),
@@ -94,7 +107,7 @@ describe('curves reproduce the reference drawing', () => {
     );
   });
 
-  it('open Catmull-Rom through the 5 anchors of the first hairline (Network.html)', () => {
+  it('open Catmull-Rom through the 5 anchors of the frame (Network.html)', () => {
     expectPathClose(
       openCurve([-60, 880, 49.6, 694.2, 190.2, 406.9, 313.1, 234.1, 434.7, -36.8]),
       'M-60.0,880.0 C-41.7,849.0 7.9,773.1 49.6,694.2 C91.3,615.4 146.2,483.6 190.2,406.9 C234.1,330.2 272.4,308.1 313.1,234.1 C353.9,160.2 414.4,8.3 434.7,-36.8',
@@ -257,35 +270,6 @@ describe('small screens (fixes handoff F10)', () => {
   });
 });
 
-describe('line budget', () => {
-  it('counts edges, contours, hairlines and the thread', () => {
-    expect(lineCountFor(0)).toBe(13);
-    expect(lineCountFor(1)).toBe(1 + 3 + 12 + 1);
-    expect(lineCountFor(4)).toBe(4 + 12 + 12 + 1);
-    expect(lineCountFor(8)).toBe(8 + 16 + 12 + 1);
-    expect(lineCountFor(100)).toBe(8 + 16 + 24 + 1);
-    expect(lineCountFor(5000)).toBe(49);
-    for (let n = 0; n <= 400; n++) expect(lineCountFor(n)).toBeLessThanOrEqual(50);
-  });
-
-  it('draws 12 hairlines up to 8 people and 24 after, never more than 300', () => {
-    expect(ribbonLineCount(0)).toBe(12);
-    expect(ribbonLineCount(8)).toBe(12);
-    expect(ribbonLineCount(9)).toBe(24);
-    expect(ribbonLineCount(100000)).toBeLessThanOrEqual(300);
-    const l = getBloomLayout(input(390, 844, people(100)));
-    expect(l.ribbonLines).toBe(24);
-    expect(l.ribbonPath.split('M').length - 1).toBe(24);
-    expect(l.lineCount).toBe(49);
-  });
-
-  it('matches the drawn path count', () => {
-    const l = getBloomLayout(input(390, 844, people(8)));
-    const live = livePetals(l.petals, 0, []);
-    expect(edgesPath(l, live).split('M').length - 1).toBe(8);
-  });
-});
-
 describe('pull', () => {
   it('follows the finger near the face and never passes the soft limit', () => {
     const [x0] = softLimit(5, 0, PULL_LIMIT);
@@ -308,77 +292,119 @@ describe('pull', () => {
     expect(ry).toBeCloseTo(-40, 6);
   });
 
-  it('moves the face by the pull and keeps the petal rooted at You', () => {
+  it('moves the face by the pull, and nobody else', () => {
     const l = getBloomLayout(input(390, 844, people(4)));
-    const rest = livePetals(l.petals, 0, []);
-    const pulled = livePetals(l.petals, 0, [60, -30, 0, 0, 0, 0, 0, 0]);
+    const rest = livePetals(l, 0, []);
+    const pulled = livePetals(l, 0, [60, -30, 0, 0, 0, 0, 0, 0]);
     expect(pulled[0] - rest[0]).toBeCloseTo(60, 9);
     expect(pulled[1] - rest[1]).toBeCloseTo(-30, 9);
-    // Untouched petals stay put.
-    expect(pulled.slice(4)).toEqual(rest.slice(4));
-    // The base anchor stays near You (under the 80px avatar).
-    const d = edgesPath(l, pulled);
-    const [bx, by] = numbers(d);
-    expect(Math.hypot(bx - l.cx, by - l.cy)).toBeLessThan(40);
-  });
-
-  it('makes a stretched petal thinner', () => {
-    const l = getBloomLayout(input(390, 844, people(1)));
-    const rest = livePetals(l.petals, 0, []);
-    const a = l.petals[0].angle;
-    const pulled = livePetals(l.petals, 0, [Math.cos(a) * 100, Math.sin(a) * 100]);
-    expect(Math.hypot(pulled[2], pulled[3])).toBeLessThan(Math.hypot(rest[2], rest[3]));
+    expect(pulled.slice(2)).toEqual(rest.slice(2));
   });
 });
 
 describe('pulling You (fixes handoff F9)', () => {
   it('moves the heart and keeps every face where it is', () => {
     const l = getBloomLayout(input(390, 844, people(5)));
-    const rest = livePetals(l.petals, 0, []);
-    const pulled = livePetals(l.petals, 0, [], 40, -25);
-    const k = l.petals.length * 4;
-    expect(pulled[k]).toBe(40);
-    expect(pulled[k + 1]).toBe(-25);
-    expect(rest[k]).toBe(0);
+    const rest = livePetals(l, 0, []);
+    const pulled = livePetals(l, 0, [], 40, -25);
+    const k = l.petals.length * 2;
+    expect(pulled.slice(k)).toEqual([40, -25]);
+    expect(rest.slice(k)).toEqual([0, 0]);
     for (let p = 0; p < l.petals.length; p++) {
-      // Face = heart + axis: the same before and after.
-      expect(l.cx + pulled[k] + pulled[p * 4]).toBeCloseTo(l.cx + rest[p * 4], 9);
-      expect(l.cy + pulled[k + 1] + pulled[p * 4 + 1]).toBeCloseTo(l.cy + rest[p * 4 + 1], 9);
-    }
-    // The petals start from the moved heart.
-    const [bx, by] = numbers(edgesPath(l, pulled));
-    expect(Math.hypot(bx - (l.cx + 40), by - (l.cy - 25))).toBeLessThan(40);
-  });
-
-  it('keeps the thread in one piece: the live part starts and ends where the static part stops', () => {
-    for (const n of [0, 1, 4, 8]) {
-      const l = getBloomLayout(input(390, 844, people(n, `thread${n}`)));
-      const pts = threadLoopPoints(l, livePetals(l.petals, 0, [], 30, 30));
-      expect(pts.slice(0, 2)).toEqual(l.threadPrev);
-      expect(pts.slice(-2)).toEqual(l.threadNext);
-      const ends = numbers(l.threadEndsPath);
-      // The lead-in stops at threadPrev; the lead-out starts at threadNext.
-      expect(l.threadEndsPath.split('M').length - 1).toBe(2);
-      expect(ends).toContain(Math.round(l.threadPrev[0] * 10) / 10);
-      expect(ends).toContain(Math.round(l.threadNext[1] * 10) / 10);
+      // A face is where You are and its way from there: the same before and after.
+      expect(pulled[k] + pulled[p * 2]).toBeCloseTo(rest[p * 2], 9);
+      expect(pulled[k + 1] + pulled[p * 2 + 1]).toBeCloseTo(rest[p * 2 + 1], 9);
     }
   });
 });
 
-describe('edge cases', () => {
-  it('draws nothing for nobody, without crashing', () => {
-    const l = getBloomLayout(input(390, 844, []));
-    expect(l.petals).toEqual([]);
-    expect(l.loopOrder).toEqual([]);
-    expect(l.threadEndsPath.startsWith('M')).toBe(true);
-    expect(edgesPath(l, [])).toBe('');
+describe('the thread from You to each person', () => {
+  type Live = readonly number[];
+  const heart = (l: BloomLayout, live: Live) => [l.cx + live[l.petals.length * 2], l.cy + live[l.petals.length * 2 + 1]];
+  /** The middle of the face: the name under it is not what a thread is tied to. */
+  const face = (l: BloomLayout, live: Live, p: number) => {
+    const [x, y] = heart(l, live);
+    return [x + live[p * 2], y + live[p * 2 + 1] - l.lift];
+  };
+  const far = (pts: number[], k: number, [x, y]: number[]) => Math.hypot(pts.at(k)! - x, pts.at(k + 1 || pts.length - 1)! - y);
+  /** How far it strays from the straight way between its two ends, at most. */
+  const strays = (pts: number[]) => {
+    const [ax, ay, bx, by] = [pts[0], pts[1], pts.at(-2)!, pts.at(-1)!];
+    let most = 0;
+    for (let i = 0; i < pts.length; i += 2) {
+      most = Math.max(most, Math.abs((bx - ax) * (pts[i + 1] - ay) - (by - ay) * (pts[i] - ax)) / Math.hypot(bx - ax, by - ay));
+    }
+    return most;
+  };
+
+  it('runs from the ring round You to the ring of the face, at rest and while either is pulled', () => {
+    for (const s of SCREENS) {
+      for (const n of [1, 4, 8]) {
+        const l = getBloomLayout(input(s.width, s.height, people(n, `t${n}`)));
+        for (const live of [livePetals(l, 0, []), livePetals(l, 7, [50, 30]), livePetals(l, 0, [], 20, -15)]) {
+          for (let p = 0; p < n; p++) {
+            const pts = threadPoints(l, p, live);
+            if (pts.length === 0) continue; // pulled onto You
+            expect(Math.hypot(pts[0] - heart(l, live)[0], pts[1] - heart(l, live)[1])).toBeCloseTo(ME_RING, 0);
+            expect(far(pts, -2, face(l, live, p))).toBeCloseTo(l.ring, 0);
+          }
+        }
+      }
+    }
   });
 
-  it('draws one petal for one person, and the thread loops through it', () => {
+  it('hangs loose, but never far from its way, and runs straight when the face is pulled out', () => {
+    const l = getBloomLayout(input(390, 844, people(8)));
+    const loose = l.petals.map((_, p) => strays(threadPoints(l, p, livePetals(l, 0, []))));
+    expect(Math.max(...loose)).toBeGreaterThan(1.5);
+    const { angle } = l.petals[0];
+    const pulled = livePetals(l, 0, [Math.cos(angle) * 100, Math.sin(angle) * 100]);
+    expect(strays(threadPoints(l, 0, pulled))).toBeLessThan(1);
+  });
+
+  it('goes round the faces it does not lead to', () => {
+    let runs = 0;
+    let behind = 0;
+    for (const s of SCREENS) {
+      for (let k = 0; k < 25; k++) {
+        const l = getBloomLayout({ ...input(s.width, s.height, people(8, `round${k}`)), node: nodeFor(s.width) });
+        const live = livePetals(l, 0, []);
+        for (let p = 0; p < 8; p++) {
+          runs += 1;
+          if (along(threadPoints(l, p, live)).some((at) => l.nodeBoxes.some((b, i) => i !== p && inside(b, at)))) behind += 1;
+        }
+      }
+    }
+    expect(behind / runs).toBeLessThan(0.01);
+  });
+
+  it('is drawn from You on', () => {
     const l = getBloomLayout(input(390, 844, people(1)));
-    expect(l.petals).toHaveLength(1);
-    // From the static thread's end, through You, 3 points in the petal, back through You, to the other end.
-    expect(threadLoopPoints(l, livePetals(l.petals, 0, []))).toHaveLength(2 + 2 + 6 + 2 + 2);
+    const live = livePetals(l, 0, []);
+    expect(threadPoints(l, 0, live, 0)).toEqual([]);
+    const [half, whole] = [threadPoints(l, 0, live, 0.5), threadPoints(l, 0, live)];
+    expect(half.slice(0, 4)).toEqual(whole.slice(0, 4));
+    expect(far(half, -2, [l.cx, l.cy])).toBeLessThan(far(whole, -2, [l.cx, l.cy]) - 15);
+  });
+
+  it('one path holds them all', () => {
+    const l = getBloomLayout(input(390, 844, people(8)));
+    expect(threadsPath(l, livePetals(l, 0, [])).split('M').length - 1).toBe(8);
+    expect(threadsPath(l, livePetals(l, 0, []), (p) => (p === 3 ? 0 : 1)).split('M').length - 1).toBe(7);
+  });
+});
+
+describe('edge cases', () => {
+  it('draws no thread for nobody, without crashing', () => {
+    const l = getBloomLayout(input(390, 844, []));
+    expect(l.petals).toEqual([]);
+    expect(threadsPath(l, livePetals(l, 0, []))).toBe('');
+  });
+
+  it('puts one person where the empty place was, whoever it is', () => {
+    const at = (id: string) => getBloomLayout(input(390, 844, [{ id, firstName: 'Jo' }])).petals[0];
+    expect(at('sam').angle).toBe(at('place').angle);
+    expect(at('sam').length).toBeCloseTo(at('place').length, 6);
   });
 
   it('ignores a repeated id', () => {
@@ -397,37 +423,27 @@ describe('edge cases', () => {
     const b = getBloomLayout(input(390, 844, people(5, 'cache')));
     expect(b).toBe(a);
   });
-
-  it('keeps the thread ends off-screen', () => {
-    for (const s of SCREENS) {
-      const l = getBloomLayout(input(s.width, s.height, people(4)));
-      const nums = numbers(l.threadEndsPath);
-      // First point: in from the left; last point: out over the top.
-      expect(nums[0]).toBeLessThan(0);
-      expect(nums[nums.length - 1]).toBeLessThan(0);
-    }
-  });
 });
 
 describe('joins: the thread between two people I introduced', () => {
   const l = getBloomLayout(input(390, 844, people(8)));
-  const rest = livePetals(l.petals, 0, []);
-  const tip = (i: number, live = rest) => [l.cx + live[i * 4], l.cy + live[i * 4 + 1]];
+  const rest = livePetals(l, 0, []);
+  const tip = (i: number, live = rest) => [l.cx + live[i * 2], l.cy + live[i * 2 + 1] - l.lift];
   const ends = (d: string) => {
     const n = numbers(d);
     return [n.slice(0, 2), n.slice(-2)];
   };
   const near = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
-  it('joins two petals, and leaves out a pair with somebody in the ribbon', () => {
-    expect(joinSpecs(l.petals, [{ a: 'p-0', b: 'p-5' }, { a: 'p-1', b: 'somebody else' }])).toMatchObject([{ a: 0, b: 5 }]);
+  it('joins two petals, and leaves out a pair with somebody who has no place', () => {
+    expect(joinSpecs(l, [{ a: 'p-0', b: 'p-5' }, { a: 'p-1', b: 'somebody else' }])).toMatchObject([{ a: 0, b: 5 }]);
   });
 
   it('runs from one face to the other, clear of You, whichever two they are', () => {
     for (let i = 0; i < 8; i++) {
       for (let j = 0; j < 8; j++) {
         if (i === j) continue;
-        const [join] = joinSpecs(l.petals, [{ a: `p-${i}`, b: `p-${j}` }]);
+        const [join] = joinSpecs(l, [{ a: `p-${i}`, b: `p-${j}` }]);
         const d = joinPath(l, join, rest);
         const [from, to] = ends(d);
         expect(near(from, tip(i))).toBeLessThan(0.2);
@@ -439,7 +455,7 @@ describe('joins: the thread between two people I introduced', () => {
   });
 
   it('is drawn from the first face on, and follows a face that is pulled', () => {
-    const [join] = joinSpecs(l.petals, [{ a: 'p-0', b: 'p-3' }]);
+    const [join] = joinSpecs(l, [{ a: 'p-0', b: 'p-3' }]);
     expect(joinPath(l, join, rest, 0)).toBe('');
     const [from, half] = ends(joinPath(l, join, rest, 0.5));
     expect(near(from, tip(0))).toBeLessThan(0.2);
@@ -447,9 +463,41 @@ describe('joins: the thread between two people I introduced', () => {
     const pull = new Array<number>(16).fill(0);
     pull[6] = 60;
     pull[7] = -40;
-    const live = livePetals(l.petals, 0, pull);
+    const live = livePetals(l, 0, pull);
     const [, to] = ends(joinPath(l, join, live));
     expect(near(to, tip(3, live))).toBeLessThan(0.2);
+  });
+
+  it.each(SCREENS)('goes round everybody who is not part of it on $name, and stays on the map', (s) => {
+    let runs = 0;
+    let behind = 0;
+    for (let k = 0; k < 12; k++) {
+      const map = getBloomLayout({ ...input(s.width, s.height, people(8, `join${k}`), s.top, s.bottom), node: nodeFor(s.width) });
+      const live = livePetals(map, 0, []);
+      for (let i = 0; i < 8; i++) {
+        for (let j = i + 1; j < 8; j++) {
+          const [join] = joinSpecs(map, [{ a: map.petals[i].id, b: map.petals[j].id }]);
+          const pts = along(joinPoints(map, join, live));
+          runs += 1;
+          if (pts.some((at) => map.nodeBoxes.some((b, p) => p !== i && p !== j && inside(b, at)))) behind += 1;
+          expect(pts.every(([x]) => x > 0 && x < s.width)).toBe(true);
+        }
+      }
+    }
+    // On the smallest screen a few pairs have no way that is free of everybody.
+    expect(behind / runs).toBeLessThan(s.width < 360 ? 0.05 : 0.01);
+  });
+
+  it('is pressed on it, off You and off every face', () => {
+    for (let i = 0; i < 8; i++) {
+      for (let j = i + 1; j < 8; j++) {
+        const [join] = joinSpecs(l, [{ a: `p-${i}`, b: `p-${j}` }]);
+        const at = joinMiddle(l, join);
+        expect(Math.min(...along(joinPoints(l, join, rest)).map(([x, y]) => Math.hypot(x - at.x, y - at.y)))).toBeLessThan(4);
+        expect(Math.hypot(at.x - l.cx, at.y - l.cy)).toBeGreaterThan(ME_RING);
+        expect(l.nodeBoxes.some((b) => inside(b, [at.x, at.y]))).toBe(false);
+      }
+    }
   });
 });
 

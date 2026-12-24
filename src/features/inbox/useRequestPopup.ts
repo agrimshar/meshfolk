@@ -2,7 +2,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
-import type { ButtonVariant } from '@/components';
+import { useToast, type ButtonVariant } from '@/components';
 import { useSession } from '@/features/auth/session';
 import { api } from '@/lib/backend';
 import { errorText } from '@/lib/errors';
@@ -36,6 +36,7 @@ export function useRequestPopup(args: { requestId: string; onClose: () => void }
   const past = usePastQuery();
   const now = useClock();
   const keepLooking = useKeepLooking();
+  const { say } = useToast();
   const found = inbox.data?.find((r) => r.id === args.requestId) ?? past.data?.find((r) => r.id === args.requestId);
   // The last known request keeps the words whole while the popup closes.
   const [last, setLast] = useState(found);
@@ -60,6 +61,9 @@ export function useRequestPopup(args: { requestId: string; onClose: () => void }
     if (gone) close.current();
   }, [gone]);
 
+  const vm = request ? requestPopupVM(request, now) : null;
+  const copy = requestPopupCopy(vm?.mutual.firstName ?? '');
+
   // Never queued: a stop that is sent hours later could end an ask that was answered meanwhile.
   const cancel = useMutation({
     mutationFn: (id: string) => api.cancelIntroRequest(id),
@@ -68,6 +72,7 @@ export function useRequestPopup(args: { requestId: string; onClose: () => void }
       void client.invalidateQueries({ queryKey: queryKeys.pastRequests });
       void client.invalidateQueries({ queryKey: queryKeys.askStatus });
       close.current();
+      say(copy.said);
     },
     onError: (e: unknown) => {
       setError(errorText(e, 'answer'));
@@ -77,8 +82,6 @@ export function useRequestPopup(args: { requestId: string; onClose: () => void }
     },
   });
 
-  const vm = request ? requestPopupVM(request, now) : null;
-  const copy = requestPopupCopy(vm?.mutual.firstName ?? '');
   const waiting = vm?.status === 'waiting';
   // Close first: a popup never sits over the screen it opened.
   const go = (then: () => void) => () => {

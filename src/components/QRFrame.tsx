@@ -25,7 +25,8 @@ import { Text } from './Text';
  *    code.
  * 3. 16px below, the timer: a row, 8px gap, centred: <CountdownRing
  *    fraction={secondsLeft / 60}/> and <Text variant="captionStrong"
- *    color="onSurfaceVariant">New code in {secondsLeft}s</Text>.
+ *    color="onSurfaceVariant" tabular>New code in 42s</Text>. A screen reader gets one label,
+ *    "New code in 42 seconds", and only when it comes there: role timer says nothing by itself.
  *
  * The Meet screen owns the token, the 60s timer, the swap when someone scans it
  * (Realtime), and full screen brightness while Meet is focused (expo-brightness,
@@ -77,18 +78,17 @@ export function QRFrame({ link, secondsLeft, size = CODE_SIZE, peeker = true }: 
         <CodeLayer key={front.id} link={front.link} fade={front.id === 0 ? 'none' : 'in'} duration={duration} size={size} />
       </View>
       <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: theme.space[2],
-          marginTop: theme.space[4],
-        }}
+        accessible
+        accessibilityRole="timer"
+        accessibilityLabel={`New code in ${secondsLeft} ${secondsLeft === 1 ? 'second' : 'seconds'}`}
+        style={{ marginTop: theme.space[4] }}
       >
-        <CountdownRing fraction={secondsLeft / 60} />
-        <Text variant="captionStrong" color="onSurfaceVariant">
-          New code in {secondsLeft}s
-        </Text>
+        <View aria-hidden style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.space[2] }}>
+          <CountdownRing fraction={secondsLeft / 60} />
+          <Text variant="captionStrong" color="onSurfaceVariant" tabular>
+            {`New code in ${secondsLeft}s`}
+          </Text>
+        </View>
       </View>
     </View>
   );

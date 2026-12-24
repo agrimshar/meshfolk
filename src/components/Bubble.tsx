@@ -29,7 +29,8 @@ export type BubbleAction = { label: string; run: () => void };
  * `failed`: not a filled bubble any more but an outlined one, `surface-container` with
  * `on-surface` words at full contrast and a 2px `danger` line. <NotSentNotice/> goes under it.
  *
- * Sender line: `senderName` in captionStrong, 2px above the words, the 16px face before it.
+ * Sender line: `senderName` in captionStrong, 2px above the words, the 16px face before it. On an
+ * opening line of an introduction it also says for whom: "Sam to Priya", and on mine "To Priya".
  * With `onPressSender` it is a button (`senderLabel`, "View Sam's profile"). On the web it is no
  * Tab stop, because a long thread would have dozens; the message menu has the same item.
  *
@@ -50,14 +51,14 @@ export type BubbleAction = { label: string; run: () => void };
 export type BubbleProps = {
   text: string;
   kind: 'mine' | 'theirs' | 'intro' | 'card';
-  /** Who wrote it, and its state when it is not simply sent: "You", "Sam", "You, not sent". */
+  /** Who wrote it, for whom on an opening line, and its state when it is not simply sent: "You", "Sam to you", "You, not sent". */
   author: string;
   /** "12:41". Said after the words, not drawn. */
   time?: string;
   /** @default 'single' */
   position?: BubblePosition;
   failed?: boolean;
-  /** Drawn above the words. Groups only. */
+  /** Drawn above the words. Groups only: who wrote it, on one of mine whom it was for. */
   senderName?: string;
   senderFace?: number;
   onPressSender?: () => void;
@@ -121,7 +122,7 @@ export function Bubble({
   const sender = senderName ? (
     <>
       {senderFace !== undefined ? <Avatar face={senderFace} size="by" /> : null}
-      <Text variant="captionStrong" color={failed ? 'onSurface' : 'onSurfaceVariant'} style={styles.shrink}>
+      <Text variant="captionStrong" color={failed ? 'onSurface' : kind === 'mine' ? look.fg : 'onSurfaceVariant'} style={styles.shrink}>
         {senderName}
       </Text>
     </>

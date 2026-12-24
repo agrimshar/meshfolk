@@ -1,53 +1,57 @@
 import { View } from 'react-native';
 
-import { Avatar, Button, Field, JoinedFaces, Popup, Text } from '@/components';
+import { Avatar, Button, Field, Popup, Text } from '@/components';
 import { useTheme } from '@/theme';
 
 import type { IntroduceModel, IntroNote } from '../usePick';
+import { AskingFaces } from './AskingFaces';
 
 /**
  * "Introduce Agrim to Priya?" The two of them, what each will see, my note (drafted, to edit or to
  * send as it is), and the one filled button. With several people each note has its face and name.
  * "Add another" goes back to the list with everyone picked. The notes are not focused on open: the
  * keyboard would cover the button.
+ *
+ * Once the server has it the popup changes in place, for a moment: a dotted thread leaves Agrim and
+ * stops halfway to Priya, "Sent to Priya", and what comes next. Then it closes by itself.
  */
 export function IntroducePopup({ m }: { m: IntroduceModel }) {
   const theme = useTheme();
   const { space } = theme;
-  const only = m.notes.length === 1 ? m.notes[0] : null;
+  const { sent } = m;
+  const only = m.notes.length === 1;
+  const people = sent?.people ?? (only ? m.notes : []);
   return (
     <Popup
       visible={m.open}
       onClose={m.close}
-      title={m.title}
-      // "Remove" goes away with its person: focus goes back to the start.
-      focusKey={m.notes.map((n) => n.id).join()}
+      title={sent?.title ?? m.title}
+      // "Remove" goes away with its person, the form with the answer: focus goes back to the start.
+      focusKey={sent ? 'sent' : m.notes.map((n) => n.id).join()}
       header={
-        only ? (
-          <JoinedFaces
-            first={{ face: m.requester.face, name: m.requester.firstName }}
-            second={{ face: only.face, name: only.firstName }}
-            seed={only.id}
-            size="md"
-            style={{ marginBottom: space[4] }}
-          />
+        people.length > 0 ? (
+          <AskingFaces asker={m.requester.face} people={people.map((p) => p.face)} seed={m.requester.id} sent={sent !== null} />
         ) : undefined
       }
       actions={
-        <>
-          <Button label={m.confirmLabel} block haptic disabled={!m.canConfirm} onPress={m.confirm} />
-          {m.another ? <Button label={m.another.label} variant="tonal" block onPress={m.another.onPress} /> : null}
-        </>
+        sent ? undefined : (
+          <>
+            <Button label={m.confirmLabel} block haptic loading={m.sending} disabled={!m.canConfirm && !m.sending} onPress={m.confirm} />
+            {m.another ? <Button label={m.another.label} variant="tonal" block disabled={m.sending} onPress={m.another.onPress} /> : null}
+          </>
+        )
       }
     >
       <Text variant="body" color="onSurfaceVariant" style={{ marginTop: space[2] }}>
-        {m.body}
+        {sent?.body ?? m.body}
       </Text>
-      <View style={{ marginTop: space[5], marginBottom: space[6], gap: space[5] }}>
-        {m.notes.map((n) => (
-          <Note key={n.id} n={n} named={!only} maxLength={m.maxLength} />
-        ))}
-      </View>
+      {sent ? null : (
+        <View style={{ marginTop: space[5], marginBottom: space[6], gap: space[5] }}>
+          {m.notes.map((n) => (
+            <Note key={n.id} n={n} named={!only} maxLength={m.maxLength} />
+          ))}
+        </View>
+      )}
     </Popup>
   );
 }

@@ -101,6 +101,7 @@ function heardOfOne(celebrate: boolean) {
 }
 // This one opens the popup itself (connected.ts).
 appEvents.connected.on(({ source, outcome }) => {
+  arrivalStore.set(false);
   if (source === 'notification' && outcome !== 'already') heardOfOne(false);
 });
 appEvents.linkYes.on(() => heardOfOne(true));

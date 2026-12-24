@@ -4,6 +4,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 
 import { useToast } from '@/components';
+import { useSession } from '@/features/auth/session';
+import type { NextStep } from '@/lib/api.types';
 import { api } from '@/lib/backend';
 import { errorText } from '@/lib/errors';
 import { tidy } from '@/lib/format';
@@ -14,31 +16,40 @@ import { canSendThanks, MAX_THANKS, thankCopy, type Thankable } from './madeMode
 import { useOpenThanksQuery } from './queries';
 import { useResetWhenBack } from './useResetWhenBack';
 
-export function useThank(thanks: Thankable, onClose: () => void) {
+/** `leaves`: the popup lets the words go, and calls back when they are with Sam. It closes then. */
+export function useThank(thanks: Thankable, onClose: () => void, leaves: (arrived: () => void) => void) {
   const client = useQueryClient();
   const toast = useToast();
+  const { profile } = useSession();
   const copy = thankCopy(thanks);
   const [text, setText] = useState(copy.draft);
   const busy = useRef(false);
   const settled = () => {
-    void client.invalidateQueries({ queryKey: queryKeys.openThanks });
+    // The step that asked is done: it does not come back for the time a fresh one takes.
+    client.setQueryData<NextStep | null>(queryKeys.nextStep, (step) =>
+      step?.kind === 'thanks' && step.conversation_id === thanks.conversation_id ? null : step,
+    );
     void client.invalidateQueries({ queryKey: queryKeys.nextStep });
+    void client.invalidateQueries({ queryKey: queryKeys.openThanks });
   };
   const send = useMutation({
     mutationFn: () => api.thankIntroducer(thanks.conversation_id, tidy(text)),
     onSuccess: ({ conversation_id }) => {
-      haptics.success();
-      settled();
+      haptics.light();
       void client.invalidateQueries({ queryKey: queryKeys.chats });
       void client.invalidateQueries({ queryKey: queryKeys.messages(conversation_id) });
-      toast.show(copy.sent);
-      onClose();
+      toast.say(copy.sent);
+      leaves(() => {
+        settled();
+        onClose();
+      });
     },
     onSettled: () => (busy.current = false),
   });
   useResetWhenBack(send);
   return {
     copy,
+    myFace: profile?.avatar ?? 0,
     text,
     setText: (next: string) => {
       setText(next);
@@ -48,15 +59,16 @@ export function useThank(thanks: Thankable, onClose: () => void) {
     maxLength: MAX_THANKS,
     canSend: canSendThanks(text),
     sending: send.isPending,
+    sent: send.isSuccess,
     error: send.isError ? errorText(send.error, 'thank') : null,
     send: () => {
-      if (busy.current || !canSendThanks(text)) return;
+      if (busy.current || send.isSuccess || !canSendThanks(text)) return;
       busy.current = true;
       send.mutate();
     },
     notNow: () => {
       onClose();
-      // A failure only means that it may be asked once more.
+      // The step on Network comes back when this failed: it may ask once more.
       if (thanks.ask_now) void api.dismissThanks(thanks.conversation_id).then(settled, () => undefined);
     },
   };

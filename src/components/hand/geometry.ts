@@ -56,6 +56,46 @@ export function threadThrough(beads: readonly Point[], seed: string): Stroke[] {
   });
 }
 
+/** The two threads of a tie, the loop that closes its knot, and the three ink ticks over it. */
+export type Tie = { left: Stroke; right: Stroke; loop: Stroke; ticks: Stroke[] };
+
+/** The loop of a tie from its crossing back to it: up on the right, over the top, down on the left. Of its width and height. */
+const LOOP: readonly Point[] = [[0, 0], [0.78, 0.3], [1, 0.58], [0.64, 0.88], [0, 1], [-0.64, 0.88], [-1, 0.58], [-0.78, 0.3], [0, 0]];
+
+/**
+ * Two people tied: one thread leaves (0, 0) and one leaves (`across`, 0). They meet halfway, where
+ * the line runs on into one loop and out again: the knot of the introduction icon, drawn large. It
+ * hangs a little under the straight line, as a thread does, and stands over its crossing. The strokes
+ * join without a corner. The same seed ties the same knot.
+ */
+export function tie(across: number, seed: string): Tie {
+  const [cx, cy] = [across / 2 + 3 * sway(seed, 'x'), 7 + 2 * sway(seed, 'y')];
+  const wide = 17 * (1 + 0.1 * sway(seed, 'wide'));
+  const high = 40 * (1 + 0.06 * sway(seed, 'high'));
+  const lean = 4 * sway(seed, 'lean');
+  const loop = LOOP.flatMap(([x, y]) => [cx + x * wide + y * lean, cy - y * high]);
+  const side = (from: number, dir: 1 | -1) => {
+    const dip = 6 + 4 * hash01(seed, `dip${dir}`);
+    return [from, 0, from + dir * across * 0.24, dip, cx - dir * wide * 1.15, cy + 6 + 1.5 * sway(seed, `low${dir}`), cx, cy];
+  };
+  const [left, right] = [side(0, 1), side(across, -1)];
+  const [topX, topY] = [cx + lean, cy - high];
+  const tick = (i: -1 | 0 | 1): Stroke => {
+    const angle = 0.72 * i + 0.09 * sway(seed, `tick${i}`);
+    const [dx, dy] = [Math.sin(angle), -Math.cos(angle)];
+    // Measured from the middle of the loop's round head.
+    const [from, to] = [wide + 8, wide + 17 + 2.5 * sway(seed, `long${i}`)];
+    const y = topY + wide;
+    return { d: openCurve([topX + from * dx, y + from * dy, topX + to * dx, y + to * dy]), length: Math.ceil(to - from) + 1 };
+  };
+  return {
+    left: { d: openCurve(left, undefined, undefined, loop[2], loop[3]), length: strokeLength(left) },
+    right: { d: openCurve(right, undefined, undefined, loop[14], loop[15]), length: strokeLength(right) },
+    loop: { d: openCurve(loop, left[4], left[5], right[4], right[5]), length: strokeLength(loop) },
+    ticks: [tick(-1), tick(0), tick(1)],
+  };
+}
+
 /** How far below its last bead the loose end of a thread reaches. */
 export const LOOSE_END = 40;
 

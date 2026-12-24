@@ -1,13 +1,15 @@
-// The two things to press on the bloom: a person at a petal's tip, and You at the heart. Tap to
-// open, drag to pull.
+// The faces of the map: a person at the end of their thread, and You at the heart. Tap to open, drag
+// to pull.
 import { memo, useCallback, useMemo, type Ref } from 'react';
 import { Platform, StyleSheet, View, type AccessibilityActionEvent } from 'react-native';
 import {
   GestureDetector,
+  PointerType,
   useCompetingGestures,
   usePanGesture,
   useTapGesture,
   type PanGestureActiveEvent,
+  type TapGestureActiveEvent,
 } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -17,8 +19,10 @@ import { radius, type Theme } from '@/theme';
 
 import { Avatar, avatarSizes } from '../Avatar';
 import { Text } from '../Text';
+import { faceAt, type Glide } from './arrival';
 import { PULL_LIMIT, softLimit, softLimitInverse, TAP_SLOP } from './geometry';
 import { GlowRing } from './GlowRing';
+import type { IdleClock } from './idle';
 import { releasePull, type Pull } from './pull';
 import { helpLine, type NodeSize } from './sizes';
 import type { NetworkPerson, ViewRef } from './types';
@@ -36,8 +40,11 @@ const ACTIVATE = [{ name: 'activate' as const }];
  */
 const ME_HIT_SLOP = 12;
 
+/** On web the gesture also answers to Enter and Space, which the button's own click brings already. */
+const byHand = (e: TapGestureActiveEvent) => e.pointerType !== PointerType.KEY;
+
 /**
- * The drag that pulls a petal or You: it follows the finger through the soft limit and,
+ * The drag that pulls a person or You: it follows the finger through the soft limit and,
  * on release, springs home (pull.ts) with a light haptic. Starts after TAP_SLOP of
  * movement; less than that is a tap.
  */
@@ -85,7 +92,10 @@ function usePullGesture(pull: Pull, reduceMotion: boolean) {
   return usePanGesture(panConfig);
 }
 
-/** A face and first name at a petal tip: tap to open, drag to pull the petal. */
+/**
+ * A face and its first name: tap to open, drag to pull it along on its thread. One that takes its
+ * place just now (`glide`, at `scene` ms) springs to its size, and then its name fades in.
+ */
 export const PetalNode = memo(function PetalNode({
   index,
   person,
@@ -93,6 +103,8 @@ export const PetalNode = memo(function PetalNode({
   cy,
   live,
   rest,
+  glide,
+  scene,
   pull,
   reduceMotion,
   node,
@@ -105,6 +117,8 @@ export const PetalNode = memo(function PetalNode({
   cy: number;
   live: SharedValue<number[]>;
   rest: number[];
+  glide?: Glide;
+  scene: SharedValue<number>;
   pull: Pull;
   reduceMotion: boolean;
   node: NodeSize;
@@ -116,20 +130,24 @@ export const PetalNode = memo(function PetalNode({
   const { id, firstName } = person;
   const line = helpLine(person.helps, node);
 
-  // The node is centred on the petal tip, as .mf-bloom-node (translate -50%, -50%). The
-  // tip is the heart (with You's pull, the last two numbers of the frame) plus the axis.
+  // Centred on the person's point, as .mf-bloom-node (translate -50%, -50%): the heart (with
+  // your own way from it, the last two numbers) plus the way to them.
   const size = rest.length;
   const position = useAnimatedStyle(() => {
     const now = live.get();
     const l = now.length === size ? now : rest;
     const k = size - 2;
+    const face = faceAt(glide, index, scene.get());
     return {
+      opacity: face.opacity,
       transform: [
-        { translateX: cx + l[k] + l[index * 4] - boxW / 2 },
-        { translateY: cy + l[k + 1] + l[index * 4 + 1] - boxH / 2 },
+        { translateX: cx + l[k] + l[index * 2] - boxW / 2 },
+        { translateY: cy + l[k + 1] + l[index * 2 + 1] - boxH / 2 },
+        { scale: face.scale },
       ],
     };
   });
+  const words = useAnimatedStyle(() => ({ opacity: faceAt(glide, index, scene.get()).name }));
 
   const pan = usePullGesture(pull, reduceMotion);
 
@@ -137,7 +155,9 @@ export const PetalNode = memo(function PetalNode({
     () => ({
       maxDistance: TAP_SLOP,
       runOnJS: true,
-      onActivate: () => onPress(id),
+      onActivate: (e: TapGestureActiveEvent) => {
+        if (byHand(e)) onPress(id);
+      },
     }),
     [onPress, id],
   );
@@ -180,14 +200,17 @@ export const PetalNode = memo(function PetalNode({
           {...webProps}
         >
           <Avatar face={person.face} size={node.face} halo="bloom" />
-          <View
-            style={{
-              maxWidth: node.maxNameWidth + node.namePadX * 2,
-              paddingHorizontal: node.namePadX,
-              paddingVertical: 1,
-              borderRadius: line ? theme.radius.md : theme.radius.pill,
-              backgroundColor: theme.colors.surface,
-            }}
+          <Animated.View
+            style={[
+              {
+                maxWidth: node.maxNameWidth + node.namePadX * 2,
+                paddingHorizontal: node.namePadX,
+                paddingVertical: 1,
+                borderRadius: line ? theme.radius.md : theme.radius.pill,
+                backgroundColor: theme.colors.surface,
+              },
+              words,
+            ]}
           >
             <Text variant={node.name} align="center" numberOfLines={1}>
               {firstName}
@@ -197,7 +220,7 @@ export const PetalNode = memo(function PetalNode({
                 {line}
               </Text>
             ) : null}
-          </View>
+          </Animated.View>
         </View>
       </GestureDetector>
     </Animated.View>
@@ -220,7 +243,7 @@ export const MeNode = memo(function MeNode({
   rest,
   pull,
   reduceMotion,
-  glow,
+  idle,
   onPress,
 }: {
   meRef?: Ref<ViewRef>;
@@ -231,8 +254,7 @@ export const MeNode = memo(function MeNode({
   rest: number[];
   pull: Pull;
   reduceMotion: boolean;
-  /** Whether the glow ring moves (focused, not paused, Reduce Motion off). */
-  glow: boolean;
+  idle: IdleClock;
   onPress: () => void;
 }) {
   const half = avatarSizes.me / 2;
@@ -248,7 +270,8 @@ export const MeNode = memo(function MeNode({
     () => ({
       maxDistance: TAP_SLOP,
       runOnJS: true,
-      onActivate: () => {
+      onActivate: (e: TapGestureActiveEvent) => {
+        if (!byHand(e)) return;
         haptics.light();
         onPress();
       },
@@ -300,7 +323,7 @@ export const MeNode = memo(function MeNode({
           >
             {/* A zero-size anchor on the face's corner: the glow draws round the face, behind it, over the target's padding. */}
             <View style={styles.meRingAnchor}>
-              <GlowRing size={avatarSizes.me} animate={glow} />
+              <GlowRing size={avatarSizes.me} idle={idle} />
             </View>
             <Avatar face={face} size="me" />
           </View>

@@ -17,6 +17,14 @@ describe('our story', () => {
     expect(lines([fact('met', '2026-12-05T14:00:00Z')])).toEqual([['Met in person', 'Today', false]]);
   });
 
+  it('says "by link" for a code opened as a link, and "in person" on the day the two really met', () => {
+    const link: StoryFact = { ...fact('met', '2026-10-01T10:00:00Z'), how: 'link' };
+    expect(lines([link])).toEqual([['Connected by link', 'Oct 1', false]]);
+    const met = [fact('met_again', '2026-10-09T10:00:00Z'), fact('met_again', '2026-11-20T10:00:00Z')].map((f) => ({ ...f, how: 'scan' as const }));
+    expect(lines([link, ...met]).map((l) => l[0])).toEqual(['Connected by link', 'Met in person', 'Met again']);
+    for (const how of ['scan', 'bump', null] as const) expect(lines([{ ...link, how }, ...met]).map((l) => l[0])).toEqual(['Met in person', 'Met again', 'Met again']);
+  });
+
   it('starts dotted when we were introduced first, and says who did it only when they are known', () => {
     const facts = [fact('introduced_by', '2026-10-03T10:00:00Z', sam), fact('met', '2026-11-12T10:00:00Z')];
     expect(lines(facts, { name: 'Priya' })).toEqual([

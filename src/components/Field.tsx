@@ -240,6 +240,9 @@ export function Field({
           {...explained(message ? messageId : undefined, wrong)}
           placeholder={placeholder}
           placeholderTextColor={theme.colors.onSurfaceVariant}
+          // Android draws both in its own teal otherwise.
+          cursorColor={theme.colors[textColor]}
+          selectionHandleColor={theme.colors[textColor]}
           multiline={multiline}
           maxLength={maxLength}
           autoFocus={autoFocus}

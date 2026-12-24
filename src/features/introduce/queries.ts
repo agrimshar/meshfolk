@@ -15,10 +15,15 @@ export function useOffersQuery() {
   return useQuery({ queryKey: queryKeys.inboxIntroductions, queryFn: () => api.getInboxIntroductions(), enabled: status === 'ready' });
 }
 
-/** get_introductions(): the introductions I made, with the thanks. */
-export function useIntroductionsQuery() {
+/** get_introductions(): the introductions I made, with the thanks. `fresh`: read again each time its screen opens. */
+export function useIntroductionsQuery(fresh = false) {
   const { status } = useSession();
-  return useQuery({ queryKey: queryKeys.introductions, queryFn: () => api.getIntroductions(), enabled: status === 'ready' });
+  return useQuery({
+    queryKey: queryKeys.introductions,
+    queryFn: () => api.getIntroductions(),
+    enabled: status === 'ready',
+    refetchOnMount: fresh ? 'always' : true,
+  });
 }
 
 /** get_open_thanks(): the introductions I can still say thank you for. */

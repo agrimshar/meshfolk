@@ -19,9 +19,11 @@
 //                    openAsked(row) (after a yes the chat, else the popup), askElse(id),
 //                    keepLooking, addSomeone(id),
 //                    past ({ label, open() } or null) }.
-// popup              'help' | 'pass' | 'notNow' | 'request', each with its requestId: AnswerPopups.
+// popup              'help' | 'pass' | 'notNow' | 'request', each with its requestId, and 'menu' (More on
+//                    a card: people), 'report' and 'block' (person): AnswerPopups. openPopup(popup)
+//                    goes from the menu to one of them.
 // ────────────────────────────────────────────────────────────────────────────────────────
-import { onlineManager, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -32,13 +34,13 @@ import { useChatsQuery } from '@/features/chat/queries';
 import { useOfferSummary } from '@/features/introduce/queries';
 import { useNetworkQuery } from '@/features/network/queries';
 import { errorText } from '@/lib/errors';
-import { hapticOutcome } from '@/lib/haptics';
 import { nav, routes } from '@/lib/nav';
 import { offlineKeys } from '@/lib/offlineQueue';
 import { useIsOnline } from '@/lib/online';
 import { useStore } from '@/lib/store';
 
 import {
+  cardPeople,
   chooseSegment,
   deadlines,
   inboxCopy,
@@ -46,13 +48,13 @@ import {
   sectionRequests,
   startVisit,
   type AskedRowVM,
+  type CardPerson,
   type CardVM,
   type CompactRowVM,
   type IntroducedRowVM,
   type Segment,
   type SegmentChoice,
 } from './model';
-import { markMomentSeen } from './moment/store';
 import type { RespondVariables } from './offline';
 import { closedNoticeStore, isAnswerMutation, useFailedAnswers, useInboxQuery, usePastQuery, usePendingAnswers, usePeopleReady } from './queries';
 import { useClock } from './useClock';
@@ -69,7 +71,10 @@ export function useInboxHasNew(): boolean {
   return inboxDots(inbox.data, chats.data, pending).any || offers.needsAnswer;
 }
 
-export type InboxPopup = { kind: 'help' | 'pass' | 'notNow' | 'request'; requestId: string };
+export type InboxPopup =
+  | { kind: 'help' | 'pass' | 'notNow' | 'request'; requestId: string }
+  | { kind: 'menu'; requestId: string; people: CardPerson[] }
+  | { kind: 'report' | 'block'; requestId: string; person: CardPerson };
 
 export type InboxModel = {
   title: string;
@@ -97,6 +102,7 @@ export type InboxModel = {
     past: { label: string; open: () => void } | null;
   };
   popup: InboxPopup | null;
+  openPopup: (popup: InboxPopup) => void;
   closePopup: () => void;
 };
 
@@ -262,11 +268,12 @@ export function useInbox(): InboxModel {
       past: hasPast ? { label: inboxCopy.pastRequests, open: () => nav.push(routes.pastRequests) } : null,
     },
     popup,
+    openPopup: setPopup,
     closePopup: () => setPopup(null),
   };
 }
 
-/** "Meet Agrim": no confirm. Online it lands in the new chat; from the queue it is told as a moment. */
+/** "Meet Agrim": no confirm. The moment tells what opened, and leads to the chat (moment/useMoment.ts). */
 function useSayYes(): (requestId: string) => void {
   const respond = useMutation<{ conversation_id: string | null }, unknown, RespondVariables>({
     mutationKey: offlineKeys.respondToIntro,
@@ -276,16 +283,8 @@ function useSayYes(): (requestId: string) => void {
   return (requestId) => {
     if (sending.current === requestId) return;
     sending.current = requestId;
-    const wasOnline = onlineManager.isOnline();
-    const done = hapticOutcome('success');
     void respond
       .mutateAsync({ request_id: requestId, accept: true })
-      .then((data) => {
-        done();
-        if (!wasOnline || !data.conversation_id) return;
-        markMomentSeen(data.conversation_id);
-        nav.push(routes.chat(data.conversation_id));
-      })
       // The Inbox notice says why (useFailedAnswers).
       .catch(() => undefined)
       .finally(() => {
@@ -298,9 +297,10 @@ function cardProps(
   card: CardVM,
   actions: { sayYes: (requestId: string) => void; open: (popup: InboxPopup) => void },
 ): RequestCardProps {
-  const open = (kind: InboxPopup['kind']) => () => actions.open({ kind, requestId: card.id });
+  const open = (kind: 'help' | 'pass' | 'notNow') => () => actions.open({ kind, requestId: card.id });
+  const onMore = () => actions.open({ kind: 'menu', requestId: card.id, people: cardPeople(card) });
   if (card.role === 'target') {
-    return { ...card, onMeet: () => actions.sayYes(card.id), onNotNow: open('notNow') };
+    return { ...card, onMore, onMeet: () => actions.sayYes(card.id), onNotNow: open('notNow') };
   }
-  return { ...card, onIntroduce: () => nav.push(routes.pick(card.id)), onHelp: open('help'), onPass: open('pass') };
+  return { ...card, onMore, onIntroduce: () => nav.push(routes.pick(card.id)), onHelp: open('help'), onPass: open('pass') };
 }

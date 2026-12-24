@@ -16,6 +16,7 @@ import { nextAsk, type LinkAskVM } from './askModel';
 import { unlockChime } from './chime';
 import { closeConnected, closeMetAgain, connectedStore, metAgainStore, showRedeemResult } from './connected';
 import type { ConnectedVM, MetAgainVM } from './model';
+import { useTie, type TieModel } from './useTie';
 
 /** Asks closed with X: they come back when the app is opened again. */
 const laterStore = createStore<string[]>([]);
@@ -25,7 +26,7 @@ export const askAgain = (id: string) => laterStore.set((ids) => ids.filter((othe
 type Chat = { onPress: () => void; pending: boolean; error: string | null };
 
 export type MeetPopup =
-  | { kind: 'connected'; person: ConnectedVM; sayHello: Chat; close: () => void }
+  | { kind: 'connected'; person: ConnectedVM; tie: TieModel | null; sayHello: Chat; close: () => void }
   | { kind: 'again'; person: MetAgainVM; message: Chat; close: () => void }
   | {
       kind: 'ask';
@@ -36,6 +37,15 @@ export type MeetPopup =
       answer: (yes: boolean) => void;
       /** X, or a tap beside it: no answer, ask me later. */
       later: () => void;
+      report: () => void;
+    }
+  | {
+      kind: 'report';
+      /** The id is the ask's: it names nobody (ReportPopup `linkAsk`). */
+      person: { id: string; firstName: string };
+      reported: () => void;
+      /** Without a report the ask comes back. With one it is over. */
+      close: () => void;
     };
 
 export type MeetPopupsModel = {
@@ -47,7 +57,7 @@ export type MeetPopupsModel = {
   overShown: () => void;
 };
 
-const keyOf = (popup: MeetPopup) => `${popup.kind}:${popup.kind === 'ask' ? popup.ask.id : popup.person.contactId}`;
+const keyOf = (popup: MeetPopup) => `${popup.kind}:${popup.kind === 'ask' ? popup.ask.id : popup.kind === 'report' ? popup.person.id : popup.person.contactId}`;
 
 /**
  * What comes up by itself, over any screen, one at a time: the celebration first, then "Good to see
@@ -61,6 +71,7 @@ export function useMeetPopups({ harness = false }: { harness?: boolean } = {}): 
   const here = status === 'ready' && dev === harness;
   const connected = useStore(connectedStore);
   const again = useStore(metAgainStore);
+  const tie = useTie(connected);
   const chat = useOpenDirectChat();
   const asks = useLinkAsks(here);
 
@@ -78,11 +89,12 @@ export function useMeetPopups({ harness = false }: { harness?: boolean } = {}): 
   if (!here) next = null;
   else if (connected) {
     const close = closing(closeConnected);
-    next = { kind: 'connected', person: connected, sayHello: chatWith(connected.contactId, close), close };
+    next = { kind: 'connected', person: connected, tie, sayHello: chatWith(connected.contactId, close), close };
   } else if (again) {
     const close = closing(closeMetAgain);
     next = { kind: 'again', person: again, message: chatWith(again.contactId, close), close };
-  } else if (asks.ask) next = { kind: 'ask', ask: asks.ask, pending: asks.pending, error: asks.error, answer: asks.answer, later: asks.later };
+  } else if (asks.reporting) next = { kind: 'report', person: asks.reporting, reported: asks.reported, close: asks.reportClosed };
+  else if (asks.ask) next = { kind: 'ask', ask: asks.ask, pending: asks.pending, error: asks.error, answer: asks.answer, later: asks.later, report: asks.report };
 
   // Its turn comes when no popup of a screen is open, and it keeps the turn until it closes.
   const blocked = useScreenPopupOpen();
@@ -98,6 +110,8 @@ function useLinkAsks(enabled: boolean) {
   const [sending, setSending] = useState<{ id: string; yes: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  const [reporting, setReporting] = useState<{ id: string; firstName: string } | null>(null);
+  if (!enabled && reporting) setReporting(null);
   const query = useQuery({ queryKey: queryKeys.linkAsks, queryFn: () => api.getLinkAsks(), enabled });
   const [showing, setShowing] = useState<string | null>(null);
   const ask = enabled ? nextAsk(query.data ?? [], later, new Date(), showing) : null;
@@ -149,6 +163,20 @@ function useLinkAsks(enabled: boolean) {
       setError(null);
       laterStore.set((ids) => [...ids, ask.id]);
     },
+    report: () => {
+      if (!ask || sending) return;
+      setError(null);
+      setReporting({ id: ask.id, firstName: ask.firstName });
+    },
+    reporting,
+    /** Nobody says yes after a report. As after every no they hear nothing; a block has ended it already. */
+    reported: () => {
+      if (!reporting) return;
+      const { id } = reporting;
+      drop(id);
+      api.answerLinkAsk(id, false).then(() => drop(id), () => undefined);
+    },
+    reportClosed: () => setReporting(null),
     over,
     overShown: () => setOver(null),
   };

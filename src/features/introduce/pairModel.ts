@@ -23,12 +23,12 @@ export const pairCopy = {
   pickHint: 'Pick two people who would get along. You write one line to each.',
   pickSecond: (name: string) => `Who should ${name} meet?`,
   fallbackTitle: 'Introduce two people',
-  placeholder: 'Find by name, tag or note',
+  placeholder: 'Find by name, tag or private line',
   /** At large text the other one is cut. */
   placeholderShort: 'Find someone',
-  searchLabel: 'Find someone by name, tag or your note about them',
-  noMatch: 'Nothing in names, tags or your notes.',
-  private: 'Only you see your notes.',
+  searchLabel: 'Find someone by name, tag or your private line about them',
+  noMatch: 'Nothing in names, tags or your private lines.',
+  private: 'Only you see your private lines.',
   /** These two wait already: neither of them has to have heard of the other yet. */
   waiting: 'Already asked.',
 
@@ -100,7 +100,7 @@ export function partnerSections(input: {
       line,
       note: c.note,
       held,
-      accessibilityLabel: sentences([c.first_name, line, c.note ? `Your note: ${c.note}` : '', held ?? '']),
+      accessibilityLabel: sentences([c.first_name, line, c.note ? `Your private line: ${c.note}` : '', held ?? '']),
     };
   });
   return [{ key: query.trim() ? 'found' : 'everyone', title: null, rows }];

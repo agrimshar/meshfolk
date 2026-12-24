@@ -1,12 +1,12 @@
 import { useRef, useState } from 'react';
 import { View } from 'react-native';
 
-import { Avatar, AvatarStack, Card, CoveredFace, PersonRow, SectionLabel, useTitleFocus, type TitleFocus } from '@/components';
+import { Avatar, Card, CoveredFace, PersonRow, SectionLabel, useTitleFocus, type TitleFocus } from '@/components';
 import { useTheme } from '@/theme';
 
 import { sentences } from '../inbox/model';
 import { OfferCard } from './OfferCard';
-import type { OfferVM, UnderwayRowVM } from './offerModel';
+import type { OfferVM } from './offerModel';
 import { offerCopy } from './offerModel';
 import { OfferPopups } from './popups/OfferPopups';
 import { useOffers, useOffersUnderway } from './useOffers';
@@ -72,14 +72,31 @@ export function OffersToAnswer({ after, scrollTo }: { after: boolean; scrollTo: 
   );
 }
 
-/** The ones I said yes to, and the ones I made. They only wait, so nothing opens. */
+/**
+ * "Someone to meet": the ones I said yes to. They only wait, so nothing opens. Those I introduced
+ * stand in "You introduced", with the ones I introduced for an ask (RequestsSegment).
+ */
 export function OffersUnderway() {
-  const { toMeet, made } = useOffersUnderway();
+  const { toMeet } = useOffersUnderway();
+  if (toMeet.length === 0) return null;
   return (
-    <>
-      <Underway title={offerCopy.toMeet} rows={toMeet} />
-      <Underway title={offerCopy.youIntroduced} rows={made} />
-    </>
+    <View>
+      <SectionLabel text={offerCopy.toMeet} spacing="list" />
+      <Card padding="rows">
+        {toMeet.map((row, index) => (
+          <PersonRow
+            key={row.id}
+            first={index === 0}
+            // Who it is, nobody knows yet.
+            leading={<CoveredFace size="md" />}
+            title={row.title}
+            subtitle={row.line}
+            subtitleLines={2}
+            accessibilityLabel={row.accessibilityLabel}
+          />
+        ))}
+      </Card>
+    </View>
   );
 }
 
@@ -90,27 +107,5 @@ function WholeCard({ offer, quiet, m, titleFocus }: { offer: OfferVM; quiet: boo
       titleFocus={titleFocus}
       answer={{ quiet, onYes: () => m.yes(offer.id), onNotNow: () => m.open('notNow', offer), onMore: () => m.open('menu', offer) }}
     />
-  );
-}
-
-function Underway({ title, rows }: { title: string; rows: readonly UnderwayRowVM[] }) {
-  if (rows.length === 0) return null;
-  return (
-    <View>
-      <SectionLabel text={title} spacing="list" />
-      <Card padding="rows">
-        {rows.map((row, index) => (
-          <PersonRow
-            key={row.id}
-            first={index === 0}
-            leading={row.faces.length > 0 ? <AvatarStack faces={row.faces} /> : <CoveredFace size="md" />}
-            title={row.title}
-            subtitle={row.line}
-            subtitleLines={2}
-            accessibilityLabel={row.accessibilityLabel}
-          />
-        ))}
-      </Card>
-    </View>
   );
 }

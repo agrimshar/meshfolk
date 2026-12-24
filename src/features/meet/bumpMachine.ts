@@ -3,7 +3,8 @@
 //
 // idle -> armed (10 s) -> finding (the jolt: 3 s) -> sign (both phones show one picture and number:
 // 30 s) -> agreed (I said "Same picture" and wait for the other) -> met, or back with one line:
-// miss (nobody, or one of us said "Different": the same words, and nobody is told which), late (the
+// miss (nobody, or one of us said "Different": the same words, and nobody is told which), unclear (a
+// miss while more than two phones were bumped at that moment: a code says whom I mean), late (the
 // 30 seconds went by) or limited (too many bumps).
 //
 // What a person feels: light when armed, heavy at the jolt (this phone's own sensor, before any
@@ -30,7 +31,7 @@ const LATE_FROM_MS = 25_000;
 /** While the picture shows, ask this often what the other phone said. */
 export const SIGN_POLL_MS = 1_500;
 
-export type BumpStage = 'idle' | 'armed' | 'finding' | 'sign' | 'agreed' | 'miss' | 'late' | 'limited';
+export type BumpStage = 'idle' | 'armed' | 'finding' | 'sign' | 'agreed' | 'miss' | 'unclear' | 'late' | 'limited';
 
 export type BumpIO = {
   connect: () => Promise<BumpResult>;
@@ -59,6 +60,8 @@ export function createBumpMachine(io: BumpIO) {
   let shownAt = 0;
   /** One number for each bump: an answer to an older one is dropped. */
   let bump = 0;
+  /** The server saw more than two phones bumped at the moment of this one. */
+  let crowd = false;
 
   const away = () => !onScreen || !foreground;
   const deciding = () => stage === 'sign' || stage === 'agreed';
@@ -89,6 +92,7 @@ export function createBumpMachine(io: BumpIO) {
   function arm() {
     if (away() || stage === 'finding' || deciding()) return;
     bump += 1;
+    crowd = false;
     quiet();
     io.buzz('light');
     go('armed');
@@ -131,6 +135,7 @@ export function createBumpMachine(io: BumpIO) {
       if (stage === 'finding') show(mine, { id: result.pair_id, sign: result.sign });
       return;
     }
+    if ('unclear' in result) crowd = true;
     // Nobody yet, while finding. While the picture shows: the other person said "Different", or the time is over.
     if (deciding()) end(mine, io.now() - shownAt < LATE_FROM_MS ? 'miss' : 'late');
     else if (first && stage === 'finding') {
@@ -163,12 +168,12 @@ export function createBumpMachine(io: BumpIO) {
     }
     io.buzz('light');
     if (stage === 'finding') io.play('fade');
-    go(how);
+    go(how === 'miss' && crowd ? 'unclear' : how);
   }
 
   /** Meet left the screen, or the app the foreground. A bump that found someone goes on. */
   function leave() {
-    if (stage === 'armed' || stage === 'miss' || stage === 'late' || stage === 'limited') rest();
+    if (stage !== 'finding' && !deciding()) rest();
   }
 
   return {

@@ -148,6 +148,8 @@ export function Composer({ value, onChangeText, onSend, onTyping, autoFocus, foc
         }}
         placeholder="Message"
         placeholderTextColor={theme.colors.onSurfaceVariant}
+        cursorColor={theme.colors.onSurface}
+        selectionHandleColor={theme.colors.onSurface}
         accessibilityLabel="Message"
         multiline
         maxLength={2000}

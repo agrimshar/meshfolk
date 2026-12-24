@@ -1,10 +1,11 @@
 // Picking whom to introduce, and the words of the introduction. Pure.
 //
-// My private line about a person helps me choose. It is shown to me beside them and goes nowhere
-// else: never into the note they read, never to the AI that drafts it.
+// "Private line" is what only I read, "note" is what others read, on every screen. My private line
+// about a person helps me choose. It is shown to me beside them and goes nowhere else: never into
+// the note they read, never to the AI that drafts it.
 import { searchPeople } from '@/features/memory/search';
 import type { VouchCandidate } from '@/lib/api.types';
-import { joinNames } from '@/lib/format';
+import { joinNames, possessive } from '@/lib/format';
 import { formatTagLine } from '@/lib/tags';
 
 import { personVM, sentences, type PersonVM } from './model';
@@ -18,15 +19,17 @@ export const pickCopy = {
   /** Until the ask is read. */
   fallbackTitle: 'Who could help?',
   nobody: 'Nobody to introduce yet',
-  meet: 'Meet someone',
-  placeholder: 'Find by name, tag or note',
-  searchLabel: 'Find someone by name, tag or your note about them',
+  meet: 'Show my code',
+  placeholder: 'Find by name, tag or private line',
+  /** At large text, where the long one would be cut. */
+  placeholderShort: 'Find someone',
+  searchLabel: 'Find someone by name, tag or your private line about them',
   matches: 'May be able to help',
   others: 'Everyone else you met',
   everyone: 'Everyone you met',
   /** Under the list, when at least one person has a line. */
-  private: 'Only you see your notes.',
-  noMatch: 'Nothing in names, tags or your notes.',
+  private: 'Only you see your private lines.',
+  noMatch: 'Nothing in names, tags or your private lines.',
   done: 'Continue',
   gone: 'This ask is closed, or you already answered it.',
 } as const;
@@ -55,7 +58,7 @@ function pickRow(c: VouchCandidate): PickRowVM {
     line,
     note: c.note,
     held: null,
-    accessibilityLabel: sentences([c.first_name, line, c.note ? `Your note: ${c.note}` : '']),
+    accessibilityLabel: sentences([c.first_name, line, c.note ? `Your private line: ${c.note}` : '']),
   };
 }
 
@@ -76,15 +79,18 @@ export function pickSections(candidates: readonly VouchCandidate[], query: strin
   ];
 }
 
-/** The confirm: who will read what, and what a yes or a no does. */
+/**
+ * The confirm: who will read what, and what a yes or a no does. The note opens the chat of three, so
+ * the one it is about reads it too: said here, before it is sent.
+ */
 export function introduceCopy(requester: string, people: readonly string[]) {
   const names = joinNames(people);
   return {
     title: `Introduce ${requester} to ${names}?`,
     body:
       people.length > 1
-        ? `Each sees only your note to them and what ${requester} wrote. Every yes opens its own chat for three. If not, nobody is told.`
-        : `${names} sees your note and what ${requester} wrote. If ${names} says yes, a chat opens for the three of you. If not, nobody is told.`,
+        ? `Each sees ${possessive(requester)} name and picture, what ${requester} wrote and only their own note. Every yes opens a chat for three with that note in it, so ${requester} reads it too. If not, nobody is told.`
+        : `${names} sees ${possessive(requester)} name and picture, what ${requester} wrote and your note. If ${names} says yes, a chat for the three of you opens with your note, so ${requester} reads it too. If not, nobody is told.`,
     fieldLabel: (person: string) => `Your note to ${person}, drafted for you. Edit it freely.`,
     remove: (person: string) => `Remove ${person}`,
     confirm: `Introduce ${requester}`,
@@ -97,6 +103,14 @@ export function fallbackNote(requester: string, person: string): string {
   return `${person}, meet ${requester}. We met in person, and I think you two should talk.`;
 }
 
-export function sentToast(people: readonly string[], online: boolean): string {
-  return online ? `Sent. Waiting for ${joinNames(people)}.` : "Saved. It sends when you're back online.";
+/** The confirm, once the server has it: what stands in it for a moment, and what a screen reader hears. */
+export function sentCopy(people: readonly string[]) {
+  const who = people.length === 1 ? people[0] : 'someone';
+  return {
+    title: `Sent to ${joinNames(people)}`,
+    body: `You'll hear ${people.length === 1 ? 'if' : 'when'} ${who} says yes. If not, nobody is told.`,
+  };
 }
+
+/** Without a network. */
+export const savedToast = "Saved. It sends when you're back online.";

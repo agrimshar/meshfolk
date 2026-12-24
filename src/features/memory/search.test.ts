@@ -40,6 +40,11 @@ describe('searchPeople', () => {
     expect(find('mark')).toEqual(['Noor note']);
     expect(find('arket')).toEqual([]);
   });
+  it('reads what they wrote about themselves, where it is known, after their tags', () => {
+    const lee = { ...person('Lee', ['bikes']), sentence: 'I build cargo bikes and teach welding' };
+    expect(searchPeople([{ ...person('Ana'), sentence: null }, lee, person('Kim', ['welding'])], 'weld').map((f) => `${f.person.first_name} ${f.in}`)).toEqual(['Kim tag', 'Lee sentence']);
+    expect(searchPeople([lee], 'lee cargo')[0]?.in).toBe('sentence');
+  });
   it('gives everybody for no words', () => expect(searchPeople(people, '  ')).toHaveLength(6));
   it('keeps marks of other scripts', () => {
     expect(searchPeople([person('क्षितिज', ['वेब-विकास'])], 'विकास')).toHaveLength(1);

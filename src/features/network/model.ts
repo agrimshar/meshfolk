@@ -1,11 +1,12 @@
 // Network, All people and search: copy and pure view models. Asking: askModel.ts.
-import { touches, type FoundIn } from '@/features/memory/search';
+import { meetCopy } from '@/features/meet/model';
+import { touches } from '@/features/memory/search';
 import type { DirectMatch, NetworkContact, SearchResult, ThroughMatch } from '@/lib/api.types';
-import { countPeople, joinNames, peopleCanHelp, tidy } from '@/lib/format';
-import { routes } from '@/lib/routes';
-import { formatTag, formatTagLine } from '@/lib/tags';
+import { countPeople, joinNames, tidy } from '@/lib/format';
+import { formatTag } from '@/lib/tags';
 
-import { MAX_ASK, type AskTarget } from './askModel';
+import { MAX_ASK, mayKnow, midSentence, type AskTarget } from './askModel';
+import { keptCopy } from './keptModel';
 
 export type { AskTarget } from './askModel';
 
@@ -15,15 +16,18 @@ export const networkCopy = {
   searchPlaceholder: 'What do you need help with?',
   /** Where the longer one would be cut: a narrow phone, large text. */
   searchPlaceholderShort: 'Ask for help…',
-  /** The avatar next to the title while I have met nobody. */
-  profileLabel: 'Your profile',
   allPeople: 'All people',
   /** Nobody met yet: the way to the first one, and an ask that can wait for them. */
   empty: {
-    title: 'Your people show up here once you meet',
+    // The last space does not break: on a narrow phone the second line is "goes here".
+    title: 'Your first person goes\u00a0here',
+    /** The same sentence as on Meet. */
+    body: meetCopy.firstSub,
+    /** On a short phone. */
+    bodyShort: meetCopy.firstSubShort,
     showCode: 'Show my code',
     write: "Write down what you're looking for",
-    kept: 'Asks you keep',
+    kept: keptCopy.title,
   },
   throughLabel: 'Through your connections',
   directLabel: 'Already connected',
@@ -32,17 +36,20 @@ export const networkCopy = {
   /** Nobody matches: never the end (docs/product.md, "An ask never hits a wall"). */
   noMatch: {
     title: 'No one matches yet',
-    body: 'Keep looking, and you hear when someone may be able to help.',
+    body: "Keep looking, and you'll hear when someone may be able to help.",
     askAnyone: 'Ask someone anyway',
     keep: 'Keep looking',
-    see: 'Asks you keep',
+    see: keptCopy.title,
     /** Once these words are kept, in place of the body; `until`: "Until Feb 22". */
-    keptUntil: (until: string) => `Kept ${until.replace(/^U/, 'u')}. You hear when someone may be able to help.`,
+    keptUntil: (until: string) => `${keptCopy.kept.slice(0, -1)}, ${until.replace(/^U/, 'u')}.`,
   },
+  /** Too many searches (rate_limited): the server rests, this phone still finds my own people. */
+  resting: { title: 'That is a lot of searching', body: 'Try again in a while. The people you know still show up as you type.' },
   cancel: 'Cancel',
-  aiLine: 'AI reads your ask and finds who in your network can help. Names stay private.',
+  /** True to supabase/functions/ai: it gets the words of the ask and a list of tags. Who fits, our own server finds. */
+  aiLine: 'AI finds the tags behind your ask. Names in your network stay private.',
   /** The same place for someone who has not said yes to AI. */
-  plainLine: 'First the people you know, then how many more they can introduce you to.',
+  plainLine: 'First the people you know, then who of them may know someone.',
   examples: ['Someone who knows fundraising', 'Feedback on a design', 'Help moving apartments'],
   /** Next to the matched chips while AI refines. */
   refining: 'Refining',
@@ -72,11 +79,24 @@ export const canSearch = (text: string) => isSearch(text) || isShortSearch(text)
 const EXAMPLE_MAX = 60;
 const EXAMPLES = 3;
 
-/** Example asks: up to two of my own from before, the newest first, then the fixed ones. Never what others know. */
-export function exampleAsks(mine: readonly string[]): string[] {
+const unlikeBefore = (ask: string, i: number, all: readonly string[]) => all.findIndex((o) => o.toLowerCase() === ask.toLowerCase()) === i;
+
+/**
+ * Example asks, those that find somebody first: "Help with product design", from the tags of the one I
+ * know best; up to two of my own from before (`mine`: those that found somebody, the newest first);
+ * then the fixed ones, first any that a connection's tags answer. Never what people I have not met know.
+ */
+export function exampleAsks(mine: readonly string[], contacts: readonly NetworkContact[] = []): string[] {
+  const tags = [...contacts].sort(byCloseness).flatMap((c) => c.tags.map(formatTag));
   const own = mine.map((ask) => tidy(ask).replace(/[.]$/, '')).filter((ask) => canSearch(ask) && ask.length <= EXAMPLE_MAX);
-  const all = [...own.filter((ask, i) => own.findIndex((o) => o.toLowerCase() === ask.toLowerCase()) === i).slice(0, 2), ...networkCopy.examples];
-  return all.filter((ask, i) => all.findIndex((o) => o.toLowerCase() === ask.toLowerCase()) === i).slice(0, EXAMPLES);
+  const answered = (ask: string) => Number(tags.some((tag) => touches(ask, tag)));
+  return [
+    ...tags.slice(0, 1).map((tag) => `Help with ${midSentence(tag)}`),
+    ...own.filter(unlikeBefore).slice(0, 2),
+    ...[...networkCopy.examples].sort((a, b) => answered(b) - answered(a)),
+  ]
+    .filter(unlikeBefore)
+    .slice(0, EXAMPLES);
 }
 
 /**
@@ -110,11 +130,13 @@ export const PETALS = 8;
 /** With so few people there is room for what each can help with. */
 const FEW = 3;
 
+const byCloseness = (a: NetworkContact, b: NetworkContact) => (a.closeness_rank ?? Infinity) - (b.closeness_rank ?? Infinity);
+
 /** Met contacts only, by closeness. Introduced contacts are never petals. */
 export function bloom(contacts: readonly NetworkContact[]): Bloom {
   const met = contacts
     .filter((c) => c.kind === 'met')
-    .sort((a, b) => (a.closeness_rank ?? Infinity) - (b.closeness_rank ?? Infinity))
+    .sort(byCloseness)
     .map((c, _, all): BloomPerson => ({
       id: c.id,
       firstName: c.first_name,
@@ -130,40 +152,6 @@ export const joinKey = ({ a, b }: { a: string; b: string }) => [a, b].sort().joi
 /** The threads on the map; those not in `seen` draw themselves. */
 export const threads = (made: readonly { a: string; b: string }[], seen: readonly string[]) =>
   made.map(({ a, b }) => ({ a, b, fresh: !seen.includes(joinKey({ a, b })) }));
-
-/** One person in All people or a search's "Already connected". */
-export type PersonRowVM = {
-  id: string;
-  firstName: string;
-  face: number;
-  /** Introduced, not met: the dashed ring (Avatar weakTie). */
-  weakTie: boolean;
-  /** Met: their tags, "Product design, Branding, Figma". Introduced: "Introduced by Sam". */
-  subtitle: string;
-  accessibilityLabel: string;
-  /** Where tapping the row (or the name) goes: /person/<id> or /intro/<id>. */
-  href: string;
-};
-
-function introducedLine(name: string | null): string | null {
-  return name ? `Introduced by ${name}` : null;
-}
-
-export function personRow(
-  p: Pick<NetworkContact, 'id' | 'first_name' | 'avatar' | 'tags' | 'kind' | 'introduced_by_name'>,
-): PersonRowVM {
-  const weakTie = p.kind === 'introduced';
-  const subtitle = (weakTie ? introducedLine(p.introduced_by_name) : null) ?? formatTagLine(p.tags);
-  return {
-    id: p.id,
-    firstName: p.first_name,
-    face: p.avatar,
-    weakTie,
-    subtitle,
-    accessibilityLabel: subtitle ? `${p.first_name}. ${subtitle}` : p.first_name,
-    href: weakTie ? routes.intro(p.id) : routes.person(p.id),
-  };
-}
 
 /** Why somebody is among the found: their tags that match, or else their first ones. Two at most, so the line is not cut off. */
 export function whyTags(tags: readonly string[], query: string, matched: readonly string[] = []): string[] {
@@ -206,57 +194,35 @@ export function mergeSearch(
   return { tags, direct, through };
 }
 
-/** "Through your connections": "Sam" over "1 person can help", and an "Ask Sam" pill. */
+/** "Through your connections": "Sam may know 3 people who can help", and "Ask Sam". */
 export type ThroughRowVM = {
   key: string;
   mutual: { id: string; firstName: string; face: number };
+  /** Said and shown: it names the person I ask, and never who or what stands behind them. */
   title: string;
-  subtitle: string;
-  askLabel: string;
-  accessibilityLabel: string;
+  /** How many covered faces are drawn: 1 to 3, however many there are. */
+  covered: number;
   askTarget: AskTarget;
-};
-
-/** "Already connected": name, why they are here, a "Message" button. */
-export type DirectRowVM = PersonRowVM & {
-  /** My own words get two lines; tags one. */
-  lines: 1 | 2;
-  messageLabel: string;
 };
 
 export type SearchVM = {
   chips: { tag: string; label: string }[];
   through: ThroughRowVM[];
-  direct: DirectRowVM[];
 };
 
-/** One of my people found on this phone, by name, tag or my line about them. */
-export type MineFound = { row: PersonRowVM & { lines: 1 | 2 }; in: FoundIn };
+const COVERED_MOST = 3;
 
-/** My own people first, as this phone found them, then those only the server's tags found. `ask`: the words in the field now. */
-export function searchVM(result: SearchResult | undefined, ask: string, mine: readonly MineFound[] = []): SearchVM {
-  const known = new Set(mine.map((m) => m.row.id));
-  const theirs = (result?.direct ?? []).filter((d) => !known.has(d.id));
+/** What the server found: the tags behind the ask, and whom to ask. My own people are findMine() in people.ts. `ask`: the words in the field now. */
+export function searchVM(result: SearchResult | undefined, ask: string): SearchVM {
   return {
     chips: (result?.tags ?? []).map((tag) => ({ tag, label: formatTag(tag) })),
-    direct: [
-      ...mine.map(({ row }) => ({ ...row, messageLabel: networkCopy.message })),
-      ...theirs.map((d) => ({
-        ...personRow({ ...d, tags: whyTags(d.tags, ask, d.matched_tags) }),
-        lines: 1 as const,
-        messageLabel: networkCopy.message,
-      })),
-    ],
     through: (result?.through ?? []).map((t) => {
-      const name = t.mutual.first_name;
-      const mutual = { id: t.mutual.id, firstName: name, face: t.mutual.avatar };
+      const mutual = { id: t.mutual.id, firstName: t.mutual.first_name, face: t.mutual.avatar };
       return {
-        key: t.mutual.id,
+        key: mutual.id,
         mutual,
-        title: name,
-        subtitle: peopleCanHelp(t.count),
-        askLabel: `Ask ${name}`,
-        accessibilityLabel: `${name} knows ${countPeople(t.count)} who can help.`,
+        title: `${mutual.firstName} ${mayKnow(t.count)}`,
+        covered: Math.min(t.count, COVERED_MOST),
         askTarget: { mutual, count: t.count, ask: tidy(ask), tags: [...(result?.tags ?? [])] },
       };
     }),
@@ -267,14 +233,10 @@ export function searchVM(result: SearchResult | undefined, ask: string, mine: re
 const named = (names: readonly string[]) => (names.length <= 3 ? joinNames(names) : countPeople(names.length));
 
 /** The results in one sentence, for a screen reader: who fits themselves, then whom to ask. */
-export function searchSpoken({ through, direct }: Pick<SearchVM, 'through' | 'direct'>): string {
+export function searchSpoken({ through, direct }: { through: readonly ThroughRowVM[]; direct: readonly { firstName: string }[] }): string {
   const [only, ...more] = through;
-  const ways = !only
-    ? ''
-    : more.length === 0
-      ? only.accessibilityLabel.replace(/\.$/, '')
-      : `${named(through.map((row) => row.title))} each know someone who can help`;
-  if (direct.length === 0) return ways ? `${ways}.` : `${networkCopy.noMatch.title}, but you can ask someone anyway or keep looking.`;
+  const ways = !only ? '' : more.length === 0 ? only.title : `${named(through.map((row) => row.mutual.firstName))} may each know someone who can help`;
+  if (direct.length === 0) return ways ? `${ways}.` : `${networkCopy.noMatch.title}. ${networkCopy.noMatch.body}`;
   const found = `Found ${named(direct.map((row) => row.firstName))}`;
   return ways ? `${found}, and ${ways}.` : `${found}.`;
 }

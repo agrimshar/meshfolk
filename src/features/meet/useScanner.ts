@@ -1,6 +1,6 @@
 import { useFocusEffect } from 'expo-router';
 import { setStatusBarStyle } from 'expo-status-bar';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
 import { useAnyPopupOpen } from '@/components/openPopups';
@@ -12,7 +12,9 @@ import { useTheme } from '@/theme';
 
 import { unlockChime } from './chime';
 import { noteMet, showRedeemResult } from './connected';
+import { createForeignWatch } from './foreignCode';
 import { meetCopy, parseConnectToken, scannedVM, type ScannedVM } from './model';
+import { useTie, type TieModel } from './useTie';
 
 /** After a code that did not work, the same code is not tried again for this long. */
 const SAME_CODE_MS = 5_000;
@@ -25,8 +27,10 @@ export type ScannerModel = {
   onBarcodeScanned: ((result: { data: string }) => void) | undefined;
   barcodeScannerSettings: { barcodeTypes: ['qr'] };
   hint: string;
-  /** Under the viewfinder: "It connects as soon as it reads." */
+  /** Under the viewfinder: "It connects as soon as it reads.", or that this code is not one of ours. */
   caption: string;
+  /** `caption` says that this code is not one of ours: it is news, so it is said, and shown where the caption had no room. */
+  foreign: boolean;
   /** "Show my code": back to Meet. */
   showMyCode: { label: string; onPress: () => void };
   /** The flashlight; null on the web. Off again whenever Scan loses focus. */
@@ -35,6 +39,8 @@ export type ScannerModel = {
   /** `met`: who it was, on a card over the camera, which stays open. */
   met: {
     person: ScannedVM;
+    /** The two of us, tied; null for someone I know already. */
+    tie: TieModel | null;
     next: { label: string; onPress: () => void };
     chat: { label: string; spoken: string; onPress: () => void; pending: boolean };
     error: string | null;
@@ -50,6 +56,10 @@ export function useScanner(): ScannerModel {
   const [torchOn, setTorchOn] = useState(false);
   const [met, setMet] = useState<ScannedVM | null>(null);
   const [problem, setProblem] = useState<ScannerModel['problem']>(null);
+  const [foreign, setForeign] = useState(false);
+  const [other] = useState(() => createForeignWatch(setForeign));
+  useEffect(() => other.clear, [other]);
+  const tie = useTie(met?.fresh ? met : null);
   const chat = useOpenDirectChat();
   const behindPopup = useAnyPopupOpen();
   // The camera reports the same code many times a second: a ref stops repeats at once.
@@ -71,17 +81,20 @@ export function useScanner(): ScannerModel {
         focused.current = false;
         setStatusBarStyle(appBarStyle);
         setTorchOn(false);
+        other.clear();
       };
-    }, [appBarStyle]),
+    }, [appBarStyle, other]),
   );
 
   const onScanned = useCallback(({ data }: { data: string }) => {
     if (busy.current || !focused.current) return;
     const token = parseConnectToken(data);
-    if (!token || used.current.has(token)) return; // Not a meshfolk code, or one that did its work.
+    if (!token) return other.saw(Date.now());
+    if (used.current.has(token)) return; // It did its work.
     const failed = lastFailed.current;
     if (failed && failed.token === token && Date.now() - failed.at < SAME_CODE_MS) return;
     busy.current = true;
+    other.clear();
     setPhase('connecting');
     api
       .redeemQrToken(token)
@@ -106,7 +119,7 @@ export function useScanner(): ScannerModel {
       .finally(() => {
         busy.current = false;
       });
-  }, []);
+  }, [other]);
 
   const again = () => {
     unlockChime(); // a press, so the web may play the next chime
@@ -119,7 +132,8 @@ export function useScanner(): ScannerModel {
     onBarcodeScanned: phase === 'scanning' && !behindPopup ? onScanned : undefined,
     barcodeScannerSettings: { barcodeTypes: ['qr'] },
     hint: meetCopy.scanHint,
-    caption: meetCopy.scanCaption,
+    caption: foreign ? meetCopy.scanForeign : meetCopy.scanCaption,
+    foreign,
     showMyCode: { label: meetCopy.showMyCode, onPress: () => nav.back(routes.meet) },
     torch:
       Platform.OS === 'web'
@@ -134,6 +148,7 @@ export function useScanner(): ScannerModel {
       phase === 'met' && met
         ? {
             person: met,
+            tie,
             next: { label: meetCopy.next, onPress: again },
             chat: {
               label: met.chatLabel,

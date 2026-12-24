@@ -16,6 +16,8 @@ export type NetworkJoin = {
   b: string;
   /** Not seen yet: the thread draws itself, once. */
   fresh?: boolean;
+  /** "You introduced Sam and Priya": what pressing it does and says. */
+  label: string;
 };
 
 /** A ref to a native view, for measureInWindow. */

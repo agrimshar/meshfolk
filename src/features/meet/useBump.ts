@@ -66,6 +66,7 @@ const lines: Partial<Record<BumpStage, string>> = {
   armed: bumpCopy.armedCaption,
   finding: bumpCopy.finding,
   miss: bumpCopy.miss,
+  unclear: bumpCopy.unclear,
   late: bumpCopy.late,
   limited: bumpCopy.limited,
 };

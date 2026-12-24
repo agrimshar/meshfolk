@@ -32,7 +32,7 @@ export const durations = {
   tabColor: 240,
   /** A screen that opens on a tab plays the glide once after this delay. meshfolk.css .mf-tab--on animation delay. */
   tabEnterDelay: 80,
-  /** Connected: the two highfive monsters slide in with a spring over about this long. */
+  /** The page of a scanned code: the two highfive monsters slide in with a spring over about this long. */
   connected: 480,
   /** QR code cross-fade to a new code. QRFrame README. */
   qrCrossFade: 240,
@@ -51,16 +51,19 @@ export const durations = {
   toastAction: 8000,
   /** Scan: the brackets move in 8px and turn accent when a code is read (F11). */
   scanRead: 150,
-  /** Connected: the highfive drops in, and the confetti bursts, this long after the card starts to open (F12). */
+  /** Connected: the picture starts this long after the card starts to open (F12). */
   connectedDropDelay: 80,
-  /** Connected: each confetti piece flies this long, then the confetti unmounts (F12). */
-  confetti: 1600,
-  /** Connected: the gap after the success haptic before each of the two light taps (F12). */
-  celebrateTapGap: 90,
   /** decided: the guided tour's cut-out and card glide to the next step (handoff F17: 250ms). */
   tourGlide: 250,
   /** Network: a thread between two people I introduced draws itself, once: slow enough to follow the pencil. */
   threadDraw: 900,
+  /** It waits this long after the map and what stands on it have come, so it is seen from its start. */
+  threadWait: 840,
+  /** Network: a new person takes a place. Their thread draws itself, and the next one starts this much later. */
+  placeThread: 700,
+  placeStagger: 160,
+  /** Two people get connected (TieScene): the thread leaves both faces, meets, and closes the knot, at one speed. */
+  tie: 640,
   /** A row, card, chip or bubble joins a list: it fades in and rises 8px (web: fades in). A toast too. */
   listIn: 200,
   /** It leaves: it fades where it is. Quicker than arriving, so the list feels answered. */
@@ -92,7 +95,7 @@ export const springs = {
   petal: { stiffness: 60, damping: 5 },
   /** Connected: the card springs from 0.92 to 1 (F12). About 8% overshoot. */
   popupPop: { duration: 420, dampingRatio: 0.62 },
-  /** Connected: the highfive drops 24px into place (F12). */
+  /** The highfive drops 24px into place (F12); the other face of a tie comes in, and both settle after the tug of the knot (TieScene). */
   highfiveDrop: { duration: 480, dampingRatio: 0.7 },
 } as const;
 

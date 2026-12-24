@@ -1,7 +1,8 @@
-import type { ReactElement } from 'react';
-import { SectionList, View } from 'react-native';
+import { memo, useDeferredValue, type ReactElement } from 'react';
+import { SectionList, useWindowDimensions, View } from 'react-native';
 
 import { Avatar, Icon, icons, SearchBar, SectionLabel, StatusText, Text, Touchable, useFrameInsets, useLineHeight } from '@/components';
+import { longList } from '@/features/network/longList';
 import { useFontScale, useTheme } from '@/theme';
 
 export type PickablePerson = {
@@ -22,12 +23,14 @@ export type PeoplePickerProps = {
   query: string;
   setQuery: (value: string) => void;
   placeholder: string;
+  /** At large text and on a narrow phone, where the long one would be cut. */
+  placeholderShort?: string;
   searchLabel: string;
   /** The search found nobody. */
   noMatch: string | null;
   /** Said to a screen reader while searching: "3 people". */
   found: string | null;
-  /** Under the list: "Only you see your notes.", and what comes next. */
+  /** Under the list: "Only you see your private lines.", and what comes next. */
   footer: ReactElement | null;
   onPick: (id: string) => void;
   /** Room for what is pinned over the foot. @default 0 */
@@ -36,29 +39,52 @@ export type PeoplePickerProps = {
 
 /**
  * A search over people I have met, and the people: a face, a name, their tags (two lines, one beside
- * a private line), and my own private line with a small lock. One tap picks. Picking someone to introduce and asking someone else are
- * the same list. A SectionList: a network can hold hundreds of people.
+ * a private line), and my own private line with a small lock. One tap picks. Picking someone to
+ * introduce and asking someone else are the same list. A SectionList: a network can hold hundreds of
+ * people. The field takes the next letter at once; the list follows when it can.
  */
-export function PeoplePicker({ sections, query, setQuery, placeholder, searchLabel, noMatch, found, footer, onPick, clearance = 0 }: PeoplePickerProps) {
-  const { space } = useTheme();
+export function PeoplePicker({
+  sections,
+  query,
+  setQuery,
+  placeholder,
+  placeholderShort = placeholder,
+  searchLabel,
+  noMatch,
+  found,
+  footer,
+  onPick,
+  clearance = 0,
+}: PeoplePickerProps) {
+  const { layout, space } = useTheme();
+  const { width } = useWindowDimensions();
+  const scale = useFontScale();
+  const tight = width < layout.compactWidth || scale >= layout.largeText;
   const insets = useFrameInsets();
+  const shown = useDeferredValue(sections);
   return (
     <>
       <View style={{ marginTop: space[4] }}>
-        <SearchBar value={query} onChangeText={setQuery} placeholder={placeholder} accessibilityLabel={searchLabel} onClear={() => setQuery('')} />
+        <SearchBar
+          value={query}
+          onChangeText={setQuery}
+          placeholder={tight ? placeholderShort : placeholder}
+          accessibilityLabel={searchLabel}
+          onClear={() => setQuery('')}
+        />
       </View>
       <StatusText spokenOnly>{found}</StatusText>
       <SectionList
-        sections={sections.map(({ rows, ...section }) => ({ ...section, data: rows }))}
+        sections={shown.map(({ rows, ...section }) => ({ ...section, data: rows }))}
         keyExtractor={(row) => row.id}
         renderSectionHeader={({ section }) =>
           section.title ? (
-            <View style={{ marginHorizontal: -space[2], marginTop: section.key === sections[0]?.key ? -space[4] : 0, marginBottom: -space[2] }}>
+            <View style={{ marginHorizontal: -space[2], marginTop: section.key === shown[0]?.key ? -space[4] : 0, marginBottom: -space[2] }}>
               <SectionLabel text={section.title} spacing="list" />
             </View>
           ) : null
         }
-        renderItem={({ item, index }) => <Person person={item} first={index === 0} onPress={() => onPick(item.id)} />}
+        renderItem={({ item, index }) => <Person person={item} first={index === 0} onPick={onPick} />}
         ListEmptyComponent={
           <StatusText variant="body" style={{ paddingVertical: space[3] }}>
             {noMatch}
@@ -70,7 +96,7 @@ export function PeoplePicker({ sections, query, setQuery, placeholder, searchLab
         keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
-        initialNumToRender={12}
+        {...longList}
         style={{ flex: 1, minHeight: 0, marginHorizontal: -space[4], marginTop: space[4] }}
         contentContainerStyle={{ paddingHorizontal: space[6], paddingBottom: insets.bottom(space[6]) + clearance }}
       />
@@ -78,7 +104,7 @@ export function PeoplePicker({ sections, query, setQuery, placeholder, searchLab
   );
 }
 
-function Person({ person, first, onPress }: { person: PickablePerson; first: boolean; onPress: () => void }) {
+const Person = memo(function Person({ person, first, onPick }: { person: PickablePerson; first: boolean; onPick: (id: string) => void }) {
   const theme = useTheme();
   const { space, colors } = theme;
   const noteLine = useLineHeight('bodySmall');
@@ -89,7 +115,7 @@ function Person({ person, first, onPress }: { person: PickablePerson; first: boo
       accessibilityLabel={person.accessibilityLabel}
       disabled={person.held !== null}
       dimWhenDisabled={false}
-      onPress={onPress}
+      onPress={() => onPick(person.id)}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
@@ -125,4 +151,4 @@ function Person({ person, first, onPress }: { person: PickablePerson; first: boo
       {person.held ? null : <Icon icon={icons.rowChevron} color="onSurfaceVariant" />}
     </Touchable>
   );
-}
+});

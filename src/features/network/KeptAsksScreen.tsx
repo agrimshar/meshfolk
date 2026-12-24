@@ -14,8 +14,8 @@ import { AskPopup } from './popups/AskPopup';
 import { WriteDownPopup } from './popups/WriteDownPopup';
 
 /**
- * "Asks you keep". Route: app/asks.tsx, over the tabs, from the search bar, a next step or the toast
- * after "Keep looking". For me alone: my own words large on the paper, until when, who may be able to
+ * "Still looking for": the asks I keep. Route: app/asks.tsx, over the tabs, from the search bar, a next
+ * step or the toast after "Keep looking". For me alone: my own words large on the paper, until when, who may be able to
  * help by now with the way to ask them, and "Stop looking". Empty, a place to write the first one down.
  */
 export function KeptAsksScreen() {
@@ -151,7 +151,7 @@ function Find({ find, quiet, onAsk, onAsked }: { find: KeptFindVM; quiet: boolea
       <Avatar face={find.face} />
       <View style={{ flex: large ? undefined : 1, minWidth: 0, gap: space[2] }}>
         <Text variant="bodyStrong">{find.line}</Text>
-        <AskButton mutual={find} where="search" quiet={quiet} onAsk={() => onAsk(find.askTarget)} onAsked={onAsked} />
+        <AskButton mutual={find} quiet={quiet} onAsk={() => onAsk(find.askTarget)} onAsked={onAsked} />
       </View>
     </View>
   );

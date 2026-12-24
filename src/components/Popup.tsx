@@ -548,7 +548,7 @@ const styles = StyleSheet.create({
   // focus ring: a zero-width solid outline replaces the browser's own.
   card: { width: '100%', flexShrink: 1, outlineStyle: 'solid', outlineWidth: 0 },
   scroller: { flexGrow: 0, flexShrink: 1 },
-  // While nothing scrolls nothing is cut: the Connected confetti and focus rings may pass the edge.
+  // While nothing scrolls nothing is cut: focus rings may pass the edge.
   unclipped: { overflow: 'visible' },
   footer: { flexShrink: 0 },
   edge: { position: 'absolute', left: 0, right: 0, zIndex: 1, alignItems: 'center', justifyContent: 'center' },

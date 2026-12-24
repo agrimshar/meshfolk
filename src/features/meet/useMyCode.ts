@@ -8,7 +8,7 @@ import { queryKeys } from '@/lib/queryKeys';
 
 import {
   CODE_LIFETIME_S,
-  countdownAnnouncement,
+  codeAnnouncement,
   countdownText,
   localExpiry,
   meetCopy,
@@ -100,7 +100,7 @@ export function useMyCode(active: boolean, since: number): MyCodeModel {
     secondsLeft: left,
     fraction: left / CODE_LIFETIME_S,
     countdownText: countdownText(left),
-    announcement: countdownAnnouncement(left),
+    announcement: codeAnnouncement,
     error: active && !shown && failure ? why : null,
     offline,
   };

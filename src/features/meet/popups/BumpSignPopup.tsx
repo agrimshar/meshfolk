@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useWindowDimensions, View } from 'react-native';
 
-import { Button, Popup, SignScene, StatusText } from '@/components';
+import { Button, ButtonRow, Popup, SignScene, StatusText } from '@/components';
 import { useFontScale, useTheme } from '@/theme';
 
 import type { BumpModel } from '../useBump';
@@ -36,10 +36,10 @@ export function BumpSignPopup({ sign: current }: { sign: BumpModel['sign'] }) {
       onClose={sign.different.onPress}
       title={sign.title}
       actions={
-        <>
-          <Button label={sign.same.label} block loading={sign.same.pending} onPress={sign.same.onPress} />
-          <Button label={sign.different.label} variant="text" block onPress={sign.different.onPress} />
-        </>
+        <ButtonRow fit>
+          <Button label={sign.different.label} variant="tonal" block onPress={sign.different.onPress} style={{ flexGrow: 1, flexShrink: 1 }} />
+          <Button label={sign.same.label} block loading={sign.same.pending} onPress={sign.same.onPress} style={{ flexGrow: 1, flexShrink: 1 }} />
+        </ButtonRow>
       }
     >
       <View style={{ marginTop: theme.space[4], marginBottom: theme.space[4], gap: theme.space[3] }}>

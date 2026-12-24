@@ -8,10 +8,10 @@
 // useBump()           The bump: arm, impact, "Same on both phones?" (bumpMachine.ts).
 // useConnectLink()    /c/<token>, a code opened as a link: join, ask, wait. pendingConnect.ts keeps it.
 // useMeetPopups()     What comes up over any screen (MeetPopups): Connected, Good to see you again,
-//                     "Nora scanned your code".
+//                     "Nora scanned your code" and its Report.
 import * as Brightness from 'expo-brightness';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 
 import { useNetworkQuery } from '@/features/network/queries';
@@ -19,7 +19,7 @@ import { nav, routes } from '@/lib/nav';
 import { useStore } from '@/lib/store';
 
 import { prepareChime, unlockChime } from './chime';
-import { clearCodeNote, codeNoteStore, connectedStore } from './connected';
+import { clearCodeNote, codeNoteStore } from './connected';
 import { linkCopy } from './linkModel';
 import { meetCopy } from './model';
 import { arrivalStore } from './pendingConnect';
@@ -64,10 +64,10 @@ function useFullBrightness(active: boolean) {
 
 export type MeetModel = {
   title: string;
-  /** In place of the title where large text leaves room for one line only. */
-  shortTitle: string;
-  /** One line under the title, or null. */
+  /** What to do, under the title, or null. */
   subtitle: string | null;
+  /** In its place on a short window, where the code needs the room. */
+  shortSubtitle: string | null;
   code: MyCodeModel;
   scanLabel: string;
   scanHint: string;
@@ -88,13 +88,18 @@ export function useMeet(options: { active?: boolean } = {}): MeetModel {
     prepareChime();
   }, []);
   const network = useNetworkQuery();
-  const connected = useStore(connectedStore);
   const arrived = useStore(arrivalStore);
-  // "You're in." is said until they have met someone or gone elsewhere.
-  useEffect(() => {
-    if (connected) arrivalStore.set(false);
-  }, [connected]);
-  useFocusEffect(useCallback(() => () => arrivalStore.set(false), []));
+  // "You're in." is said until they have met someone (pendingConnect.ts) or gone elsewhere. The camera
+  // and back is still here: the other person stands in front of them.
+  const toScan = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      toScan.current = false;
+      return () => {
+        if (!toScan.current) arrivalStore.set(false);
+      };
+    }, []),
+  );
 
   const firstRun = network.data !== undefined && network.data.length === 0;
   const words = arrived
@@ -105,12 +110,13 @@ export function useMeet(options: { active?: boolean } = {}): MeetModel {
 
   return {
     ...words,
-    shortTitle: arrived ? linkCopy.arrival.title : meetCopy.title,
+    shortSubtitle: firstRun && !arrived ? meetCopy.firstSubShort : words.subtitle,
     code,
     scanLabel: meetCopy.scan,
     scanHint: meetCopy.scanSpoken,
     openScan: () => {
       unlockChime(); // the tap on Scan lets the web play the chime later
+      toScan.current = true;
       nav.push(routes.scan);
     },
     note: useStore(codeNoteStore),

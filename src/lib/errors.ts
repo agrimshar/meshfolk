@@ -48,7 +48,9 @@ export type ErrorContext =
   | 'account'
   /** Download my data. */
   | 'export'
-  /** Loading a list (inbox, chats, network, search). */
+  /** Searching my network (Network, "Who could help?"). */
+  | 'search'
+  /** Loading a list (inbox, chats, network). */
   | 'load';
 
 export type ShownError = {
@@ -144,6 +146,7 @@ const NOT_ALLOWED: Record<ErrorContext, ShownError> = {
   block: { title: null, message: NOT_DONE_LINE },
   account: { title: null, message: NOT_DONE_LINE },
   export: { title: null, message: NOT_DONE_LINE },
+  search: { title: null, message: "This isn't available." },
   load: { title: null, message: "This isn't available." },
 };
 
@@ -155,6 +158,8 @@ const RATE_LIMITED: Partial<Record<ErrorContext, string>> = {
   // F21: create_qr_token allows 90 codes an hour. Meet tries once more after 60 s.
   code: 'Too many new codes. Your next one is ready in a minute.',
   export: 'You can download your data 5 times a day. Try again tomorrow.',
+  // search_network: 120 an hour, 500 a day.
+  search: 'That is a lot of searching. Try again in a while.',
   // update_profile: another first name, 3 times in 30 days.
   name: 'You changed your name 3 times in the last 30 days. Try again later.',
 };
@@ -178,7 +183,7 @@ const INTRODUCE_LIMIT: typeof ASK_LIMIT = {
 // keep_ask's one limit, about my own kept asks only.
 const KEEP_LIMIT: typeof ASK_LIMIT = {
   ...ASK_LIMIT,
-  ask_open_limit: 'You keep 5 asks already. Stop looking for one to keep another.',
+  ask_open_limit: "You're looking for 5 things already. Stop looking for one to start another.",
 };
 
 const LIMITS: Partial<Record<ErrorContext, typeof ASK_LIMIT>> = { introduce: INTRODUCE_LIMIT, keep: KEEP_LIMIT };

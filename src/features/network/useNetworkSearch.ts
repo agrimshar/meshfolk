@@ -19,12 +19,13 @@ import { useMyLines } from '@/features/memory/hooks';
 import { aiStaleTime, withAiCap } from '@/lib/ai';
 import type { InboxRequest } from '@/lib/api.types';
 import { api } from '@/lib/backend';
-import { errorText } from '@/lib/errors';
+import { errorCode, errorText } from '@/lib/errors';
 import { tidy } from '@/lib/format';
 import { nav, routes } from '@/lib/nav';
 import { queryKeys } from '@/lib/queryKeys';
 import { useDebounced } from '@/lib/useDebounced';
 
+import { askState, someoneToAsk } from './askModel';
 import { keptWith, untilLine } from './keptModel';
 import {
   askInput,
@@ -38,11 +39,11 @@ import {
   searchSpoken,
   searchVM,
   tagsToAdd,
-  type DirectRowVM,
   type ThroughRowVM,
 } from './model';
-import { findMine } from './people';
-import { useKeptAsksQuery, useNetworkQuery } from './queries';
+import { findMine, type PersonRowVM } from './people';
+import { useKeptAsksQuery, useKnown, useNetworkQuery } from './queries';
+import { useAskStatus } from './useAsk';
 import { useKeep } from './useKeep';
 
 const SEARCH_AFTER_MS = 400;
@@ -69,7 +70,7 @@ export type NetworkSearchModel = {
   showExamples: boolean;
   /** The line over the examples, and whether it is about AI (I said yes to it). */
   about: { line: string; ai: boolean };
-  /** Up to two asks of my own from before, then fixed ones. They stay the same while the bar is open. */
+  /** Asks that find somebody first (exampleAsks). They stay the same while the bar is open. */
   examples: readonly string[];
   /** An example chip: its words become the ask. */
   fillExample: (text: string) => void;
@@ -81,13 +82,17 @@ export type NetworkSearchModel = {
   chips: { tag: string; label: string }[];
   /** AI may still add tags: the chips show the quiet refining state, the results stay tappable. */
   refining: boolean;
-  /** "Sam", "1 person can help", a filled "Ask Sam" pill that opens the Ask popup with askTarget. */
+  /** "Sam may know someone who can help", and "Ask Sam", which opens the Ask popup with askTarget. */
   through: ThroughRowVM[];
-  /** Name, tags, an outlined "Message" pill: message(row.id). Name or avatar: openPerson(row.href). */
-  direct: DirectRowVM[];
+  /** The first of them whom I can ask right now has the one filled button; null when I can ask nobody. */
+  filled: string | null;
+  /** My own people who fit, with "Message": message(row.id). Name or avatar: openPerson(row.href). */
+  direct: PersonRowVM[];
   /** The server's answer is on its way, or did not come: a line under my own people. */
   rest: { state: 'loading' } | { state: 'offline' | 'error'; line: string } | null;
   noResults: NoMatchModel | null;
+  /** I searched so much that the server rests, and nobody I know fits: no "Try again", which could not help. */
+  resting: { title: string; body: string } | null;
   /** What was found, for a screen reader, once it is complete. */
   spoken: string | null;
   error: string | null;
@@ -98,8 +103,8 @@ export type NetworkSearchModel = {
   /** The line when opening a chat from a Message pill failed, or null. Cleared on the next try or a text change. */
   messageError: string | null;
   openPerson: (href: string) => void;
-  /** Run the failed search again (with status 'error'). */
-  retry: () => void;
+  /** Run the failed search again. Null when that cannot help: I searched too much for now. */
+  retry: (() => void) | null;
   copy: typeof networkCopy;
 };
 
@@ -107,7 +112,7 @@ export type NetworkSearchModel = {
 export type NoMatchModel = {
   title: string;
   body: string;
-  /** "Ask someone anyway", with the words kept. Null while there is nobody to ask. */
+  /** "Ask someone anyway", with the words kept. Null while there is nobody I may ask right now. */
   askAnyone: (() => void) | null;
   /** "Keep looking". Null once these words are kept. */
   keep: (() => void) | null;
@@ -134,6 +139,8 @@ export function useNetworkSearch(): NetworkSearchModel {
   const chat = useOpenDirectChat();
   const network = useNetworkQuery();
   const contacts = useMyLines(network.data ?? NOBODY);
+  const known = useKnown(contacts, trimmed);
+  const limits = useAskStatus();
   const kept = useKeptAsksQuery();
   const { keep } = useKeep();
   const toast = useToast();
@@ -154,10 +161,12 @@ export function useNetworkSearch(): NetworkSearchModel {
   // The answer is remembered as the AI gave it: a good one stays, 'unavailable' (a timeout, a
   // cold start, the hourly limit) only until this ask is typed again.
   const wantsAi = ready && profile?.ai_enabled === true;
+  // Somebody's name is no ask: the AI does not get it.
+  const isName = contacts.some((c) => c.first_name.toLowerCase() === aiText.toLowerCase());
   const aiTags = useQuery({
     queryKey: queryKeys.searchAiTags(aiText),
     queryFn: ({ signal }) => withAiCap(() => api.ai.tagsFromAsk(aiText, { signal })),
-    enabled: wantsAi && (now || isSearch(aiText)),
+    enabled: wantsAi && !isName && (now || isSearch(aiText)),
     staleTime: aiStaleTime,
     gcTime: REMEMBER_MS,
     retry: false,
@@ -181,24 +190,25 @@ export function useNetworkSearch(): NetworkSearchModel {
   const results = sameAsk && !(offline && keyword.isPlaceholderData) ? keyword.data : undefined;
   const added = sameAsk && newTags.length > 0 ? refined.data : undefined;
   const merged = useMemo(() => mergeSearch(results, added), [results, added]);
-  const mine = useMemo(() => (active ? findMine(contacts, trimmed) : NOBODY), [active, contacts, trimmed]);
-  const view = useMemo(() => searchVM(merged, trimmed, mine), [merged, trimmed, mine]);
+  const direct = useMemo(() => (active ? findMine(known, trimmed, merged?.direct) : NOBODY), [active, known, trimmed, merged]);
+  const view = useMemo(() => searchVM(merged, trimmed), [merged, trimmed]);
 
   const refining = active && wantsAi && (trimmed !== aiText || aiTags.isFetching || (newTags.length > 0 && refined.isFetching));
   const failed = keyword.isError && searched === trimmed;
+  const tooMany = failed && errorCode(keyword.error) === 'rate_limited';
   let server: NetworkSearchModel['status'] = 'searching';
   if (merged) server = 'ready';
   else if (offline) server = 'offline';
   else if (failed) server = 'error';
   let status: NetworkSearchModel['status'] = 'idle';
-  if (active) status = mine.length > 0 ? 'ready' : server;
-  const error = failed ? errorText(keyword.error, 'load') : null;
+  if (active) status = direct.length > 0 ? 'ready' : server;
+  const error = failed ? errorText(keyword.error, 'search') : null;
   let rest: NetworkSearchModel['rest'] = null;
   if (status === 'ready' && server === 'searching') rest = { state: 'loading' };
   else if (status === 'ready' && server === 'offline') rest = { state: 'offline', line: OFFLINE_LINE };
   else if (status === 'ready' && server === 'error') rest = { state: 'error', line: error ?? '' };
 
-  const empty = status === 'ready' && view.through.length === 0 && view.direct.length === 0;
+  const empty = status === 'ready' && view.through.length === 0 && direct.length === 0;
   const settled = searched === trimmed && !keyword.isFetching && !refining;
   const words = { message: trimmed, tags: [...(merged?.tags ?? [])] };
   const already = keptWith(kept.data, trimmed);
@@ -220,7 +230,7 @@ export function useNetworkSearch(): NetworkSearchModel {
     active,
     expanded,
     open: () => {
-      if (!expanded) setExamples(exampleAsks(myAsks([...(inbox.data ?? []), ...(past.data ?? [])])));
+      if (!expanded) setExamples(exampleAsks(myAsks([...(inbox.data ?? []), ...(past.data ?? [])]), contacts));
       setExpanded(true);
     },
     close: () => {
@@ -241,33 +251,37 @@ export function useNetworkSearch(): NetworkSearchModel {
     chips: !wantsAi && isEcho(view.chips, trimmed) ? [] : view.chips,
     refining,
     through: view.through,
-    direct: view.direct,
+    filled: view.through.find((row) => askState(limits.status, row.key, limits.now).kind === 'ask')?.key ?? null,
+    direct,
     rest,
     noResults:
       empty && settled
         ? {
             title: noMatch.title,
             body: keptLine ?? noMatch.body,
-            askAnyone: contacts.some((c) => c.kind === 'met') ? () => askSomeone(words) : null,
-            keep: already ? null : () => keep(words, { onError: (line) => toast.show(line) }),
+            askAnyone: someoneToAsk(contacts, limits.status, limits.now) ? () => askSomeone(words) : null,
+            keep: already ? null : () => keep(words, { onError: (line) => toast.show(line, { problem: true }) }),
             openKept,
           }
         : null,
-    spoken: status !== 'ready' || !settled ? null : empty && keptLine ? keptLine : searchSpoken(view),
+    resting: status === 'error' && tooMany ? networkCopy.resting : null,
+    spoken: status !== 'ready' || !settled ? null : empty && keptLine ? keptLine : searchSpoken({ through: view.through, direct }),
     error: status === 'error' ? error : null,
     message: (contactId) => chat.open(contactId),
     messagePendingId: chat.pendingId,
     messageError: chat.error,
     openPerson: (href) => nav.push(href),
-    retry: () => {
-      void keyword.refetch();
-      if (refined.isError) void refined.refetch();
-    },
+    retry: tooMany
+      ? null
+      : () => {
+          void keyword.refetch();
+          if (refined.isError) void refined.refetch();
+        },
     copy: networkCopy,
   };
 }
 
-/** My own asks as I wrote them, without the greeting, the newest first. */
+/** My own asks as I wrote them, without the greeting, the newest first. Those without a tag matched nobody when I searched. */
 function myAsks(requests: readonly InboxRequest[]): string[] {
-  return newestFirst(requests.filter((r) => r.role === 'requester')).map((r) => askPreview(r.message, r.mutual.first_name));
+  return newestFirst(requests.filter((r) => r.role === 'requester' && r.tags.length > 0)).map((r) => askPreview(r.message, r.mutual.first_name));
 }
