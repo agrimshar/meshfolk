@@ -362,7 +362,7 @@ const cases: Record<Names<MeshfolkApi>, () => Promise<unknown>> = {
   listMessages: async () => {
     const page = some(await priya.api.listMessages(group));
     expect(page.map((m) => m.kind)).toEqual(['intro', 'system']);
-    cached(queryKeys.messages(group), { pages: [page], pageParams: [undefined] });
+    cached(queryKeys.messages(group), { list: page, older: false, upTo: page[0].id });
   },
   getMessages: async () => {
     expect(some(await priya.api.getMessages(group))).toEqual(await priya.api.listMessages(group));

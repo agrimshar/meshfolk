@@ -18,7 +18,8 @@ declare
 begin
   select jsonb_build_object(
            'kind', 'link_ask', 'ref', a.item ->> 'id',
-           'person', jsonb_build_object('first_name', a.item -> 'first_name', 'avatar', a.item -> 'avatar'))
+           'person', jsonb_build_object('first_name', a.item -> 'first_name', 'avatar', a.item -> 'avatar',
+                                        'wears', a.item -> 'wears'))
     into v_step
   from jsonb_array_elements(public.get_link_asks()) as a (item)
   where not exists (

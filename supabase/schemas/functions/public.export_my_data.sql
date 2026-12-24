@@ -22,7 +22,8 @@ begin
     'profile', (
       select jsonb_build_object(
                'email', u.email, 'first_name', p.first_name, 'sentence', p.bio,
-               'tags', to_jsonb(p.tags), 'avatar', p.avatar, 'joined_at', p.created_at,
+               'tags', to_jsonb(p.tags), 'avatar', p.avatar, 'wears', p.wears,
+               'joined_at', p.created_at,
                'updated_at', p.updated_at, 'adult_confirmed_at', p.adult_confirmed_at)
       from public.profiles p
       join auth.users u on u.id = p.id

@@ -37,7 +37,8 @@ begin
                'members', (
                  select coalesce(jsonb_agg(
                           jsonb_build_object(
-                            'id', p.id, 'first_name', n.first_name, 'avatar', coalesce(v.avatar, p.avatar),
+                            'id', p.id, 'first_name', n.first_name,
+                            'avatar', coalesce(v.avatar, p.avatar), 'wears', coalesce(v.wears, p.wears),
                             'role', om.role,
                             'left', coalesce(om.left_at <= coalesce(v.since, 'infinity'), false))
                           order by om.joined_at, n.first_name, p.id), '[]'::jsonb)

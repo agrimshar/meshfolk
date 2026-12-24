@@ -5,6 +5,7 @@ import pg from 'pg';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { toApiError } from '../../src/lib/api/context.ts';
 import type { MyProfile } from '../../src/lib/api.types.ts';
+import { lookOf } from '../../src/lib/look.ts';
 import { env } from './helpers/env.ts';
 import { createUser, expectApiError, introduce, meet, sql, sqlNoTriggers, uuid, type TestUser } from './helpers/world.ts';
 
@@ -32,10 +33,10 @@ describe('my choices: AI and "I\'m 18 or older"', () => {
 
   it('both can be given when the profile is created', async () => {
     const mia = await createUser('Mia', { onboard: false });
-    const mine = await rpc<MyProfile>(mia, 'update_profile', { p_first_name: 'Mia', p_ai_enabled: true, p_adult: true });
+    const { wears, ...mine } = await rpc<MyProfile & { wears: number }>(mia, 'update_profile', { p_first_name: 'Mia', p_ai_enabled: true, p_adult: true });
     expect(mine.ai_enabled).toBe(true);
     expect(Date.now() - Date.parse(mine.adult_confirmed_at!)).toBeLessThan(60_000);
-    expect(await mia.api.getMyProfile()).toEqual(mine);
+    expect(await mia.api.getMyProfile()).toEqual({ ...mine, avatar: lookOf(mine.avatar, wears) });
     const no = await createUser('Noa', { onboard: false });
     expect(await rpc(no, 'update_profile', { p_first_name: 'Noa', p_ai_enabled: false })).toMatchObject({ ai_enabled: false, adult_confirmed_at: null });
   });

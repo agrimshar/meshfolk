@@ -146,7 +146,7 @@ export const askMutualStatus = object({
   /** My open request to them ("Asked"; Cancel opens it). null if none. */
   open_request_id: nullable(uuid),
   /**
-   * "Ask again at 9:40": 12 hours after my last request to them that got no yes, while that is ahead.
+   * "Ask again at 9:40 PM": 12 hours after my last request to them that got no yes, while that is ahead.
    * After an introduction or "I can help" there is no wait.
    */
   cooldown_until: nullable(isoDateTime),

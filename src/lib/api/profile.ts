@@ -1,6 +1,7 @@
 import { type MyData, myData } from '../contract/export.ts';
 import { myProfile, type MyProfile, myProfileOrNone, type TipId, tipIds, type UpdateProfileInput } from '../contract/profile.ts';
 import { isoDateTime, type IsoDateTime, nothing } from '../contract/schema.ts';
+import { MONSTERS } from '../look.ts';
 import { type ApiContext, unwrap } from './context.ts';
 
 /** My own profile, my account, and what I have already seen. */
@@ -23,7 +24,9 @@ export function profileApi({ client }: ApiContext) {
           p_first_name: input.first_name,
           p_bio: input.bio,
           p_tags: input.tags,
-          p_avatar: input.avatar,
+          // As it is, in two parts: a number that is no look stays one, and the server says no.
+          p_avatar: input.avatar === undefined ? undefined : input.avatar % MONSTERS,
+          p_wears: input.avatar === undefined ? undefined : Math.floor(input.avatar / MONSTERS),
           p_ai_enabled: input.ai_enabled,
           p_adult: input.adult,
         }),

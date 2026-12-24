@@ -14,6 +14,7 @@ begin
            'id', p.id,
            'first_name', p.first_name,
            'avatar', p.avatar,
+           'wears', p.wears,
            'tags', to_jsonb(p.tags),
            'kind', c.kind,
            'connected_at', c.created_at,

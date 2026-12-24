@@ -10,7 +10,9 @@ export const myData = object({
     first_name: text,
     sentence: nullable(text),
     tags,
+    // The two apart, as they are stored: the file is read by a person, not by a screen.
     avatar: int(0, 7),
+    wears: int(0, 9),
     joined_at: isoDateTime,
     updated_at: isoDateTime,
     adult_confirmed_at: nullable(isoDateTime),

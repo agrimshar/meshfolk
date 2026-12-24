@@ -33,8 +33,7 @@ const ROWS: Partial<Record<keyof typeof queryKeys, { key: readonly unknown[]; da
   vouchCandidates: { key: queryKeys.vouchCandidates(ID), data: [] },
   chats: { key: queryKeys.chats, data: [] },
   conversation: { key: queryKeys.conversation(ID), data: chat },
-  // JSON turns the first page's undefined param into null.
-  messages: { key: queryKeys.messages(ID), data: { pages: [[line], []], pageParams: [null, 1] } },
+  messages: { key: queryKeys.messages(ID), data: { list: [line], older: false, upTo: 1 } },
   blocked: { key: queryKeys.blocked, data: [] },
   notificationSettings: { key: queryKeys.notificationSettings, data: { introductions: true, messages: true, reminders: false, paused_until: null } },
   askStatus: { key: queryKeys.askStatus, data: { open_count: 0, open_limit: 5, daily_count: 0, daily_limit: 10, daily_free_at: null, mutuals: [] } },

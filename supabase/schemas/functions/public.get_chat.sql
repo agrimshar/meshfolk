@@ -25,6 +25,7 @@ begin
                         'id', om.user_id,
                         'first_name', s.person ->> 'first_name',
                         'avatar', s.person -> 'avatar',
+                        'wears', s.person -> 'wears',
                         'role', om.role,
                         'joined_at', om.joined_at,
                         -- Not what came after I left, nor after a block between us.

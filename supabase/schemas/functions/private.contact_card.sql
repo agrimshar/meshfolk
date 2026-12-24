@@ -7,7 +7,7 @@ CREATE OR REPLACE FUNCTION private.contact_card(p_me uuid, p_other uuid)
  SET search_path TO ''
 AS $function$
   select jsonb_build_object(
-           'id', p.id, 'first_name', p.first_name, 'avatar', p.avatar,
+           'id', p.id, 'first_name', p.first_name, 'avatar', p.avatar, 'wears', p.wears,
            'bio', p.bio, 'tags', to_jsonb(p.tags), 'connected_at', c.created_at)
   from public.connections c
   join public.profiles p on p.id = c.user_b

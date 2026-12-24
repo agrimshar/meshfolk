@@ -1,7 +1,10 @@
 import { View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { avatarFaces, type AvatarIndex } from '@/assets/monsters';
+import { monsterOf, thingOf } from '@/lib/look';
 import { useTheme, type ColorToken } from '@/theme';
+
+import { Worn } from './Worn';
 
 export type AvatarSize = 'by' | 'xs' | 'sm' | 'bloomSm' | 'md' | 'chain' | 'lg' | 'me' | 'xl' | 'hero';
 
@@ -17,7 +20,7 @@ export const avatarSizes: Record<AvatarSize, number> = {
   bloomSm: 44,
   /** 48: rows, request cards, chat headers, bloom petals (.mf-avatar, --md, --bloom); the Ask popup chain under 360px wide (IntroChain). */
   md: 48,
-  /** 64: the Ask popup chain and the avatar picker (.mf-chain--lg, .mf-avatar-pick). */
+  /** 64: the Ask popup chain and the avatar picker (.mf-chain--lg, .mf-avatar-pick); the picker takes 48 under 360px wide. */
   chain: 64,
   /** 72: popups (.mf-avatar--lg). */
   lg: 72,
@@ -46,8 +49,9 @@ const faceTint: Record<AvatarIndex, ColorToken> = {
 
 export type AvatarProps = {
   /**
-   * profiles.avatar, 0 to 7, in "Pick your monster" order:
-   * 0 you, 1 sam, 2 priya, 3 ari, 4 mae, 5 omar, 6 jun, 7 lena.
+   * A look, 0 to 79, as every answer gives it: the monster and what it wears, in one number
+   * (src/lib/look.ts). Pass it on as it is. 0 to 7 are the bare monsters, in "Pick your monster"
+   * order: 0 you, 1 sam, 2 priya, 3 ari, 4 mae, 5 omar, 6 jun, 7 lena.
    * Out-of-range values wrap (never crash on bad data).
    */
   face: number;
@@ -76,12 +80,14 @@ export type AvatarProps = {
 
 /**
  * A monster face on its own disc (.mf-avatar). No photos in Meshfolk: every person is
- * one of 8 faces, assigned from their id and changeable on Your profile.
+ * one of 8 faces with one of 9 things on, or nothing: 80 looks, so that two people in one network
+ * rarely look the same. Assigned from their id and changeable on Your profile. When two do look the
+ * same nothing is done about it: the name is always there.
  * Never recolour the drawing. Friends of friends never get an avatar.
  */
 export function Avatar({ face, size = 'md', weakTie, selected, halo, accessibilityLabel, style }: AvatarProps) {
   const theme = useTheme();
-  const index = ((((Math.trunc(face) || 0) % 8) + 8) % 8) as AvatarIndex;
+  const index = monsterOf(face) as AvatarIndex;
   const { Svg } = avatarFaces[index];
   const px = avatarSizes[size];
 
@@ -121,6 +127,7 @@ export function Avatar({ face, size = 'md', weakTie, selected, halo, accessibili
         }}
       >
         <Svg width={px} height={px} />
+        <Worn thing={thingOf(face)} monster={index} px={px} />
       </View>
       {ring ? (
         <View

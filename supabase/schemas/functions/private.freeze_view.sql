@@ -6,8 +6,8 @@ CREATE OR REPLACE FUNCTION private.freeze_view(p_viewer uuid, p_person uuid, p_s
  SECURITY DEFINER
  SET search_path TO ''
 AS $function$
-  insert into private.block_views (viewer_id, person_id, first_name, avatar, since, read_at)
-  select p_viewer, p.id, p.first_name, p.avatar, p_since, (
+  insert into private.block_views (viewer_id, person_id, first_name, avatar, wears, since, read_at)
+  select p_viewer, p.id, p.first_name, p.avatar, p.wears, p_since, (
            select coalesce(jsonb_object_agg(them.conversation_id::text, least(them.read_at, p_since)), '{}')
            from public.conversation_members me
            join public.conversation_members them

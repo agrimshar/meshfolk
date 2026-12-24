@@ -19,7 +19,7 @@ import { tags } from './people.ts';
 import { myProfileOrNone } from './profile.ts';
 import { askStatus, inbox, vouchCandidates } from './requests.ts';
 import { blockedPeople } from './safety.ts';
-import { list, object, type Schema } from './schema.ts';
+import { bool, int, object, type Schema } from './schema.ts';
 import { listVersions } from './versions.ts';
 
 /** Null: this key is never saved, so a saved row is never kept. */
@@ -46,8 +46,8 @@ const cached: Record<string, Cached | ((key: readonly unknown[]) => Cached)> = {
   'bio-tags': null,
   chats: chatList,
   conversation: chatDetail,
-  // An infinite query: its page params are numbers, or null for the first page.
-  messages: object({ pages: list(messages), pageParams: list(anything()) }),
+  // What a chat keeps (ChatMessages in src/lib/cache.ts), not one answer.
+  messages: object({ list: messages, older: bool, upTo: int() }),
   blocked: blockedPeople,
   'notification-settings': notificationSettings,
   'ask-status': askStatus,
@@ -55,10 +55,6 @@ const cached: Record<string, Cached | ((key: readonly unknown[]) => Cached)> = {
   'suggested-asks': null,
   versions: listVersions,
 };
-
-function anything(): Schema<unknown> {
-  return { expected: 'anything', read: (value) => value };
-}
 
 function schemaOf(queryKey: readonly unknown[]): Cached {
   const name = String(queryKey[0]);

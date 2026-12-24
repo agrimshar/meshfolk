@@ -124,9 +124,9 @@ describe('size limits', () => {
     expect(profile.tags).toEqual(['angel-investing', 'c++', 'node.js']);
   });
 
-  it('avatar: 0 to 7', async () => {
-    await agrim.api.updateProfile({ avatar: 7 });
-    await expectApiError(agrim.api.updateProfile({ avatar: 8 }), 'invalid_input');
+  it('avatar: a look, 0 to 79 (a monster and what it wears: wears.test.ts has the two apart)', async () => {
+    await agrim.api.updateProfile({ avatar: 79 });
+    await expectApiError(agrim.api.updateProfile({ avatar: 80 }), 'invalid_input');
     await expectApiError(agrim.api.updateProfile({ avatar: -1 }), 'invalid_input');
   });
 

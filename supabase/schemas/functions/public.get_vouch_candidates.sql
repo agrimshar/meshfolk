@@ -29,12 +29,12 @@ begin
   return coalesce((
     select jsonb_agg(
              jsonb_build_object(
-               'id', x.id, 'first_name', x.first_name, 'avatar', x.avatar,
+               'id', x.id, 'first_name', x.first_name, 'avatar', x.avatar, 'wears', x.wears,
                'tags', to_jsonb(x.tags), 'matched_tags', to_jsonb(x.hits),
                'match', cardinality(x.hits) > 0, 'note', x.note)
              order by x.exact desc, cardinality(x.hits) desc, x.last_activity_at desc, x.id)
     from (
-      select p.id, p.first_name, p.avatar, p.tags, c.last_activity_at, k.body as note,
+      select p.id, p.first_name, p.avatar, p.wears, p.tags, c.last_activity_at, k.body as note,
              private.tag_hits(p.tags, v_tags, v_lexemes) as hits,
              (select count(*) from unnest(p.tags) as u(tag) where u.tag = any (v_tags)) as exact
       from public.connections c

@@ -17,7 +17,8 @@ describe('onboarding and profile', () => {
       first_name: 'Mae', bio: 'Pitch decks and storytelling.', tags: ['Pitch Decks', 'storytelling'],
     });
     const [{ expected }] = await sql<{ expected: number }>(
-      'select (get_byte(sha256(uuid_send($1::uuid)), 0) % 8) as expected', [newcomer.id]);
+      // A monster and something it wears, both from the id: one look (src/lib/look.ts).
+      'select get_byte(sha256(uuid_send($1::uuid)), 0) % 8 + 8 * (1 + get_byte(sha256(uuid_send($1::uuid)), 1) % 9) as expected', [newcomer.id]);
     expect(created).toMatchObject({
       id: newcomer.id, first_name: 'Mae', bio: 'Pitch decks and storytelling.',
       tags: ['pitch-decks', 'storytelling'], avatar: expected,

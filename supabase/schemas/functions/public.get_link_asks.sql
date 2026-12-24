@@ -13,11 +13,12 @@ begin
     select coalesce(
              jsonb_agg(
                jsonb_build_object(
-                 'id', a.id, 'first_name', a.first_name, 'avatar', a.avatar, 'asked_at', a.asked_at)
+                 'id', a.id, 'first_name', a.first_name, 'avatar', a.avatar, 'wears', a.wears,
+                 'asked_at', a.asked_at)
                order by a.asked_at desc, a.id),
              '[]'::jsonb)
     from (
-      select l.id, p.first_name, p.avatar, l.asked_at
+      select l.id, p.first_name, p.avatar, p.wears, l.asked_at
       from public.link_claims l
       join public.profiles p on p.id = l.asked_by
       where l.owner_id = v_me

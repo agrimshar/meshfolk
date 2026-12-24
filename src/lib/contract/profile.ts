@@ -27,6 +27,7 @@ export interface UpdateProfileInput {
   first_name?: string;
   bio?: string;
   tags?: string[];
+  /** A look, 0 to 79: the monster and what it wears (src/lib/look.ts). */
   avatar?: number;
   /** My choice about AI. Send it with the profile at the end of onboarding; later, setAiEnabled(). */
   ai_enabled?: boolean;

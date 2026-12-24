@@ -8,7 +8,7 @@ CREATE OR REPLACE FUNCTION private.my_profile(p_me uuid)
 AS $function$
   select jsonb_build_object(
            'id', p.id, 'first_name', p.first_name, 'bio', p.bio, 'tags', to_jsonb(p.tags),
-           'avatar', p.avatar, 'created_at', p.created_at, 'updated_at', p.updated_at,
+           'avatar', p.avatar, 'wears', p.wears, 'created_at', p.created_at, 'updated_at', p.updated_at,
            'tour_done_at', p.tour_done_at, 'ai_enabled', p.ai_enabled,
            'adult_confirmed_at', p.adult_confirmed_at)
   from public.profiles p

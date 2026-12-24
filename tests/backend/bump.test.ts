@@ -25,7 +25,7 @@ const confirm = (who: Pick<TestUser, 'client'>, pair: string, yes: boolean) =>
 const WAITING = { outcome: 'waiting' };
 /** More than two phones in the same moment. */
 const UNCLEAR = { outcome: 'waiting', unclear: true };
-const CARD_FIELDS = ['avatar', 'bio', 'connected_at', 'first_name', 'id', 'tags'];
+const CARD_FIELDS = ['avatar', 'bio', 'connected_at', 'first_name', 'id', 'tags', 'wears'];
 
 let agrim: TestUser;
 let sam: TestUser;

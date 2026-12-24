@@ -83,7 +83,7 @@ async function ageAsks(asker: TestUser, by: string) {
 }
 
 const NOTHING = { actor_id: null, request_id: null, conversation_id: null };
-const CARD_FIELDS = ['avatar', 'bio', 'connected_at', 'first_name', 'id', 'tags'];
+const CARD_FIELDS = ['avatar', 'bio', 'connected_at', 'first_name', 'id', 'tags', 'wears'];
 
 describe('claim_qr_token', () => {
   it('signed out: uses the code up, returns a claim for 30 minutes and nothing about the owner', async () => {
@@ -189,10 +189,10 @@ describe('asking and answering', () => {
     if (mine?.status !== 'asked') throw new Error('unreachable');
     expect(new Date(mine.closes_at).getTime() - new Date(mine.asked_at).getTime()).toBe(24 * 3600_000);
 
-    // The owner sees a name and a face, and not the person's id, sentence or tags.
+    // The owner sees a name, a face and what it wears, and not the person's id, sentence or tags.
     const [open, ...rest] = await asksFor(agrim);
     expect(rest).toEqual([]);
-    expect(Object.keys(open!).sort()).toEqual(['asked_at', 'avatar', 'first_name', 'id']);
+    expect(Object.keys(open!).sort()).toEqual(['asked_at', 'avatar', 'first_name', 'id', 'wears']);
     expect(open).toMatchObject({ first_name: 'Noor' });
     expect(open!.id).not.toBe(noor.id);
 

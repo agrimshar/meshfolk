@@ -541,14 +541,14 @@ isOneToOne: false
                   ]
                 },"profiles": {
                   Row: {
-                    "adult_confirmed_at": string | null,"ai_enabled": boolean | null,"avatar": number,"bio": string | null,"created_at": string,"first_name": string,"id": string,"tags": (string)[],"time_zone": string,"tour_done_at": string | null,"updated_at": string
+                    "adult_confirmed_at": string | null,"ai_enabled": boolean | null,"avatar": number,"bio": string | null,"created_at": string,"first_name": string,"id": string,"tags": (string)[],"time_zone": string,"tour_done_at": string | null,"updated_at": string,"wears": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "adult_confirmed_at"?: string | null,"ai_enabled"?: boolean | null,"avatar": number,"bio"?: string | null,"created_at"?: string,"first_name": string,"id": string,"tags"?: (string)[],"time_zone"?: string,"tour_done_at"?: string | null,"updated_at"?: string
+                    "adult_confirmed_at"?: string | null,"ai_enabled"?: boolean | null,"avatar": number,"bio"?: string | null,"created_at"?: string,"first_name": string,"id": string,"tags"?: (string)[],"time_zone"?: string,"tour_done_at"?: string | null,"updated_at"?: string,"wears"?: number
                   }
                   Update: {
-                    "adult_confirmed_at"?: string | null,"ai_enabled"?: boolean | null,"avatar"?: number,"bio"?: string | null,"created_at"?: string,"first_name"?: string,"id"?: string,"tags"?: (string)[],"time_zone"?: string,"tour_done_at"?: string | null,"updated_at"?: string
+                    "adult_confirmed_at"?: string | null,"ai_enabled"?: boolean | null,"avatar"?: number,"bio"?: string | null,"created_at"?: string,"first_name"?: string,"id"?: string,"tags"?: (string)[],"time_zone"?: string,"tour_done_at"?: string | null,"updated_at"?: string,"wears"?: number
                   }
                   Relationships: [
                     
@@ -867,7 +867,7 @@ isOneToOne: false
 { Args: { "p_token": string }; Returns: undefined
                            },
 "update_profile":
-{ Args: { "p_adult"?: boolean,"p_ai_enabled"?: boolean,"p_avatar"?: number,"p_bio"?: string,"p_first_name"?: string,"p_tags"?: (string)[] }; Returns: Json
+{ Args: { "p_adult"?: boolean,"p_ai_enabled"?: boolean,"p_avatar"?: number,"p_bio"?: string,"p_first_name"?: string,"p_tags"?: (string)[],"p_wears"?: number }; Returns: Json
                            }
           }
           Enums: {

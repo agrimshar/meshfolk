@@ -125,7 +125,7 @@ describe('what a scan did (fixes F22)', () => {
     const { data, error } = await sam.client.rpc('redeem_qr_token', { p_token: token });
     expect(error).toBeNull();
     expect(Object.keys(data as object).sort()).toEqual([
-      'avatar', 'bio', 'connected_at', 'first_name', 'id', 'last_met_at', 'met_again', 'outcome', 'tags',
+      'avatar', 'bio', 'connected_at', 'first_name', 'id', 'last_met_at', 'met_again', 'outcome', 'tags', 'wears',
     ]);
   });
 });

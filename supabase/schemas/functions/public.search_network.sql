@@ -21,7 +21,7 @@ begin
     'direct', (
       select coalesce(jsonb_agg(
                jsonb_build_object(
-                 'id', p.id, 'first_name', p.first_name, 'avatar', p.avatar,
+                 'id', p.id, 'first_name', p.first_name, 'avatar', p.avatar, 'wears', p.wears,
                  'tags', to_jsonb(p.tags), 'kind', c.kind,
                  'introduced_by_name', ip.first_name,
                  'matched_tags', d.item -> 'tags')

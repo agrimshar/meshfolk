@@ -25,8 +25,11 @@ export interface Issue {
 export interface Schema<T> {
   /** In words, for issues. */
   readonly expected: string;
-  /** A clean copy of `value`; what does not fit is added to `issues`. */
-  read(value: unknown, path: string, issues: Issue[]): T;
+  /**
+   * A clean copy of `value`; what does not fit is added to `issues`. `beside`: the object that this
+   * field stands in, for a field that is told in two parts (joinedInto).
+   */
+  read(value: unknown, path: string, issues: Issue[], beside?: Record<string, unknown>): T;
 }
 
 export type Infer<S> = S extends Schema<infer T> ? T : never;
@@ -122,7 +125,7 @@ export function object<F extends Fields>(fields: F): ObjectSchema<F> {
       }
       const clean: Record<string, unknown> = {};
       for (const key of Object.keys(fields)) {
-        clean[key] = fields[key].read(value[key], path ? `${path}.${key}` : key, issues);
+        clean[key] = fields[key].read(value[key], path ? `${path}.${key}` : key, issues, value);
       }
       return clean as Infer<ObjectSchema<F>>;
     },
@@ -147,6 +150,9 @@ export function firstOf<S extends Schema<unknown>[]>(...options: S): Schema<Infe
   };
 }
 
+/** A field that reading joins into the one beside it, and does not keep: `look` in people.ts. */
+const joinedInto: Record<string, string | undefined> = { wears: 'avatar' };
+
 /** The fields of `raw` that reading dropped, as issues: a contract test allows none. */
 export function droppedFields(raw: unknown, clean: unknown, path = ''): Issue[] {
   if (Array.isArray(raw) && Array.isArray(clean)) {
@@ -155,7 +161,11 @@ export function droppedFields(raw: unknown, clean: unknown, path = ''): Issue[] 
   if (!isRecord(raw) || !isRecord(clean)) return [];
   return Object.keys(raw).flatMap((key) => {
     const at = path ? `${path}.${key}` : key;
-    if (!Object.hasOwn(clean, key)) return [{ path: at, expected: 'no such field', got: kindOf(raw[key]) }];
+    if (!Object.hasOwn(clean, key)) {
+      const home = joinedInto[key];
+      if (home && Object.hasOwn(clean, home)) return [];
+      return [{ path: at, expected: 'no such field', got: kindOf(raw[key]) }];
+    }
     return droppedFields(raw[key], clean[key], at);
   });
 }

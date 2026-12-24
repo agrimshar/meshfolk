@@ -52,6 +52,7 @@ import { createClient } from '@supabase/supabase-js';
 import pg from 'pg';
 import { createApi, type MeshfolkApi } from '../../src/lib/api.ts';
 import type { Database } from '../../src/lib/database.types.ts';
+import { lookOf } from '../../src/lib/look.ts';
 import { env } from './helpers/env.ts';
 
 const PASSWORD = 'meshfolk-dev';
@@ -63,7 +64,7 @@ interface Person {
   first_name: string;
   bio: string | null;
   tags: string[];
-  /** The app's face order: 0 you, 1 sam, 2 priya, 3 ari, 4 mae, 5 omar, 6 jun, 7 lena. */
+  /** A look (src/lib/look.ts): the monster, 0 you, 1 sam, 2 priya, 3 ari, 4 mae, 5 omar, 6 jun, 7 lena, and what it wears. */
   avatar: number;
 }
 
@@ -81,25 +82,26 @@ const CORE: Person[] = [
 
 // --four: not on any screen. Priya and Ravi share fundraising, so a topic held by two people
 // leads Agrim's suggested asks through Sam.
-const FOURTH: Person = { key: 'ravi', first_name: 'Ravi', avatar: 3,
+const FOURTH: Person = { key: 'ravi', first_name: 'Ravi', avatar: lookOf(3, 2),
   bio: 'Angel investor. Happy to read a pitch deck.',
   tags: ['fundraising', 'venture-capital', 'pitch-decks'] };
 
-// People.html (names, tags, faces). The screens show no sentence for them, so none is set.
+// People.html (names, tags, faces). The screens show no sentence for them, so none is set. The
+// frames have eight faces for twelve people; here everybody but the three of CORE wears something.
 // Jun and Lena are not on any screen: they are Dev's two "people who can help" with design in
 // SearchDirect, so they must stay out of Agrim's network, even with --many.
 const DEMO: Person[] = [
-  { key: 'dev', first_name: 'Dev', avatar: 3, bio: null, tags: ['backend', 'postgres', 'scaling'] },
-  { key: 'noor', first_name: 'Noor', avatar: 4, bio: null, tags: ['ml-research', 'pytorch'] },
-  { key: 'kai', first_name: 'Kai', avatar: 5, bio: null, tags: ['mobile', 'react-native'] },
-  { key: 'maya', first_name: 'Maya', avatar: 2, bio: null, tags: ['growth', 'marketing'] },
-  { key: 'leo', first_name: 'Leo', avatar: 3, bio: null, tags: ['hardware', 'robotics'] },
-  { key: 'ana', first_name: 'Ana', avatar: 4, bio: null, tags: ['ux-research', 'interviews'] },
-  { key: 'omar', first_name: 'Omar', avatar: 1, bio: null, tags: ['pitch-decks', 'storytelling'] },
-  { key: 'jia', first_name: 'Jia', avatar: 5, bio: null, tags: ['data', 'sql', 'dashboards'] },
-  { key: 'theo', first_name: 'Theo', avatar: 3, bio: null, tags: ['security', 'infra'] },
-  { key: 'zara', first_name: 'Zara', avatar: 2, bio: null, tags: ['legal', 'incorporation'] },
-  { key: 'jun', first_name: 'Jun', avatar: 6, bio: null, tags: ['product-design', 'prototyping'] },
+  { key: 'dev', first_name: 'Dev', avatar: lookOf(3, 9), bio: null, tags: ['backend', 'postgres', 'scaling'] },
+  { key: 'noor', first_name: 'Noor', avatar: lookOf(4, 4), bio: null, tags: ['ml-research', 'pytorch'] },
+  { key: 'kai', first_name: 'Kai', avatar: lookOf(5, 2), bio: null, tags: ['mobile', 'react-native'] },
+  { key: 'maya', first_name: 'Maya', avatar: lookOf(2, 6), bio: null, tags: ['growth', 'marketing'] },
+  { key: 'leo', first_name: 'Leo', avatar: lookOf(3, 7), bio: null, tags: ['hardware', 'robotics'] },
+  { key: 'ana', first_name: 'Ana', avatar: lookOf(4, 3), bio: null, tags: ['ux-research', 'interviews'] },
+  { key: 'omar', first_name: 'Omar', avatar: lookOf(1, 5), bio: null, tags: ['pitch-decks', 'storytelling'] },
+  { key: 'jia', first_name: 'Jia', avatar: lookOf(5, 4), bio: null, tags: ['data', 'sql', 'dashboards'] },
+  { key: 'theo', first_name: 'Theo', avatar: lookOf(3, 8), bio: null, tags: ['security', 'infra'] },
+  { key: 'zara', first_name: 'Zara', avatar: lookOf(2, 1), bio: null, tags: ['legal', 'incorporation'] },
+  { key: 'jun', first_name: 'Jun', avatar: lookOf(6, 3), bio: null, tags: ['product-design', 'prototyping'] },
   { key: 'lena', first_name: 'Lena', avatar: 7, bio: null, tags: ['product-design', 'illustration'] },
 ];
 

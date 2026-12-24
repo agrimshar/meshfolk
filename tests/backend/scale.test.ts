@@ -9,6 +9,8 @@ import path from 'node:path';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ChatListItem } from '../../src/lib/api.types.ts';
+import { chatList } from '../../src/lib/contract/chats.ts';
+import { checkAnswer } from '../../src/lib/contract/check.ts';
 import { env } from './helpers/env.ts';
 import { createUser, expectApiError, introduce, meet, signedOut, sleep, sql, sqlNoTriggers, type TestUser } from './helpers/world.ts';
 
@@ -181,7 +183,7 @@ describe('chats by page', () => {
     expect(all.map((c) => c.members[0].first_name).sort()).toEqual(['Ben', 'Cleo', 'Dan', 'Eva', 'Finn']);
     expect(all.map(time)).toEqual([...all.map(time)].sort().reverse());
     const old = await ada.client.rpc('get_chats');
-    expect(old.data).toEqual(all);
+    expect(checkAnswer('get_chats', chatList, old.data).value).toEqual(all);
   });
 
   it('pages join up to the whole list; chats with the same time stay on one page', async () => {

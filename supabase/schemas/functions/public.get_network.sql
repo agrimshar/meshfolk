@@ -15,6 +15,7 @@ begin
                'id', n.id,
                'first_name', n.first_name,
                'avatar', n.avatar,
+               'wears', n.wears,
                'tags', to_jsonb(n.tags),
                'kind', n.kind,
                'connected_at', n.connected_at,
@@ -25,7 +26,7 @@ begin
                         where k.owner_id = v_me and k.contact_id = n.id))
              order by (n.kind = 'met') desc, n.closeness_rank, n.connected_at desc, n.id)
     from (
-      select p.id, p.first_name, p.avatar, p.tags, c.kind,
+      select p.id, p.first_name, p.avatar, p.wears, p.tags, c.kind,
              c.created_at as connected_at,
              ip.first_name as introduced_by_name,
              c.last_activity_at as last_active_at,
