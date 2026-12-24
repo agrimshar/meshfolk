@@ -1,0 +1,9 @@
+Version 2 is built around the people you have really met.
+
+- Someone without the app can join by scanning your code.
+- One private line about each person you meet.
+- Asked for help? Introduce someone, say "I can help", or pass.
+- Introduce two people you know to each other.
+- Notifications that never show a name.
+- An AI helper that is off until you turn it on.
+- Take a break, App lock and a download of your data.

@@ -1,19 +1,21 @@
-// Draws the app icon, the Android adaptive icon layers, the favicon and the splash marks
-// from the meshfolk mark (the same shapes as src/components/MeshfolkMark.tsx, in the
-// wordmark's proportions: a 26px disc holding a 14px mark).
+// Draws the app icon, the Android adaptive icon layers, the favicon, the splash marks and the
+// web manifest's icons from the meshfolk mark (the same shapes as src/components/MeshfolkMark.tsx,
+// in the wordmark's proportions: a 26px disc holding a 14px mark).
 //
 //   node scripts/make-app-icons.mjs
 //
-// It writes assets/images/*.png. Run it again only when the mark or the two ground colours
+// It writes assets/images/*.png and public/icons/*.png. Run it again only when the mark or the two ground colours
 // change. It draws with the Chromium that the end-to-end tests install
 // (cd tests/e2e && npm install && npx playwright install chromium).
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { chromium } from '../tests/e2e/node_modules/playwright/index.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const out = path.join(root, 'assets', 'images');
+const images = path.join('assets', 'images');
+const web = path.join('public', 'icons');
 
 // From mf/meshfolk-design-export/design-system/tokens.json: surface and on-surface.
 const CREAM = '#f4efe4';
@@ -36,7 +38,13 @@ function disc(diameter, discColor, markColor) {
   )}</div>`;
 }
 
-/** One picture: a `size` px square, `ground` behind (null: transparent), `inner` centred. */
+/** A drawing from assets/, `height` px tall. */
+function drawing(file, height) {
+  const svg = readFileSync(path.join(root, 'assets', file), 'utf8');
+  return `<img style="height:${height}px;display:block" src="data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}">`;
+}
+
+/** One picture: a `size` px square (or `size` by `height`), `ground` behind (null: transparent), `inner` centred. */
 const pictures = [
   // iOS and the stores: full square, no transparency. The system rounds the corners.
   { file: 'icon.png', size: 1024, ground: CREAM, inner: disc(560, OLIVE_BLACK, CREAM) },
@@ -49,20 +57,35 @@ const pictures = [
   // Splash: shown 76pt wide (app.json), so 228px is its 3x size. One per theme.
   { file: 'splash-icon.png', size: 228, ground: null, inner: disc(228, OLIVE_BLACK, CREAM) },
   { file: 'splash-icon-dark.png', size: 228, ground: null, inner: disc(228, CREAM, OLIVE_NIGHT) },
+  // The web app on a home screen (public/manifest.webmanifest). Maskable: the launcher crops to a
+  // circle of 80%, so the disc stays inside it. Apple's icon has no transparency; iOS rounds it.
+  { dir: web, file: 'icon-192.png', size: 192, ground: null, inner: disc(192, OLIVE_BLACK, CREAM) },
+  { dir: web, file: 'icon-512.png', size: 512, ground: null, inner: disc(512, OLIVE_BLACK, CREAM) },
+  { dir: web, file: 'icon-maskable-512.png', size: 512, ground: CREAM, inner: disc(280, OLIVE_BLACK, CREAM) },
+  { dir: web, file: 'apple-touch-icon.png', size: 180, ground: CREAM, inner: disc(112, OLIVE_BLACK, CREAM) },
+  // What a messaging app shows beside a link to the web app (openGraph in src/shell/pageMeta.ts).
+  {
+    dir: web,
+    file: 'link-card.png',
+    size: 1200,
+    height: 630,
+    ground: CREAM,
+    inner: `<div style="display:flex;flex-direction:column;align-items:center;gap:44px">${drawing('monsters/wave.svg', 270)}${drawing('brand/wordmark.svg', 150)}</div>`,
+  },
 ];
 
 const browser = await chromium.launch();
 try {
-  for (const { file, size, ground, inner } of pictures) {
-    const page = await browser.newPage({ viewport: { width: size, height: size }, deviceScaleFactor: 1 });
+  for (const { dir = images, file, size, height = size, ground, inner } of pictures) {
+    const page = await browser.newPage({ viewport: { width: size, height }, deviceScaleFactor: 1 });
     await page.setContent(
-      `<body style="margin:0;width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;background:${
+      `<body style="margin:0;width:${size}px;height:${height}px;display:flex;align-items:center;justify-content:center;background:${
         ground ?? 'transparent'
       }">${inner}</body>`,
     );
-    await page.screenshot({ path: path.join(out, file), omitBackground: ground === null });
+    await page.screenshot({ path: path.join(root, dir, file), omitBackground: ground === null });
     await page.close();
-    console.log(`wrote assets/images/${file} (${size}px)`);
+    console.log(`wrote ${dir}/${file} (${size}x${height})`);
   }
 } finally {
   await browser.close();

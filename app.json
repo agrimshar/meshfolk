@@ -3,7 +3,7 @@
     "name": "meshfolk",
     "slug": "meshfolk",
     "owner": "meshfolk",
-    "version": "1.1.0",
+    "version": "2.0.0",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -19,6 +19,7 @@
       "supportsTablet": false,
       "bundleIdentifier": "com.meshfolk.app",
       "usesAppleSignIn": true,
+      "associatedDomains": ["applinks:meshfolk.expo.app"],
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "Meshfolk does not use your photo library."
       },
@@ -28,6 +29,20 @@
     },
     "android": {
       "package": "com.meshfolk.app",
+      "allowBackup": false,
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            { "scheme": "https", "host": "meshfolk.expo.app", "pathPrefix": "/c/" },
+            { "scheme": "https", "host": "meshfolk.expo.app", "pathPrefix": "/chat/" },
+            { "scheme": "https", "host": "meshfolk.expo.app", "pathPrefix": "/person/" },
+            { "scheme": "https", "host": "meshfolk.expo.app", "path": "/inbox" }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#f4efe4",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -91,6 +106,26 @@
         "expo-sensors",
         {
           "motionPermission": "Meshfolk uses motion to feel a bump when you connect with someone."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/android-icon-monochrome.png",
+          "color": "#2f3420",
+          "defaultChannel": "default"
+        }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": "Meshfolk uses Face ID to open the app when App lock is on."
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Meshfolk uses Face ID to open the app when App lock is on."
         }
       ]
     ],

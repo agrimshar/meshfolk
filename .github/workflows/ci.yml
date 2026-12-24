@@ -1,0 +1,105 @@
+# Every pull request and every push to main.
+#   app      what `npm run check` covers, the tag rule's three copies, and the web export
+#   backend  the local Supabase stack from the migrations, its tests, and the two generated copies
+#            of the database (types and functions)
+# The browser runs take longer and live in browser.yml.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push stops the older run of its pull request; on main every commit gets its result.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NODE_VERSION: 26
+  # Exact, not a range: another version may write database.types.ts in another layout.
+  # Raise it here and in browser.yml, then run `npm run db:types` with that version.
+  SUPABASE_CLI_VERSION: 3.8.0
+  EXPO_NO_TELEMETRY: 1
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            tests/backend/package-lock.json
+      - run: npm ci
+      - run: npm --prefix tests/backend ci
+        id: install
+      - name: Generate the route types (git-ignored; the typecheck reads them)
+        run: npx expo customize tsconfig.json
+      - name: Types, lint, unit tests, design tokens
+        run: npm run check
+      - name: The tag rule is the same in the app, the function and the database
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/tag-chars.mjs --check
+      - name: Web export
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          # Placeholders: the export only needs them to be there.
+          EXPO_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder
+          EXPO_PUBLIC_WEB_URL: https://example.com
+        run: npm run export:web
+
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: tests/backend/package-lock.json
+      - uses: supabase/setup-cli@v3
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+      - run: npm --prefix tests/backend ci
+      - name: Start the stack
+        id: stack
+        run: |
+          cp supabase/.env.example supabase/.env
+          supabase start --exclude studio
+      - name: src/lib/database.types.ts matches the migrations
+        run: |
+          npm run db:types
+          git diff --exit-code src/lib/database.types.ts ||
+            { echo '::error::Out of date. Apply the migrations locally and run: npm run db:types'; exit 1; }
+      - name: supabase/schemas/functions matches the migrations
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        run: npm run db:check
+      - name: Backend tests
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        run: npm --prefix tests/backend test
+      - name: Logs of the stack
+        if: failure()
+        run: |
+          for name in db auth rest realtime kong edge_runtime; do
+            echo "::group::$name"
+            docker logs --tail 200 "supabase_${name}_meshfolk" 2>&1 || true
+            echo '::endgroup::'
+          done

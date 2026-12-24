@@ -1,0 +1,10 @@
+Version 2 is built around the people you have really met.
+
+- Someone without the app can point their camera at your code and join you. You say yes on your phone.
+- Write one private line about each person you meet. Only you can read it.
+- When someone asks you for help, introduce up to three people, say "I can help", or pass.
+- Introduce two people you know to each other.
+- Nobody fits your ask yet? Keep looking, and meshfolk tells you when that may have changed.
+- Notifications tell you when someone needs you. They never show a name or a message.
+- The AI helper is now off until you turn it on.
+- New in Settings: take a break, App lock and a download of your data.
