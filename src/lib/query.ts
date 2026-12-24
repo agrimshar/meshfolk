@@ -1,8 +1,8 @@
 // TanStack Query setup: one QueryClient, with online and focus detection wired for React
 // Native, and what it keeps on the device (AsyncStorage; localStorage on web) in two places:
 //
-// - 'meshfolk-query-cache': copies of what the server sent. One day old at most, dropped when
-//   CACHE_VERSION changes, and safe to drop at any time.
+// - 'meshfolk-query-cache': copies of what the server sent, for 30 days (savedCache.ts), dropped
+//   when CACHE_VERSION changes, and safe to drop at any time.
 // - 'meshfolk-offline-queue': what the person wrote and the server does not have yet
 //   (src/lib/queueStore.ts). Never dropped with the cache. How the queue works: src/lib/offline.ts.
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -18,9 +18,10 @@ import { errorCode, isRetryable, isUnexpected } from './errors';
 import { queryKeys } from './queryKeys';
 import { createQueueStore } from './queueStore';
 import { forgetReports, report, type FailureWhere } from './report';
+import { KEEP_DAYS, savedText, WATCHED_KEYS, worthKeeping } from './savedCache';
 import { itemsFromOldCache } from './savedQueue';
 import { createSlot } from './slot';
-import { readStoredSessionUser } from './supabase';
+import { sessionKeeper } from './supabase';
 
 const isServer = Platform.OS === 'web' && typeof window === 'undefined';
 
@@ -29,27 +30,49 @@ const DAY = 24 * 60 * 60 * 1000;
 /** Bump when a cached shape changes, so old caches are dropped instead of misread. */
 const CACHE_VERSION = '3';
 
-// Online detection. Web uses the browser's online/offline events (TanStack default).
-// Native asks NetInfo. A paused mutation resumes when this flips back to online.
+// Online: there is a network, and a session that calls can use (sessionKeeper.ts). Web hears the
+// browser's events, native asks NetInfo. A paused query or mutation goes on when this flips back.
+onlineManager.setEventListener((setOnline) => {
+  let network = true;
+  let usable = true;
+  const tell = () => setOnline(network && usable);
+  const onNetwork = (up: boolean) => {
+    network = up;
+    if (up) sessionKeeper.wake();
+    tell();
+  };
+  const stopKeeper = sessionKeeper.watch((ok) => {
+    usable = ok;
+    tell();
+  });
+  const stopNetwork = watchNetwork(onNetwork);
+  return () => {
+    stopKeeper();
+    stopNetwork();
+  };
+});
+
+function watchNetwork(onNetwork: (up: boolean) => void): () => void {
+  if (Platform.OS !== 'web') {
+    return NetInfo.addEventListener((state) => onNetwork(state.isConnected !== false && state.isInternetReachable !== false));
+  }
+  if (isServer) return () => undefined;
+  const up = () => onNetwork(true);
+  const down = () => onNetwork(false);
+  window.addEventListener('online', up);
+  window.addEventListener('offline', down);
+  return () => {
+    window.removeEventListener('online', up);
+    window.removeEventListener('offline', down);
+  };
+}
+
 if (Platform.OS !== 'web') {
-  onlineManager.setEventListener((setOnline) =>
-    NetInfo.addEventListener((state) => {
-      setOnline(state.isConnected !== false && state.isInternetReachable !== false);
-    }),
-  );
   // Refetch stale queries when the app comes back to the foreground.
   focusManager.setEventListener((setFocused) => {
     const sub = AppState.addEventListener('change', (s) => setFocused(s === 'active'));
     return () => sub.remove();
   });
-}
-
-// A signed-in call that comes back `unauthenticated` means the session is gone for good
-// (the token could not be refreshed). Sign out so the gate shows Sign in, instead of every
-// screen failing. Set by src/features/auth/session.tsx (lib cannot import a feature).
-let onUnauthenticated: (() => void) | null = null;
-export function setUnauthenticatedHandler(handler: (() => void) | null) {
-  onUnauthenticated = handler;
 }
 
 /** My profile, read again, shows the gate a suspension at once. Not after its own failure: that is the answer. */
@@ -61,7 +84,9 @@ function askTheGate() {
 /** Every failed query and mutation, once its retries are used up. */
 const watch = (where: FailureWhere) => (error: unknown) => {
   const code = errorCode(error);
-  if (code === 'unauthenticated') onUnauthenticated?.();
+  // A function of ours says that the session is over (signed out elsewhere, deleted). The auth
+  // server decides, and then the gate shows Sign in.
+  if (code === 'unauthenticated') void sessionKeeper.check();
   if (code === 'account_suspended') askTheGate();
   if (isUnexpected(error)) report(error, where);
 };
@@ -77,8 +102,9 @@ export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 30 * 1000,
-      // Must be at least the cache's maxAge, or restored data is collected at once.
-      gcTime: DAY,
+      // What leaves the memory leaves the device with the next save. Not KEEP_DAYS: a timer
+      // cannot wait that long, and one that is asked to rings at once.
+      gcTime: 24 * DAY,
       retry: retryIfRetryable(2),
     },
     mutations: {
@@ -95,7 +121,7 @@ export const queryClient = new QueryClient({
 // The lists that live updates watch (src/lib/realtime/versions.ts) never grow old by the clock: a
 // check every minute, at every start and on every return to the app says which of them changed. My
 // profile only once it exists: until then nothing asks.
-for (const queryKey of [queryKeys.network, queryKeys.inbox, queryKeys.chats, ['profile', 'me']]) {
+for (const queryKey of WATCHED_KEYS) {
   queryClient.setQueryDefaults(queryKey, { staleTime: (query) => (query.state.data ? Infinity : 30 * 1000) });
 }
 
@@ -124,7 +150,7 @@ function saveCache() {
   unsaved = null;
   // The owner is checked again when it is written: a sign out may have come in between.
   void cacheSlot
-    .write(() => (client?.owner && client.owner === cacheOwner ? JSON.stringify(client) : undefined))
+    .write(() => (client?.owner && client.owner === cacheOwner ? savedText(client) : undefined))
     .catch((error: unknown) => report(error, 'storage'));
 }
 
@@ -145,6 +171,10 @@ for (const manager of [onlineManager, focusManager]) {
     if (ready) queue.holdBackOld();
   });
 }
+// The keeper's timer rests with the app: back in front, it asks at once.
+focusManager.subscribe((inFront) => {
+  if (inFront) sessionKeeper.wake();
+});
 
 /** The saved cache, or undefined when there is none or it cannot be read. */
 async function readSavedCache(): Promise<OwnedClient | undefined> {
@@ -152,9 +182,10 @@ async function readSavedCache(): Promise<OwnedClient | undefined> {
     const saved = JSON.parse((await cacheSlot.read()) ?? 'null') as OwnedClient | null;
     if (!saved) return undefined;
     if (Array.isArray(saved.clientState?.queries)) {
-      // A row this build cannot read any more is left out and loads again.
+      // A row that is too old, or that this build cannot read any more, is left out and loads again.
+      const now = Date.now();
       const queries = saved.clientState.queries.filter(
-        (q) => Array.isArray(q?.queryKey) && Boolean(q.state) && parseCached(q.queryKey, q.state.data) !== undefined,
+        (q) => Array.isArray(q?.queryKey) && Boolean(q.state) && worthKeeping(q, now) && parseCached(q.queryKey, q.state.data) !== undefined,
       );
       return { ...saved, clientState: { ...saved.clientState, queries } };
     }
@@ -174,7 +205,7 @@ export const queryPersister: Persister = {
   },
   restoreClient: async () => {
     try {
-      const person = await readStoredSessionUser().catch(() => readStoredSessionUser());
+      const person = await sessionKeeper.person().catch(() => sessionKeeper.person());
       if (!cacheOwner) cacheOwner = person;
       return await restoreFor(person);
     } catch (error) {
@@ -195,19 +226,21 @@ async function restoreFor(person: string | null): Promise<OwnedClient | undefine
   // rules (age, version) can drop it.
   const old = itemsFromOldCache(mine?.clientState.mutations);
   await queue.restore(person, old);
+  // Signed out meanwhile.
+  if (cacheOwner !== person) return undefined;
   if (!mine) {
     if (saved) await removeSavedCache();
     return undefined;
   }
   const cache = { ...mine, clientState: { ...mine.clientState, mutations: [] } };
-  if (old.length > 0) await cacheSlot.write(() => (cache.owner === cacheOwner ? JSON.stringify(cache) : undefined));
-  return cache;
+  if (old.length > 0) await cacheSlot.write(() => (cache.owner === cacheOwner ? savedText(cache) : undefined));
+  return cacheOwner === person ? cache : undefined;
 }
 
 /**
- * The session knows who is signed in (src/features/auth/session.tsx calls this on every
- * session change). If that is a different person from the cache's owner, the cache and the
- * queue are dropped at once, before anything renders their data or sends their actions.
+ * Who is signed in now, said on every session change (src/features/auth/forget.ts, which clears
+ * the rest of the device too). If that is a different person from the cache's owner, the cache and
+ * the queue are dropped at once, before anything renders their data or sends their actions.
  */
 export function claimCache(userId: string | null) {
   if (ownerChanged(cacheOwner, userId)) void clearQueryCache();
@@ -218,6 +251,19 @@ export function claimCache(userId: string | null) {
       .then(() => queryClient.resumePausedMutations())
       .catch((error: unknown) => report(error, 'storage'));
   }
+}
+
+/** Did the person signed in now queue this action? `variables`: the object that it was queued with. */
+export function isMine(variables: unknown): boolean {
+  return cacheOwner !== null && queue.ownerOf(variables) === cacheOwner;
+}
+
+/**
+ * As isMine, for the moment right before the call: the stored session, whose token the call will
+ * carry, is asked too. Rejects when the phone cannot open it now.
+ */
+export async function mayStillSend(variables: unknown): Promise<boolean> {
+  return (await sessionKeeper.person()) === queue.ownerOf(variables) && isMine(variables);
 }
 
 /** Sign out: forget every cached name, message and queued action and the crash log, in memory and on this device. */
@@ -269,7 +315,7 @@ function refreshAfterRestore() {
 
 export const persistOptions: PersistQueryClientProviderProps['persistOptions'] = {
   persister: queryPersister,
-  maxAge: DAY,
+  maxAge: KEEP_DAYS * DAY,
   buster: CACHE_VERSION,
   dehydrateOptions: {
     // The offline queue has its own place (src/lib/queueStore.ts).

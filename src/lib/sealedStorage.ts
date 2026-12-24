@@ -7,10 +7,13 @@
 //
 // Nobody is signed out by it:
 // - A session that an earlier build saved in the open is read as it is, and sealed on the way.
-// - No key to be had (an old build, a phone without a Keystore): saved in the open, as before.
+// - No key to be had (an old build, a phone without a Keystore), or one that seals nothing: saved
+//   in the open, as before. Otherwise every start would begin at Sign in.
 // - The key cannot be read just now (it happens right after a start): asked again for about two
-//   seconds. Then reading throws, and nothing is written or removed: the next start finds the
+//   seconds. Then reading throws and nothing is written or removed: the next start finds the
 //   session. The cache and the queue wait for it too (src/lib/query.ts, restoreLater).
+// - A new session in such a moment is kept in memory, never written in the open, and sealed as soon
+//   as the key can be read (every call of the app reads the session).
 // - Sealed with a key that is gone (a backup put on another phone): reads as signed out.
 
 export type PlainStorage = {
@@ -68,25 +71,41 @@ export function sealedStorage(
     return next;
   }
 
-  async function write(key: string, value: string) {
-    const lock = await seal().catch(() => null);
+  /** What waits for the key. */
+  const waiting = new Map<string, string>();
+
+  async function write(key: string, value: string, getSeal: () => Promise<Seal | null>): Promise<void> {
+    waiting.set(key, value);
+    let lock: Seal | null;
+    try {
+      lock = await getSeal();
+    } catch {
+      return;
+    }
     const kept = lock ? await lock.seal(value).then((sealed) => MARK + sealed, () => value) : value;
     await plain.setItem(key, kept);
+    waiting.delete(key);
   }
 
   return {
     getItem: (key) =>
       inTurn(async () => {
-        const kept = await plain.getItem(key);
+        const newer = waiting.get(key);
+        const kept = newer ?? (await plain.getItem(key));
         if (kept === null) return null;
-        if (!kept.startsWith(MARK)) {
-          await write(key, kept).catch(() => undefined);
+        if (newer !== undefined || !kept.startsWith(MARK)) {
+          // Sealed on the way, if that works now.
+          await write(key, kept, seal).catch(() => undefined);
           return kept;
         }
         const lock = await patientSeal();
         return lock ? lock.open(kept.slice(MARK.length)) : null;
       }),
-    setItem: (key, value) => inTurn(() => write(key, value)),
-    removeItem: (key) => inTurn(() => plain.removeItem(key)),
+    setItem: (key, value) => inTurn(() => write(key, value, patientSeal)),
+    removeItem: (key) =>
+      inTurn(() => {
+        waiting.delete(key);
+        return plain.removeItem(key);
+      }),
   };
 }

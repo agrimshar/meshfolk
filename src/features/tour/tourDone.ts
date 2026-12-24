@@ -6,7 +6,7 @@
 // - iOS and Android: AsyncStorage, read once at start. useTourDoneHere().read is false until
 //   then, and the tour waits.
 //
-// Sign out forgets it (src/features/auth/session.tsx calls forgetTourDoneHere). Not a
+// Sign out forgets it (src/features/auth/forget.ts calls forgetTourDoneHere). Not a
 // createStore store: the key is older than those, and createStore adds its own prefix.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';

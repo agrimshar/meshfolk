@@ -80,7 +80,7 @@ export type {
   NotificationSettings,
   PushPlatform,
 } from './contract/notifications.ts';
-export type { BlockedPerson, ReportInput, ReportMessageInput, ReportReason } from './contract/safety.ts';
+export type { BlockedPerson, ReportInput, ReportLinkAskInput, ReportMessageInput, ReportReason } from './contract/safety.ts';
 export type { MyData } from './contract/export.ts';
 export type { ListVersions, Versions } from './contract/versions.ts';
 export type { AiConsent, AiResult, BioFromSpeech, DraftIntroInput, DraftVouchInput, SuggestAsksInput } from './contract/ai.ts';

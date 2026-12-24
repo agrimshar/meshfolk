@@ -87,6 +87,28 @@ describe('sealedStorage', () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
+  it('never saves in the open while the key cannot be read: it waits in memory, and is sealed with the next read', async () => {
+    const { kept, plain } = memory();
+    const load = vi.fn<() => Promise<Seal | null>>().mockRejectedValueOnce(new Error('locked')).mockRejectedValueOnce(new Error('locked')).mockResolvedValue(sealWith('k1'));
+    const storage = sealedStorage(plain, load, []);
+    await storage.setItem('session', SESSION);
+    expect(await storage.getItem('session')).toBe(SESSION);
+    expect([...kept.keys()]).toEqual([]);
+    expect(await storage.getItem('session')).toBe(SESSION);
+    expect(kept.get('session')).toMatch(/^sealed1:/);
+    expect(await storage.getItem('session')).toBe(SESSION);
+  });
+
+  it('a sign-out in such a moment leaves nothing to be written later', async () => {
+    const { kept, plain } = memory();
+    const load = vi.fn<() => Promise<Seal | null>>().mockRejectedValueOnce(new Error('locked')).mockResolvedValue(sealWith('k1'));
+    const storage = sealedStorage(plain, load, []);
+    await storage.setItem('session', SESSION);
+    await storage.removeItem('session');
+    expect(await storage.getItem('session')).toBeNull();
+    expect([...kept.keys()]).toEqual([]);
+  });
+
   it('saves in the open rather than not at all when sealing fails', async () => {
     const { kept, plain } = memory();
     const storage = sealedStorage(plain, async () => ({ ...sealWith('k1'), seal: () => Promise.reject(new Error('no')) }));

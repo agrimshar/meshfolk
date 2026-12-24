@@ -11,8 +11,8 @@ import {
   REPORTS_KEY,
   resetReports,
   routePattern,
-  setReportSink,
   startReports,
+  supportDetails,
 } from './report';
 
 const ID = '3f1c2a4e-8b7d-4c3a-9e2f-1a2b3c4d5e6f';
@@ -113,12 +113,17 @@ describe('the log on the device', () => {
     expect(JSON.parse(storage.data.get(REPORTS_KEY) ?? '')).toHaveLength(1);
   });
 
-  it('hands every entry to the sink, and survives one that throws', () => {
-    const sink = vi.fn(() => {
-      throw new Error('sink');
-    });
-    setReportSink(sink);
-    expect(() => report(new TypeError('Priya'), 'screen')).not.toThrow();
-    expect(sink).toHaveBeenCalledWith({ code: 'TypeError', where: 'screen', route: '/', release: 'unknown', at: expect.any(String) });
+  it('is told to support as text: this release, then the newest first', async () => {
+    const at = '2026-12-24T18:05:41.120Z';
+    const kept = { code: 'refused 400 ask_paused', where: 'query', route: '/chat/[id]', release: '1.1.0', at };
+    await startReports({ storage: memory({ [REPORTS_KEY]: JSON.stringify([kept]) }), release: '2.0.0' });
+    vi.setSystemTime('2026-12-25T07:00:00Z');
+    report(new TypeError('Priya'), 'screen');
+    vi.useRealTimers();
+    expect(supportDetails()).toBe(
+      'meshfolk 2.0.0\n2026-12-25 07:00 UTC, screen, TypeError, /, 2.0.0\n2026-12-24 18:05 UTC, query, refused 400 ask_paused, /chat/[id], 1.1.0',
+    );
+    forgetReports();
+    expect(supportDetails()).toBe('meshfolk 2.0.0\nNothing went wrong lately.');
   });
 });

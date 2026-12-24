@@ -27,8 +27,7 @@
 //          Delete chat confirmed (chat useChat deleteChat, F14); Remove from network
 //          confirmed (safety useRemoveConnection, F20); Block from a direct chat goes
 //          through useBlock like a profile's
-// none     the Vouch toggle on a candidate row (ToggleButton, F26), the outlined Asked
-//          pill and the disabled "Ask again at 9:40" (AskButton, F24), Cancel request and
+// none     the outlined Asked pill and the disabled "Ask again at 9:40" (AskButton, F24), Cancel request and
 //          its ink confirm (RequestPopup, F25): none is a primary Button, and a cancel is
 //          not an outcome in the F16 table
 //

@@ -377,6 +377,20 @@ describe('catching up', () => {
     expect(server.asks).toBe(5);
   });
 
+  it('a question that is never answered is given up, and asked again', async () => {
+    await start();
+    server.onAsk = () => new Promise(() => undefined);
+    app.change('active');
+    await wait(1000);
+    expect(server.asks).toBe(1);
+    server.onAsk = () => undefined;
+    server.lists = 'other';
+    client.setQueryData(queryKeys.inbox, []);
+    await wait(60_000);
+    expect(server.asks).toBeGreaterThan(1);
+    expect(refreshed).toContain('inbox');
+  });
+
   it('back from a time away without an answer: the next one counts as the return', async () => {
     await start();
     server.refuses = 'network';

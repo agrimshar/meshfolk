@@ -6,7 +6,7 @@
 // (the Privacy Policy says so).
 //
 //   report(error, 'query')     write one failure down; the same error object counts once
-//   setReportSink(sink)        also hand each entry to something else (Sentry). None by default
+//   supportDetails()           all of it as text, for the person to send to support (Help)
 //
 // Fed by the error screens (src/shell/ErrorScreen.tsx), the query and mutation caches and the
 // saved queue (src/lib/query.ts), and describeError() for the calls that use neither.
@@ -28,8 +28,6 @@ export type Failure = {
   at: string;
 };
 
-export type ReportSink = (failure: Failure) => void;
-
 export const REPORTS_KEY = 'meshfolk-failures';
 const KEEP = 20;
 
@@ -37,7 +35,6 @@ let log: Failure[] = [];
 let route = '/';
 let release = 'unknown';
 let slot = createSlot(null, REPORTS_KEY);
-let sink: ReportSink | null = null;
 let seen = new WeakSet<object>();
 
 /** What went wrong, in words that cannot hold anything a person wrote. */
@@ -102,11 +99,6 @@ export function forgetReports(): void {
   save();
 }
 
-/** Attach something that gets every new entry (Sentry, say). null: nothing, the default. */
-export function setReportSink(next: ReportSink | null): void {
-  sink = next;
-}
-
 /** What "Copy details" copies: the code, the route and the release, nothing else. */
 export function failureDetails(error: unknown): string {
   return `${failureCode(error)}\n${route}\n${release}`;
@@ -124,16 +116,22 @@ export function report(error: unknown, where: FailureWhere): void {
   const again = last?.code === failure.code && last.where === where && last.route === route;
   log = [...(again ? log.slice(0, -1) : log), failure].slice(-KEEP);
   save();
-  try {
-    sink?.(failure);
-  } catch {
-    // A sink that fails must not become a second failure.
-  }
 }
 
 /** The kept entries, oldest first. */
 export function recentFailures(): readonly Failure[] {
   return log;
+}
+
+/**
+ * What "Copy details for support" copies: the release that runs now, then the kept entries, the newest
+ * first, one on a line. "2026-12-24 18:05 UTC, query, refused 400 ask_paused, /chat/[id], 2.0.0".
+ */
+export function supportDetails(): string {
+  const lines = log.map(({ at, where, code, route: open, release: ran }) =>
+    [`${at.slice(0, 16).replace('T', ' ')} UTC`, where, code, open, ran].join(', '),
+  );
+  return [`meshfolk ${release}`, ...(lines.length > 0 ? lines.reverse() : ['Nothing went wrong lately.'])].join('\n');
 }
 
 /** Unit tests only: forget everything. */
@@ -142,6 +140,5 @@ export function resetReports(): void {
   route = '/';
   release = 'unknown';
   slot = createSlot(null, REPORTS_KEY);
-  sink = null;
   seen = new WeakSet();
 }

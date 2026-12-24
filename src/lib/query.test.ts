@@ -1,6 +1,6 @@
 // What stays on the device, against the real query client: the queue outlives the cache, a
-// failed message stays, and nothing is left after signing out. A phone is a Map here, and a
-// restart is the modules loaded again.
+// failed message stays, nothing is left after signing out, and nobody's words go into another
+// account. A phone is a Map here, and a restart is the modules loaded again.
 import { environmentManager, focusManager, onlineManager, QueryObserver } from '@tanstack/react-query';
 import { persistQueryClientRestore, persistQueryClientSubscribe } from '@tanstack/react-query-persist-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,6 +20,9 @@ const phone = vi.hoisted(() => ({
   failReads: 0,
   person: 'agrim' as string | null,
   failSession: 0,
+  /** The keeper of the session (sessionKeeper.test.ts has the real one). */
+  tellUsable: null as null | ((usable: boolean) => void),
+  checks: 0,
 }));
 
 vi.mock('@react-native-async-storage/async-storage', () => {
@@ -49,9 +52,17 @@ vi.mock('react-native', () => ({
   AppState: { addEventListener: () => ({ remove: () => undefined }) },
 }));
 vi.mock('./supabase', () => ({
-  readStoredSessionUser: async () => {
-    if (phone.failSession-- > 0) throw new Error('session');
-    return phone.person;
+  sessionKeeper: {
+    person: async () => {
+      if (phone.failSession-- > 0) throw new Error('session');
+      return phone.person;
+    },
+    watch: (tell: (usable: boolean) => void) => {
+      phone.tellUsable = tell;
+      return () => undefined;
+    },
+    wake: () => undefined,
+    check: async () => void (phone.checks += 1),
   },
 }));
 
@@ -63,7 +74,7 @@ const message = (client_id: string, body = `text ${client_id}`) => ({
 });
 
 /** The server: what it stored, and what it answers. */
-const server = { got: [] as unknown[], answer: null as null | (() => unknown) };
+const server = { got: [] as unknown[], answer: null as null | (() => unknown), told: 0 };
 const act = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 
 let stop: (() => void) | null = null;
@@ -78,10 +89,12 @@ async function start() {
   const { ApiError } = await import('./api');
   const perform = async (variables: unknown) => {
     const answer = server.answer?.();
-    if (answer) throw answer;
+    if (answer instanceof Promise) await answer;
+    else if (answer) throw answer;
     server.got.push(variables);
   };
-  registerOfflineMutation(offlineKeys.sendMessage, perform);
+  registerOfflineMutation(offlineKeys.sendMessage, perform, { onSuccess: () => void (server.told += 1), onSettled: () => void (server.told += 1) });
+  registerOfflineMutation(offlineKeys.setNote, perform, { retries: Infinity, onSuccess: () => void (server.told += 1) });
   registerOfflineMutation(offlineKeys.respondToIntro, perform);
   const client = query.queryClient;
   applyOfflineMutations(client);
@@ -119,9 +132,8 @@ beforeEach(() => {
   // In Node TanStack counts itself as a server, where nothing is ever collected.
   environmentManager.setIsServer(() => false);
   phone.disk.clear();
-  Object.assign(phone, { ms: 0, failWrites: 0, failReads: 0, failSession: 0, person: 'agrim' });
-  server.got = [];
-  server.answer = null;
+  Object.assign(phone, { ms: 0, failWrites: 0, failReads: 0, failSession: 0, person: 'agrim', tellUsable: null, checks: 0 });
+  Object.assign(server, { got: [], answer: null, told: 0 });
   onlineManager.setOnline(true);
 });
 
@@ -362,12 +374,131 @@ describe('signing out', () => {
     await act();
     void app.clearQueryCache();
     app.claimCache('priya');
+    phone.person = 'priya';
     app.send(message('p'));
     app.client.setQueryData(['blocked'], []);
     await act(5000);
     expect(JSON.parse(phone.disk.get(QUEUE) ?? '')).toMatchObject({ owner: 'priya', items: [{ id: 'send_message:p' }] });
     expect(items()).toHaveLength(1);
     expect(JSON.parse(phone.disk.get(CACHE) ?? '')).toMatchObject({ owner: 'priya' });
+  });
+});
+
+describe('an action that is still being tried when its person signs out', () => {
+  const note = { contact_id: 'sam', body: "Agrim's private line" };
+
+  it('is never sent for the next person', async () => {
+    const app = await start();
+    server.answer = () => new app.ApiError('network');
+    app.send(note, app.offlineKeys.setNote);
+    app.send(message('a'));
+    await act(3000);
+
+    phone.person = null;
+    void app.clearQueryCache();
+    await act(3000);
+    phone.person = 'priya';
+    app.claimCache('priya');
+    server.answer = null;
+    app.send(message('p'));
+    await act(5 * MINUTE);
+    expect(server.got).toEqual([message('p')]);
+    expect(app.queued()).toEqual([]);
+    expect(items()).toEqual([]);
+  });
+
+  it('and not in the moment when another tab has signed somebody else in', async () => {
+    const app = await start();
+    server.answer = () => new app.ApiError('network');
+    app.send(note, app.offlineKeys.setNote);
+    await act(3000);
+    phone.person = 'priya';
+    server.answer = null;
+    await act(MINUTE);
+    expect(server.got).toEqual([]);
+  });
+
+  it('its answer, arriving late, touches nothing of the next person', async () => {
+    const app = await start();
+    let arrive: () => void = () => undefined;
+    server.answer = () => new Promise<void>((resolve) => (arrive = resolve));
+    app.send(message('a'));
+    await act();
+    void app.clearQueryCache();
+    phone.person = 'priya';
+    app.claimCache('priya');
+    arrive();
+    await act(MINUTE);
+    expect(server.told).toBe(0);
+
+    server.answer = null;
+    app.send(message('p'));
+    await act();
+    expect(server.told).toBe(2);
+  });
+
+  it('waits when the phone cannot say who is signed in', async () => {
+    const app = await start();
+    phone.failSession = 2;
+    app.send(message('a'));
+    await act();
+    expect(server.got).toEqual([]);
+    await act(10_000);
+    expect(server.got).toEqual([message('a')]);
+  });
+});
+
+describe('no token to be had for now', () => {
+  it('counts as offline: a message waits, uses up no tries, and goes out once', async () => {
+    const app = await start();
+    phone.tellUsable?.(false);
+    expect(onlineManager.isOnline()).toBe(false);
+    app.send(message('a'));
+    await act(60 * MINUTE);
+    expect(app.queued()).toEqual(['a pending']);
+    expect(items()).toHaveLength(1);
+    phone.tellUsable?.(true);
+    await act();
+    expect(server.got).toEqual([message('a')]);
+  });
+
+  it('a call that says the session is over ends nothing by itself: the auth server is asked', async () => {
+    const app = await start();
+    server.answer = () => new app.ApiError('unauthenticated');
+    app.send(message('a'));
+    await act(MINUTE);
+    expect(phone.checks).toBe(1);
+    expect(app.queued()).toEqual(['a error unauthenticated']);
+  });
+});
+
+describe('the copies on the device', () => {
+  const saved = (daysOld: number) => {
+    const row = (queryKey: unknown[], data: unknown, age: number) => ({
+      queryKey,
+      queryHash: JSON.stringify(queryKey),
+      state: { data, status: 'success', dataUpdatedAt: Date.now() - age * DAY, fetchStatus: 'idle' },
+    });
+    const queries = [row(['blocked'], [], daysOld), row(['network'], [], daysOld), row(['past-requests'], [], daysOld + 25)];
+    phone.disk.set(CACHE, JSON.stringify({ owner: 'agrim', buster: '3', timestamp: Date.now() - daysOld * DAY, clientState: { queries, mutations: [] } }));
+  };
+
+  it('can be read after 29 days away, and are gone after 31', async () => {
+    onlineManager.setOnline(false);
+    saved(29);
+    const app = await start();
+    expect(app.client.getQueryData(['network'])).toEqual([]);
+    expect(app.client.getQueryData(['blocked'])).toEqual([]);
+    expect(app.client.getQueryData(['past-requests'])).toBeUndefined();
+    saved(31);
+    expect((await start()).client.getQueryData(['network'])).toBeUndefined();
+  });
+
+  it('stay while the app sleeps in memory for three weeks', async () => {
+    saved(2);
+    const app = await start();
+    await act(21 * DAY);
+    expect(app.client.getQueryData(['blocked'])).toEqual([]);
   });
 });
 

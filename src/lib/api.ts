@@ -36,8 +36,8 @@ export { ApiError, isApiError, type MeshfolkClient } from './api/context.ts';
 export { liveTopic } from './api/live.ts';
 export { configureContract, type ContractBreak } from './contract/check.ts';
 
-export function createApi(client: MeshfolkClient) {
-  const context = createContext(client);
+export function createApi(client: MeshfolkClient, renewed?: () => Promise<void>) {
+  const context = createContext(client, renewed);
   const live = createLive(context);
   return {
     ...profileApi(context),

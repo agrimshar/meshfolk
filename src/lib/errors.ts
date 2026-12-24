@@ -149,8 +149,8 @@ const NOT_ALLOWED: Record<ErrorContext, ShownError> = {
 
 const RATE_LIMITED: Partial<Record<ErrorContext, string>> = {
   report: "You've sent a lot of reports this hour. Try again later.",
-  // block_user: 10 a day per person, a repeat block of the same person included. About my
-  // own blocks only: never a word about the other person.
+  // block_user: 10 strangers a day (whoever I know of is free). About my own blocks only: never a
+  // word about the other person.
   block: 'Too many blocks today. Try again later.',
   // F21: create_qr_token allows 90 codes an hour. Meet tries once more after 60 s.
   code: 'Too many new codes. Your next one is ready in a minute.',

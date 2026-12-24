@@ -14,11 +14,13 @@
 // that is the whole traffic. It runs at the start, when the channel joins or rejoins, when the app
 // returns to the foreground, when the device comes back online, when a screen asks
 // (checkForChanges), and on a timer: every 60 s, or every 15 s while the channel is down or the
-// last question had no answer. Nobody looking (the app in the background, the browser tab hidden)
-// or no network: the timer rests, for coming back asks at once.
+// last question had no answer. A question without an answer is given up after GIVE_UP_MS, so one lost
+// request never stops the ones after it. Nobody looking (the app in the background, the browser tab
+// hidden) or no network: the timer rests, for coming back asks at once.
 import { onlineManager, type QueryClient } from '@tanstack/react-query';
 import { AppState } from 'react-native';
 
+import { ApiError } from '../api';
 import type { Unsubscribe } from '../api.types';
 import { api } from '../backend';
 import { isRetryable } from '../errors';
@@ -36,6 +38,8 @@ const CATCH_UP_LIVE_MS = 60_000;
 const CATCH_UP_DOWN_MS = 15_000;
 /** Screens that change quickly ask once. */
 const SCREENS_MS = 2000;
+/** Longer than one request may take (src/lib/timeLimit.ts), with a new token before it. */
+const GIVE_UP_MS = 45_000;
 
 type Reason = 'start' | 'joined' | 'rejoined' | 'foreground' | 'online' | 'screen' | 'timer';
 
@@ -82,13 +86,22 @@ export function startRealtime(userId: string, client: QueryClient): () => void {
   /** What changed, with nothing else read; null when the server answers but does not say. */
   async function askVersions() {
     try {
-      const versions = await api.getVersions();
+      const versions = await soon(api.getVersions());
       lists.answered(versions);
       return versions;
     } catch (error) {
       if (isRetryable(error)) throw error;
       return null;
     }
+  }
+
+  /** The answer, or a failure as when there is no connection. */
+  function soon<T>(answer: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tooLate = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new ApiError('network')), GIVE_UP_MS);
+    });
+    return Promise.race([answer, tooLate]).finally(() => clearTimeout(timer));
   }
 
   /** One at a time. Asked for during a run, it runs once more: that run may have read too early. */
@@ -107,7 +120,7 @@ export function startRealtime(userId: string, client: QueryClient): () => void {
       if (stopped) return;
       // Signed out elsewhere or suspended: my profile, read again, tells the app.
       const unsure = versions ? null : lists.refreshAll();
-      await feed.catchUp(versions?.notifications);
+      await soon(feed.catchUp(versions?.notifications));
       if (stopped) return;
       const changed = unsure ?? lists.refresh({ starting: reason === 'start' || reason === 'joined' });
       for (const handler of handlers) handler.onCatchUp?.({ changed, wasAway: away });

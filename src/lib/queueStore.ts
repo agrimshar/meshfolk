@@ -6,7 +6,8 @@
 // - What is kept: waiting and on its way (sent again after a restart; a message's client_id
 //   makes it land once), and failed, until it is sent, refused for good or discarded.
 // - Whose it is: the owner is read at the moment of writing, together with the queue, and
-//   nothing is written for nobody.
+//   nothing is written for nobody. In memory each action keeps its owner (ownerOf): TanStack goes
+//   on trying one that a sign-out took out of the queue, and by then somebody else may be here.
 // - The saved queue is read once in a run, so an error screen that starts the providers again
 //   queues nothing twice. Until it is read, nothing is written over it.
 import { notifyManager, type Mutation, type QueryClient } from '@tanstack/react-query';
@@ -29,6 +30,8 @@ export type QueueStore = {
   holdBackOld: () => void;
   /** Sign out, or another person: forget it here and on the device. */
   forget: () => Promise<void>;
+  /** Who queued the action with these variables (the object itself, not a copy). */
+  ownerOf: (variables: unknown) => string | null;
 };
 
 /** The second part of a queued mutation's key ('send_message'), or null for any other mutation. */
@@ -54,6 +57,7 @@ export function createQueueStore(options: {
   const known = new Set<string>();
   /** A try failed on the way, so the server may have done it all the same. */
   const mayHaveArrived = new WeakSet<AnyMutation>();
+  const owners = new WeakMap<object, string>();
   let restored = false;
   let saving = false;
 
@@ -130,6 +134,9 @@ export function createQueueStore(options: {
     const m = event.mutation as AnyMutation;
     const action = actionOf(m);
     if (!action) return;
+    const { variables } = m.state;
+    const me = owner();
+    if (me && typeof variables === 'object' && variables && !owners.has(variables)) owners.set(variables, me);
     if (event.type === 'updated') {
       const change = event.action;
       // Every queued mutation stays until something here removes it (gcTime is Infinity).
@@ -199,11 +206,17 @@ export function createQueueStore(options: {
       }
     },
 
+    ownerOf: (variables) => (typeof variables === 'object' && variables ? (owners.get(variables) ?? null) : null),
+
     async forget() {
       known.clear();
       cache.clear();
-      // The next person may be signed in by the time this is written: then theirs is kept.
-      await slot.update((stored) => (owner() ? compose(stored) : null));
+      await slot.update((stored) => {
+        // The next person may be signed in by the time this is written: then theirs is kept.
+        const me = owner();
+        if (me && restored) return compose(stored);
+        return me && readQueue(stored)?.owner === me ? undefined : null;
+      });
     },
   };
 }

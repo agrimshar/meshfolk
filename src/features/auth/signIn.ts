@@ -20,6 +20,7 @@ import { Platform } from 'react-native';
 
 import { supabase } from '@/lib/backend';
 import { env } from '@/lib/env';
+import { limitedFetch } from '@/lib/supabase';
 
 import {
   authErrors,
@@ -137,6 +138,7 @@ export async function confirmWithCode(email: string, code: string): Promise<Sign
  */
 const recovery = () =>
   createClient(env.supabaseUrl, env.supabaseAnonKey, {
+    global: { fetch: limitedFetch },
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'meshfolk-recovery' },
   });
 /** The code was right but the password was not: a code works once, so the next try goes on from here. */
@@ -175,7 +177,7 @@ let settings: Promise<AuthSettings | null> | null = null;
  * next time).
  */
 function authSettings(): Promise<AuthSettings | null> {
-  settings ??= fetch(`${env.supabaseUrl}/auth/v1/settings`, { headers: { apikey: env.supabaseAnonKey } })
+  settings ??= limitedFetch(`${env.supabaseUrl}/auth/v1/settings`, { headers: { apikey: env.supabaseAnonKey } })
     .then((r) => (r.ok ? (r.json() as Promise<AuthSettings>) : null))
     .catch(() => null)
     .then((read) => {
@@ -271,9 +273,8 @@ export async function signInWithGoogle(): Promise<SignInResult> {
 }
 
 /**
- * Sign out on this device. Scope 'local' removes the session before any request, so it
- * works offline. The session provider then clears the query cache, the offline queue and
- * every local draft.
+ * Sign out on this device. Scope 'local' removes the session before any request, so it works at
+ * once and offline. The session provider then takes everything of the person off the device (forget.ts).
  */
 export async function signOut(): Promise<void> {
   await supabase.auth.signOut({ scope: 'local' });

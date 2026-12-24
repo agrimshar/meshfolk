@@ -4,7 +4,8 @@
 // offline.ts).
 import type { MutationOptions, QueryClient } from '@tanstack/react-query';
 
-import { retryIfRetryable } from './query';
+import { ApiError } from './api/context';
+import { isMine, mayStillSend, retryIfRetryable } from './query';
 
 /** Mutation keys of every queued action. Add one here before registering it. */
 export const offlineKeys = {
@@ -55,12 +56,26 @@ export function registerOfflineMutation<TData, TVariables>(
   });
 }
 
-/** Attach every registered function to the client. Called once, before the cache is restored. */
+type Callbacks = Pick<MutationOptions<unknown, unknown, unknown>, 'onSuccess' | 'onError' | 'onSettled'>;
+
+/**
+ * Attach every registered function to the client. Called once, before the cache is restored.
+ *
+ * An action is sent only while the person who queued it is signed in, looked up right before each
+ * try, and its answer touches only their lists: nobody's words go into another account.
+ */
 export function applyOfflineMutations(client: QueryClient) {
   for (const [key, { fn, options }] of registry) {
-    const { retries = 3, waitDays, ...callbacks } = options;
+    const { retries = 3, waitDays, ...rest } = options;
+    const { onSuccess, onError, onSettled } = rest as Callbacks;
     client.setMutationDefaults(key, {
-      mutationFn: fn as (v: unknown) => Promise<unknown>,
+      mutationFn: async (variables: unknown) => {
+        const mine = await mayStillSend(variables).catch((cause: unknown) => {
+          throw new ApiError('network', { cause });
+        });
+        if (!mine) throw new ApiError('not_allowed');
+        return (fn as (v: unknown) => Promise<unknown>)(variables);
+      },
       // Offline: pause, keep on the device, resume on reconnect (the queue).
       networkMode: 'online',
       // A failed one stays until it is sent, refused for good or discarded by the person. The
@@ -68,7 +83,9 @@ export function applyOfflineMutations(client: QueryClient) {
       gcTime: Infinity,
       meta: { waitDays },
       retry: retryIfRetryable(retries),
-      ...(callbacks as Pick<MutationOptions<unknown, unknown, unknown>, 'onSuccess' | 'onError' | 'onSettled'>),
+      onSuccess: (data, v, ...more) => (isMine(v) ? onSuccess?.(data, v, ...more) : undefined),
+      onError: (error, v, ...more) => (isMine(v) ? onError?.(error, v, ...more) : undefined),
+      onSettled: (data, error, v, ...more) => (isMine(v) ? onSettled?.(data, error, v, ...more) : undefined),
     });
   }
 }
@@ -87,7 +104,7 @@ export function discardQueued(client: QueryClient, key: OfflineKey, matches: (va
   }
 }
 
-/** Is something of mine not sent yet, waiting or failed? Signing out deletes it (session.tsx). */
+/** Is something of mine not sent yet, waiting or failed? Signing out deletes it (forget.ts). */
 export function hasUnsent(client: QueryClient): boolean {
   const unsent = client.getMutationCache().findAll({ mutationKey: ['offline'] });
   return unsent.some(({ state }) => state.status === 'pending' || state.status === 'error');
