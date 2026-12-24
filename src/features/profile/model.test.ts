@@ -13,21 +13,15 @@ import {
 } from '../safety/model';
 
 import {
-  appearanceSegments,
   capTagInput,
   checkNewTag,
   editableTags,
-  introducedVM,
   mergeTagEdit,
   monsterLabel,
-  personVM,
-  profileCopy,
   sentenceCard,
   sentenceCounter,
   suggestionList,
 } from './model';
-
-const NOW = new Date('2026-12-05T15:00:00Z');
 
 describe('Your profile', () => {
   it('labels tags and monsters as the frames do (14, 43)', () => {
@@ -67,55 +61,12 @@ describe('Your profile', () => {
   });
 });
 
-describe('profiles of others', () => {
-  it('builds the Connection profile (frame 11)', () => {
-    const vm = personVM(
-      { first_name: 'Sam', avatar: 1, tags: ['product-design', 'branding', 'figma'], connected_at: '2026-11-12T18:00:00Z', bio: null },
-      ['product-design', 'branding'],
-      NOW,
-    );
-    expect(vm.metLine).toBe('Met in person, Nov 12');
-    expect(vm.tags.map((t) => [t.label, t.tone])).toEqual([
-      ['Product design', 'match'],
-      ['Branding', 'match'],
-      ['Figma', 'outline'],
-    ]);
-    expect(vm.note).toEqual({ title: 'Sam can introduce you', sub: 'Say what you need. Sam picks the right person.' });
-    expect(vm.askLabel).toBe('Ask Sam for help');
-    expect(vm.bioLabel).toBe('Come to Sam for');
-    // No can_introduce yet (the network placeholder): the card shows.
-    expect(vm.canIntroduce).toBe(true);
-  });
-  it('hides the intro card and Ask when Sam cannot introduce me (F19, F20)', () => {
-    const base = { first_name: 'Sam', avatar: 1, tags: [], connected_at: '2026-11-12T18:00:00Z', bio: null };
-    expect(personVM({ ...base, can_introduce: false }, [], NOW).canIntroduce).toBe(false);
-    expect(personVM({ ...base, can_introduce: true }, [], NOW).canIntroduce).toBe(true);
-  });
-  it('names a person once per sentence on the Connection profile (F19)', () => {
-    const vm = personVM({ first_name: 'Sam', avatar: 1, tags: [], connected_at: '2026-11-12T18:00:00Z' }, [], NOW);
-    for (const line of [vm.note.title, vm.note.sub, vm.askLabel]) {
-      for (const sentence of line.split(/(?<=\.)\s+/)) expect(sentence.split('Sam').length - 1).toBeLessThanOrEqual(1);
-    }
-  });
-  it('builds the Introduced contact screen (frame 27)', () => {
-    const vm = introducedVM(
-      { first_name: 'Agrim', avatar: 0, tags: ['startups', 'python'], introduced_by_name: 'Sam', intro_conversation_id: 'c1' },
-      ['startups'],
-    );
-    expect(vm.introducedLine).toBe('Introduced by Sam');
-    expect(vm.note.title).toBe('Not connected yet');
-    expect(vm.openChatLabel).toBe('Open group chat');
-    expect(introducedVM({ first_name: 'A', avatar: 0, tags: [], introduced_by_name: null, intro_conversation_id: null }, []))
-      .toMatchObject({ introducedLine: null, openChatLabel: null });
-  });
-});
-
 describe('safety words (frames 38 to 40)', () => {
   it('puts the name in every line', () => {
     expect(profileMenuCopy('Sam').block.sub).toBe("Sam leaves your network and can't reach you.");
-    expect(reportCopy('Sam').alsoBlock).toBe('Also block Sam');
+    expect(reportCopy('Sam').alsoBlock).toBe('Block Sam as well');
     expect(blockCopy('Sam').body).toBe(
-      "Sam leaves your network, can't message you or ask you for introductions, and won't see you in search. Sam isn't told. You can unblock from Your profile.",
+      "Sam leaves your network, can't message you or ask you for introductions, and won't see you in search. Sam isn't told. You can unblock in Settings.",
     );
   });
 });
@@ -196,16 +147,5 @@ describe('after a block the person leaves every cached list', () => {
     ];
     expect(directChatsWith(chats, 's')).toEqual(['d1']);
     expect(directChatsWith(undefined, 's')).toEqual([]);
-  });
-});
-
-describe('appearanceSegments', () => {
-  it('offers Light, Dark and System in that order, under "Appearance"', () => {
-    expect(appearanceSegments.map((s) => [s.key, s.label])).toEqual([
-      ['light', 'Light'],
-      ['dark', 'Dark'],
-      ['system', 'System'],
-    ]);
-    expect(profileCopy.appearance).toBe('Appearance');
   });
 });

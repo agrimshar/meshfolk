@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { ScrollView, type StyleProp, type ViewStyle } from 'react-native';
+import type { ReactNode, Ref } from 'react';
+import { ScrollView, type ScrollViewInstance, type ScrollViewProps, type StyleProp, type ViewStyle } from 'react-native';
 
 import { PaperBand, useFrameInsets } from '@/components';
 import { useTheme } from '@/theme';
@@ -24,17 +24,23 @@ const SCREEN_TOP = 56;
  * - `header`: the screen's top row (ScreenHeader or its own). First in the Tab order.
  * - `contentContainerStyle`: added to the content (Your profile: flexGrow 1 and the 32px
  *   under the foot).
+ * - `ref`: the scroll view, to bring a field above the keyboard.
+ * - `watch`: what useMoreBelow listens to.
  */
 export function ProfileScroll({
   tearY,
   header,
   children,
   contentContainerStyle,
+  ref,
+  watch,
 }: {
   tearY: number;
   header: ReactNode;
   children: ReactNode;
   contentContainerStyle?: StyleProp<ViewStyle>;
+  ref?: Ref<ScrollViewInstance>;
+  watch?: Pick<ScrollViewProps, 'onScroll' | 'onLayout' | 'onContentSizeChange' | 'scrollEventThrottle'>;
 }) {
   const { space } = useTheme();
   const frame = useFrameInsets();
@@ -43,6 +49,9 @@ export function ProfileScroll({
   const right = space[4] + frame.right;
   return (
     <ScrollView
+      ref={ref}
+      {...watch}
+      automaticallyAdjustKeyboardInsets
       style={{ flex: 1, marginTop: -top, marginLeft: -left, marginRight: -right }}
       contentContainerStyle={[{ paddingTop: top, paddingLeft: left, paddingRight: right }, contentContainerStyle]}
       showsVerticalScrollIndicator={false}

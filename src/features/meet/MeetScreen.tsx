@@ -1,123 +1,100 @@
-import { useIsFocused } from 'expo-router';
 import { useEffect } from 'react';
 import { ScrollView, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { Button, icons, Screen, Text, usePopupSwitch, useToast } from '@/components';
+import { Button, icons, Screen, Text, useToast } from '@/components';
 import { useTourScroller, useTourTarget } from '@/features/tour/targets';
 import { useTheme } from '@/theme';
 
-import { BumpImpact, useBumpSquashStyle } from './BumpImpact';
-import { BumpPill } from './BumpPill';
-import { useMeet } from './hooks';
+import { BumpFinding, BumpImpact, useBumpSquashStyle } from './BumpImpact';
+import { BUMP_LINE, BumpButton, BumpLine } from './BumpButton';
+import { useBump, useMeet } from './hooks';
 import { LiveCode } from './LiveCode';
-import { AlreadyConnectedPopup } from './popups/AlreadyConnectedPopup';
-import { CodeProblemPopup } from './popups/CodeProblemPopup';
-import { ConnectedPopup } from './popups/ConnectedPopup';
-import { useBump } from './useBump';
+import { BumpSignPopup } from './popups/BumpSignPopup';
 import { useMeetLayout } from './useMeetLayout';
 
 /**
  * Meet tab (05 first run, 15, 54). Route: app/(tabs)/meet/index.tsx.
  *
- * Title (and the first-run line), my live code, Scan. Popups, one at a time and only while Meet
- * is the screen in view (they are app-wide modals, and Meet stays mounted under Scan and other
- * tabs): Connected (17, 55), Already connected (F22), and "That code has expired" after a link
- * that did not work, in that order. The owner's toast "Already connected with Sam." shows once.
+ * One thing to show and one thing to press: my live code, as large as the window lets it be, and
+ * Scan at the foot, always in view above the tab bar (meetLayout.ts). The title says "Your code.",
+ * or "You're in." with "Now let them scan your code." for someone who joined from a code that is
+ * over. Large text or a very short window: the part above Scan scrolls.
+ *
+ * Who I meet comes up over any screen, not only this one: MeetPopups. Only two quiet toasts about my
+ * code show here: "Scanned. Give them a moment." when a phone camera opened it, and "Already
+ * connected with Sam." on the second scan of one day.
+ *
+ * Bump (useBump) stands beside Scan where a phone can feel one, with one line over both. On impact
+ * the content squashes (0.97 back to 1) under the shockwave (BumpImpact), two faces circle on the
+ * code while it looks for the other phone (BumpFinding), and "Same on both phones?" comes up
+ * (BumpSignPopup).
  *
  * Tour targets (F17): the outer views `tour-meet-code` and `tour-meet-scan` (collapsable off,
  * so measureInWindow works on Android).
- *
- * Meet.html's 64px top and 40px gaps, and the 240px code, on a window of 662 or more. A
- * shorter window takes the room from the top, then the gaps, then the code (useMeetLayout,
- * meetLayout.ts), so Scan opens above the tab bar; the content scrolls only when even that is
- * not enough, and it ends 16px above the tab bar.
- *
- * Bump (bump handoff, useBump): the pill under Scan, outside `tour-meet-scan`; on impact the
- * content squashes (0.97 back to 1) and BumpImpact draws the shockwave and the finding discs
- * over it, under the popups. Where Bump is not available (web, no sensor) none of it shows.
  */
 export function MeetScreen() {
   const theme = useTheme();
   const m = useMeet();
-  const inView = useIsFocused();
   // The guided tour (F17) scrolls Meet to show its targets.
   const scrollRef = useTourScroller('meet');
   const scanRef = useTourTarget('meetScan');
   const toast = useToast();
-  const popup = usePopupSwitch(inView ? m.popup : null);
-  const { alreadyToast, alreadyToastShown } = m;
-  const fit = useMeetLayout(m.subtitle !== null);
-  const bump = useBump({ openScan: m.openScan });
+  const { note, noteShown } = m;
+  const bump = useBump();
+  const fit = useMeetLayout({ subtitle: m.subtitle !== null, foot: theme.space[14] + (bump.available ? BUMP_LINE : 0) });
   const squashStyle = useBumpSquashStyle(bump.impact);
 
   useEffect(() => {
-    if (!alreadyToast) return;
-    toast.show(alreadyToast);
-    alreadyToastShown();
-  }, [alreadyToast, alreadyToastShown, toast]);
+    if (!note) return;
+    toast.show(note);
+    noteShown();
+  }, [note, noteShown, toast]);
+
+  const openScan = () => {
+    bump.clear();
+    m.openScan();
+  };
 
   return (
     <Screen top={fit.top} padX={24}>
       <Animated.View style={[{ flex: 1, minHeight: 0 }, squashStyle]}>
         <ScrollView
           ref={scrollRef}
-          onLayout={fit.onScrollLayout}
+          onLayout={fit.onRoomLayout}
           style={{ flex: 1, minHeight: 0 }}
-          contentContainerStyle={{ paddingBottom: fit.contentBottom }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: fit.scrolls ? theme.space[4] : 0 }}
           showsVerticalScrollIndicator={false}
           alwaysBounceVertical={false}
         >
-          <Text variant="display" accessibilityRole="header" onLayout={fit.onTitleLayout}>
-            {m.title}
+          <Text variant={fit.title} accessibilityRole="header" onLayout={fit.onTitleLayout}>
+            {fit.titleOnly ? m.shortTitle : m.title}
           </Text>
-          {m.subtitle ? (
+          {m.subtitle && !fit.titleOnly ? (
             <Text variant="body" color="onSurfaceVariant" style={{ marginTop: theme.space[2] }} onLayout={fit.onSubtitleLayout}>
               {m.subtitle}
             </Text>
           ) : null}
-          <View collapsable={false} testID="tour-meet-code" style={{ marginTop: fit.gap }}>
-            <LiveCode code={m.code} size={fit.code} />
+          <View collapsable={false} testID="tour-meet-code" style={{ flexGrow: 1, justifyContent: 'center' }}>
+            <LiveCode
+              code={m.code}
+              size={fit.code}
+              over={bump.available ? <BumpFinding controller={bump.impact} myFace={bump.myFace} /> : null}
+            />
           </View>
-          <View ref={scanRef} collapsable={false} testID="tour-meet-scan" style={{ marginTop: fit.gap }}>
-            <Button label={m.scanLabel} icon={icons.scan} block onPress={m.openScan} />
-          </View>
-          {bump.available ? <BumpPill bump={bump} /> : null}
         </ScrollView>
+        <View style={{ paddingBottom: fit.footBottom }}>
+          {bump.available ? <BumpLine line={bump.line} roomy={!fit.largeText} /> : null}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.space[3] }}>
+            <View ref={scanRef} collapsable={false} testID="tour-meet-scan" style={{ flexGrow: 1000 }}>
+              <Button label={m.scanLabel} accessibilityHint={m.scanHint} icon={icons.scan} block onPress={openScan} />
+            </View>
+            {bump.available ? <BumpButton bump={bump} /> : null}
+          </View>
+        </View>
       </Animated.View>
-      {bump.available ? <BumpImpact controller={bump.impact} myFace={bump.myFace} /> : null}
-
-      {popup.mounted === 'connected' ? (
-        <ConnectedPopup
-          connected={m.connected}
-          showing={popup.visible}
-          onClose={m.closeConnected}
-          onSayHello={m.sayHello}
-          sayHelloPending={m.sayHelloPending}
-          sayHelloError={m.sayHelloError}
-        />
-      ) : null}
-      {popup.mounted === 'already' ? (
-        <AlreadyConnectedPopup
-          already={m.already}
-          visible={popup.visible}
-          onClose={m.closeAlready}
-          onMessage={m.messageAlready}
-          messagePending={m.messagePending}
-          messageError={m.messageError}
-          onViewProfile={m.viewAlreadyProfile}
-        />
-      ) : null}
-      {popup.mounted === 'expired' ? (
-        <CodeProblemPopup
-          visible={popup.visible && m.expired !== null}
-          title={m.expired?.title ?? null}
-          body={m.expired?.body ?? ''}
-          actionLabel={m.expired?.action ?? ''}
-          onAction={m.scanAgain}
-          onClose={m.closeExpired}
-        />
-      ) : null}
+      {bump.available ? <BumpImpact controller={bump.impact} /> : null}
+      <BumpSignPopup sign={bump.sign} />
     </Screen>
   );
 }

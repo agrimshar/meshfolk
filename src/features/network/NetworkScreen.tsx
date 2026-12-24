@@ -1,78 +1,69 @@
-import { useFocusEffect, useIsFocused } from 'expo-router';
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { BackHandler, Keyboard, Platform, Pressable, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
+import { useRef, useState, type ReactNode } from 'react';
+import { Keyboard, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
 import {
-  Avatar,
-  Button,
-  EmptyState,
-  focusRing,
-  icons,
   NetworkGraph,
   Screen,
-  ScreenHeader,
+  ScreenState,
   SearchBar,
+  StatusText,
   useFrameInsets,
+  useLineHeight,
   usePopupSwitch,
   type TextInputRef,
-  type ViewRef,
 } from '@/components';
 import { RequestPopup } from '@/features/inbox/popups/RequestPopup';
+import { ThankPopup } from '@/features/introduce/popups/ThankPopup';
 import { useTourTarget } from '@/features/tour/targets';
-import { nativeScreenReaderHidden, useReducedMotion } from '@/lib/accessibility';
-import { useTheme } from '@/theme';
+import { nativeScreenReaderHidden } from '@/lib/accessibility';
+import { useFontScale, useTheme } from '@/theme';
 
-import { useNetwork, useNetworkSearch, type AskTarget, type NetworkModel } from './hooks';
+import { EmptyNetwork } from './EmptyNetwork';
+import { useFade } from './fade';
+import { homeLayout, type HomeLayout } from './homeLayout';
+import { HomeRow } from './HomeRow';
+import { useNetwork, useNetworkSearch, useNextStep, useThreads, type AskTarget } from './hooks';
 import { AskPopup } from './popups/AskPopup';
 import { SearchPanel } from './SearchPanel';
 import { SearchResults } from './SearchResults';
-import { ErrorState, LoadingState } from './states';
+import { useCloseWhenLeft, useSearchExit, useSearchShortcuts } from './useSearchKeys';
 
 /**
- * Network tab (06, 07, 09, 52, 59; search 10, 19, 53; Ask popup 20, 61). Route:
- * app/(tabs)/network/index.tsx.
+ * Network, the first screen of every day. Route: app/(tabs)/network/index.tsx.
  *
- * Ready: the bloom fills the screen behind the glass search bar, with "All people" above
- * the tab bar. A tap on your own face opens Your profile (fixes handoff F9), where the
- * settings are. The face wears a glow ring (a turning ring and soft halos) so it reads as a
- * control; the search bar has no avatar here.
+ * - The map of my people (NetworkGraph) fills the screen, behind the search bar and the row over the
+ *   tab bar.
+ * - That row holds "All people" and, most days not, one next step (HomeRow). homeLayout.ts keeps the
+ *   room for a step also when there is none, so nobody on the map moves.
+ * - The search bar opens on focus (web also `/`, or Cmd+K / Ctrl+K): a scrim over the paused map,
+ *   and the panel with a few asks. Typing puts the results in place of the map. Only Cancel, the
+ *   scrim, Escape and Android back close it; leaving the tab closes it when it is empty. On the web,
+ *   Tab past the panel into the map closes it as Cancel does. On a phone the map under the scrim is
+ *   hidden from the screen reader.
+ * - Nobody met yet: EmptyNetwork, without a search bar.
  *
- * The search bar opens on focus (fixes handoff F8; on web also `/` outside a text field,
- * or Cmd+K / Ctrl+K). Open with no text: a scrim over the paused bloom, the SearchPanel
- * (what AI does, example asks) under the bar, no "All people". Typing replaces the bloom
- * with results; deleting the text brings the panel back. The bloom unmounts while a
- * search is on (no idle motion to pay for); its layout is cached per people and screen
- * size, so it comes back exactly as it was. The bar closes (text cleared, bloom back)
- * only with Cancel, a tap on the scrim, Escape on web or Android back; leaving the tab
- * closes it too when it has no text. On web, keyboard focus that moves into the bloom
- * while the bar is open with no text (Tab past the last example) closes it as Cancel does,
- * and the focus stays on that face. On iOS and Android, while the bar is open with no text,
- * the bloom (and the loading or error state) under the scrim is hidden from VoiceOver and
- * TalkBack; All people is not drawn then.
- *
- * Tour targets (for measureInWindow): your face (testID network-me, the way to Your
- * profile), the search bar (network-search-bar) and the All people pill
- * (network-all-people); empty, the avatar next to the title (network-profile).
- *
- * Empty (nobody met yet): the serif title, my avatar, the `alone` scene. No search bar.
+ * Tour targets: your face (testID network-me), the search bar (network-search-bar), All people
+ * (network-all-people); empty, the face beside the title (network-profile).
  */
 export function NetworkScreen() {
   const net = useNetwork();
+  const next = useNextStep();
   const search = useNetworkSearch();
+  const home = useHomeLayout();
+  const frame = useFrameInsets();
   // The target stays while the popup closes, so its exit animation still shows it.
   const [ask, setAsk] = useState<{ open: boolean; target: AskTarget | null }>({ open: false, target: null });
-  const closeAsk = useCallback(() => setAsk((a) => ({ ...a, open: false })), []);
-  // The request popup of an "Asked" pill (fixes F24, F25): mounted only while open or leaving.
+  // The request popup of an "Asked" pill: mounted only while open or leaving.
   const [requestId, setRequestId] = useState<string | null>(null);
   const request = usePopupSwitch(requestId);
-  const popupOpen = ask.open || requestId !== null;
+  const thanks = usePopupSwitch(next.thanks);
+  const popupOpen = ask.open || requestId !== null || next.thanks !== null;
 
   const inputRef = useRef<TextInputRef>(null);
-  // Tour targets (F17 measures them).
-  const meRef = useTourTarget('networkMe');
+  // Open, at large text, the bar grows with its words: the panel hangs from where it ends.
+  const [barHeight, setBarHeight] = useState(0);
   const searchBarRef = useTourTarget('networkSearch');
-  const allPeopleRef = useTourTarget('networkAllPeople');
 
   const endSearch = () => {
     Keyboard.dismiss();
@@ -82,46 +73,66 @@ export function NetworkScreen() {
     if (Platform.OS !== 'web') inputRef.current?.clear();
     search.close();
   };
-  const pickExample = (example: string) => {
-    search.fillExample(example);
-    Keyboard.dismiss();
-  };
   const empty = net.status === 'empty' && !search.active;
   useSearchExit(search.expanded && !popupOpen, endSearch);
   useSearchShortcuts(!empty && !popupOpen, inputRef);
   useCloseWhenLeft(search.showExamples, endSearch);
 
-  if (empty) return <EmptyNetwork net={net} />;
+  const thankPopup = thanks.mounted ? (
+    <ThankPopup key={thanks.mounted.conversation_id} visible={thanks.visible} thanks={thanks.mounted} onClose={next.closeThanks} />
+  ) : null;
+  if (empty) {
+    return (
+      <>
+        <EmptyNetwork net={net} home={home} next={next} />
+        {thankPopup}
+      </>
+    );
+  }
 
   const ready = net.status === 'ready' && !search.active;
+  const atRest = ready && !search.expanded;
 
   return (
     <Screen top={56} padX={16}>
-      <View ref={searchBarRef} collapsable={false} testID="network-search-bar" style={styles.searchBar}>
+      <View ref={searchBarRef} collapsable={false} testID="network-search-bar" onLayout={(e) => setBarHeight(e.nativeEvent.layout.height)} style={styles.searchBar}>
         <SearchBar
           value={search.text}
           onChangeText={search.setText}
-          placeholder={search.copy.searchPlaceholder}
+          placeholder={home.narrow ? search.copy.searchPlaceholderShort : search.copy.searchPlaceholder}
           accessibilityLabel={search.copy.searchLabel}
-          onSubmit={Keyboard.dismiss}
+          onSubmit={() => {
+            search.submit();
+            Keyboard.dismiss();
+          }}
           ask={{
             expanded: search.expanded,
             onFocus: search.open,
             onCancel: endSearch,
             cancelLabel: search.copy.cancel,
+            ai: search.about.ai,
           }}
           inputRef={inputRef}
         />
         {search.showExamples ? (
-          <SearchPanel line={search.copy.aiLine} examples={search.copy.examples} onPick={pickExample} />
+          <SearchPanel
+            {...search.about}
+            examples={search.examples}
+            onPick={(example) => {
+              search.fillExample(example);
+              Keyboard.dismiss();
+            }}
+            kept={search.openKept ? { label: search.copy.noMatch.see, open: search.openKept } : null}
+            top={frame.top(56) + barHeight}
+          />
         ) : null}
       </View>
       {/* After the search bar: the DOM order is the web Tab order. The bar's zIndex keeps it on top. */}
       {ready ? (
-        <Bloom
+        <PeopleMap
           net={net}
+          home={home}
           paused={search.expanded}
-          meRef={meRef}
           onFocusInside={search.showExamples ? endSearch : undefined}
           underScrim={search.showExamples}
         />
@@ -129,6 +140,7 @@ export function NetworkScreen() {
       {search.showExamples ? <Scrim onPress={endSearch} /> : null}
       {search.active ? (
         <FadeInFill>
+          <StatusText spokenOnly>{search.spoken}</StatusText>
           <SearchResults
             search={search}
             onAsk={(target) => setAsk({ open: true, target })}
@@ -136,14 +148,12 @@ export function NetworkScreen() {
           />
         </FadeInFill>
       ) : net.status === 'loading' ? (
-        <LoadingState underScrim={search.showExamples} />
+        <ScreenState state="loading" shape="network" underScrim={search.showExamples} />
       ) : net.status === 'error' ? (
-        <ErrorState text={net.error ?? ''} onRetry={net.retry} underScrim={search.showExamples} />
+        <ScreenState state="error" message={net.error} onRetry={net.retry} underScrim={search.showExamples} />
       ) : null}
-      {ready && !search.expanded ? (
-        <AllPeople label={net.copy.allPeople} onPress={net.openAllPeople} pillRef={allPeopleRef} />
-      ) : null}
-      <AskPopup visible={ask.open} target={ask.target} onClose={closeAsk} />
+      {atRest ? <HomeRow home={home} next={next} allPeople={{ label: net.copy.allPeople, onPress: net.openAllPeople }} /> : null}
+      <AskPopup visible={ask.open} target={ask.target} onClose={() => setAsk((a) => ({ ...a, open: false }))} />
       {request.mounted ? (
         <RequestPopup
           key={request.mounted}
@@ -152,37 +162,51 @@ export function NetworkScreen() {
           onClose={() => setRequestId(null)}
         />
       ) : null}
+      {thankPopup}
     </Screen>
   );
 }
 
+/** homeLayout() for this window and text size, and whether the search bar is too narrow for its question. */
+function useHomeLayout(): HomeLayout & { narrow: boolean } {
+  const { layout, space } = useTheme();
+  const frame = useFrameInsets();
+  const window = useWindowDimensions();
+  const largeText = useFontScale() >= layout.largeText;
+  const labelLine = useLineHeight('label');
+  // SearchBar: 56px, or one line of text with 16px over and under it.
+  const barBottom = frame.top(56) + Math.max(space[14], useLineHeight('body') + 2 * space[4]);
+  const width = Math.min(window.width, layout.phoneColumn);
+  const home = homeLayout({ height: window.height, barBottom, rowBottom: frame.bottom(layout.allPeopleBottom), labelLine, largeText });
+  return { ...home, narrow: largeText || width < layout.compactWidth };
+}
+
 /**
- * The bloom, full bleed behind the search bar (NetworkGraph fills its parent), fading in.
- * `paused` (the bar is open with no text): the idle motion stops under the scrim.
- * `onFocusInside`, web only: keyboard focus reached a face (React's onFocus bubbles).
- * `underScrim`, iOS and Android only: the faces leave the screen reader (fixes F8, F13); the
- * web keeps them reachable by Tab, which closes the bar (onFocusInside).
+ * The map, full bleed, fading in. `onFocusInside`, web only: keyboard focus reached a face (React's
+ * onFocus bubbles). `underScrim`, on a phone only: the faces leave the screen reader; the web keeps
+ * them reachable by Tab, which closes the bar.
  */
-function Bloom({
+function PeopleMap({
   net,
+  home,
   paused,
-  meRef,
   onFocusInside,
-  underScrim = false,
+  underScrim,
 }: {
-  net: NetworkModel;
+  net: ReturnType<typeof useNetwork>;
+  home: HomeLayout;
   paused: boolean;
-  meRef: RefObject<ViewRef | null>;
   onFocusInside?: () => void;
-  underScrim?: boolean;
+  underScrim: boolean;
 }) {
-  const theme = useTheme();
-  const reduceMotion = useReducedMotion();
+  const { entering } = useFade();
+  const meRef = useTourTarget('networkMe');
+  const { joins, onJoinDrawn } = useThreads(paused);
   return (
     <Animated.View
       testID="network-bloom"
       style={StyleSheet.absoluteFill}
-      entering={fadeIn(theme, reduceMotion)}
+      entering={entering}
       onFocus={Platform.OS === 'web' ? onFocusInside : undefined}
       {...nativeScreenReaderHidden(underScrim)}
     >
@@ -192,6 +216,9 @@ function Bloom({
         onPressPerson={net.openPerson}
         onPressMe={net.openProfile}
         paused={paused}
+        insets={home.insets}
+        joins={joins}
+        onJoinDrawn={onJoinDrawn}
         meRef={meRef}
       />
     </Animated.View>
@@ -199,16 +226,15 @@ function Bloom({
 }
 
 /**
- * Fixes handoff F8: the scrim over the bloom while the bar is open with no text. Full
- * bleed in theme.colors.scrim, fading in like the bloom. A tap closes the bar. Hidden
- * from screen readers and the Tab key: Cancel and Escape do the same.
+ * Over the map while the bar is open with no text. A tap closes the bar. Hidden from screen readers
+ * and the Tab key: Cancel and Escape do the same.
  */
 function Scrim({ onPress }: { onPress: () => void }) {
   const theme = useTheme();
-  const reduceMotion = useReducedMotion();
+  const { entering } = useFade();
   return (
     <Animated.View
-      entering={fadeIn(theme, reduceMotion)}
+      entering={entering}
       style={[StyleSheet.absoluteFill, styles.scrim, { backgroundColor: theme.colors.scrim }]}
     >
       <Pressable
@@ -222,157 +248,13 @@ function Scrim({ onPress }: { onPress: () => void }) {
   );
 }
 
-/** Fills the rest of the column and fades in over the standard 240ms (120ms with Reduce Motion). */
+/** Fills the rest of the column and fades in. */
 function FadeInFill({ children }: { children: ReactNode }) {
-  const theme = useTheme();
-  const reduceMotion = useReducedMotion();
+  const { entering } = useFade();
   return (
-    <Animated.View style={styles.fill} entering={fadeIn(theme, reduceMotion)}>
+    <Animated.View style={styles.fill} entering={entering}>
       {children}
     </Animated.View>
-  );
-}
-
-function fadeIn(theme: ReturnType<typeof useTheme>, reduceMotion: boolean) {
-  return FadeIn.duration(reduceMotion ? theme.motion.durations.reduced : theme.motion.durations.standard)
-    .easing(theme.motion.easings.standard)
-    .reduceMotion(ReduceMotion.Never);
-}
-
-/** .mf-allpeople: a glass pill centred 108px above the bottom of the frame. */
-function AllPeople({
-  label,
-  onPress,
-  pillRef,
-}: {
-  label: string;
-  onPress: () => void;
-  pillRef: RefObject<ViewRef | null>;
-}) {
-  const theme = useTheme();
-  const frame = useFrameInsets();
-  return (
-    <View style={[styles.allPeople, { bottom: frame.bottom(theme.layout.allPeopleBottom) }]}>
-      {/* The tour measures this view: the pill itself, not the full-width row. */}
-      <View ref={pillRef} collapsable={false} testID="network-all-people">
-        <Button label={label} variant="glass" size="sm" icon={icons.allPeople} onPress={onPress} />
-      </View>
-    </View>
-  );
-}
-
-/** 09-NetworkEmpty, 59-NetworkEmptyDark: the title with my avatar, then the `alone` scene. */
-function EmptyNetwork({ net }: { net: NetworkModel }) {
-  const theme = useTheme();
-  // The tour's "Your people" step points here while there is no bloom.
-  const profileRef = useTourTarget('networkProfile');
-  return (
-    <Screen top={56} padX={16}>
-      <ScreenHeader
-        kind="title"
-        title={net.copy.title}
-        right={
-          <Pressable
-            ref={profileRef}
-            collapsable={false}
-            testID="network-profile"
-            onPress={net.openProfile}
-            accessibilityRole="button"
-            accessibilityLabel={net.copy.profileLabel}
-            // 32px avatar, 48px target.
-            hitSlop={theme.space[2]}
-            style={(state) => [
-              { borderRadius: theme.radius.pill },
-              focusRing(theme, (state as { focused?: boolean }).focused),
-              { opacity: state.pressed ? 0.7 : 1 },
-            ]}
-          >
-            <Avatar size="sm" face={net.myFace} />
-          </Pressable>
-        }
-      />
-      <EmptyState scene="alone" title={net.copy.empty.title} body={net.copy.empty.body} />
-    </Screen>
-  );
-}
-
-/**
- * While the search bar is open, Android back and Escape on web close it instead of leaving
- * Network. Off while the Ask popup is open: back and Escape close the popup first.
- */
-function useSearchExit(active: boolean, exit: () => void) {
-  const exitRef = useRef(exit);
-  useEffect(() => {
-    exitRef.current = exit;
-  });
-
-  useFocusEffect(
-    useCallback(() => {
-      if (!active || Platform.OS !== 'android') return undefined;
-      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-        exitRef.current();
-        return true;
-      });
-      return () => sub.remove();
-    }, [active]),
-  );
-
-  useEffect(() => {
-    if (!active || Platform.OS !== 'web' || typeof document === 'undefined') return undefined;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') exitRef.current();
-    };
-    // Capture: react-native-web's TextInput stops keydown from bubbling.
-    document.addEventListener('keydown', onKey, true);
-    return () => document.removeEventListener('keydown', onKey, true);
-  }, [active]);
-}
-
-/**
- * Fixes handoff F8, web only: `/` (outside any text field) or Cmd+K / Ctrl+K focuses the
- * search bar, which opens it. On while Network is the focused screen and no popup is open.
- */
-function useSearchShortcuts(enabled: boolean, inputRef: RefObject<TextInputRef | null>) {
-  const focused = useIsFocused();
-  useEffect(() => {
-    if (!enabled || !focused || Platform.OS !== 'web' || typeof document === 'undefined') return undefined;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing) return;
-      const commandK = e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
-      const slash = e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !isTypingTarget(e.target);
-      if (!commandK && !slash) return;
-      // Keeps "/" out of the field and stops the browser's own Cmd+K / Ctrl+K.
-      e.preventDefault();
-      inputRef.current?.focus();
-    };
-    // Capture: react-native-web's TextInput stops keydown from bubbling.
-    document.addEventListener('keydown', onKey, true);
-    return () => document.removeEventListener('keydown', onKey, true);
-  }, [enabled, focused, inputRef]);
-}
-
-/** A field that takes typed text: "/" there is a character, not the shortcut. */
-function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
-}
-
-/**
- * Fixes handoff F8: leaving Network (another tab, a pushed screen) with the bar open and
- * no text closes it, so the scrim is not waiting on return. With text the search stays.
- */
-function useCloseWhenLeft(openAndEmpty: boolean, close: () => void) {
-  const latest = useRef({ openAndEmpty, close });
-  useEffect(() => {
-    latest.current = { openAndEmpty, close };
-  });
-  useFocusEffect(
-    useCallback(
-      () => () => {
-        if (latest.current.openAndEmpty) latest.current.close();
-      },
-      [],
-    ),
   );
 }
 
@@ -380,5 +262,4 @@ const styles = StyleSheet.create({
   searchBar: { zIndex: 2 },
   scrim: { zIndex: 1 },
   fill: { flex: 1, minHeight: 0 },
-  allPeople: { position: 'absolute', left: 0, right: 0, alignItems: 'center', zIndex: 1, pointerEvents: 'box-none' },
 });

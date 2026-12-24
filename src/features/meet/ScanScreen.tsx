@@ -1,4 +1,5 @@
 import { CameraView } from 'expo-camera';
+import { useIsFocused } from 'expo-router';
 import { useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
@@ -7,7 +8,8 @@ import { useTheme } from '@/theme';
 
 import { useCameraAccess, useScanner, type CameraAccessModel, type ScannerModel } from './hooks';
 import { CodeProblemPopup } from './popups/CodeProblemPopup';
-import { SCAN_FOOT_HEIGHT, SCAN_TITLE_HEIGHT, scanLayout } from './scanLayout';
+import { ScannedCard } from './ScannedCard';
+import { SCAN_BAR, SCAN_CAPTION_HEIGHT, SCAN_GAP, SCAN_PILL_HEIGHT, SCAN_TITLE_HEIGHT, scanLayout } from './scanLayout';
 import { sharpenWebCamera } from './webCamera';
 
 /** Scan.html padding: 56 top, 40 bottom, 24 at the sides. */
@@ -28,25 +30,26 @@ const SHARPEN_AFTER_MS = 300;
  *   the flashlight on the right (native only, while the camera is on). The scanner reads the
  *   whole camera picture, not only the square. When a code is read the brackets move in and
  *   turn accent, and the square dims under the scrim with a spinner while the code is used.
+ * - Read: the camera stays, the square stays dim, and a card says who it was, with "Next person"
+ *   (ScannedCard). It takes the place of the words around the square. Under another screen the
+ *   camera is off.
  * - "That code has expired" (48) for a used, expired or foreign-world code; the same popup
  *   without a title for any other failure (offline, server). Both lead back to scanning.
- * - Camera access is off (47) when permission is refused, or when the camera cannot start;
- *   unchanged.
+ * - Camera access is off (47) when permission is refused; a browser has words of its own, and so
+ *   has a camera that does not start (useCameraAccess).
  * - The top bar comes first in the tree (reading order: Close, flashlight, title) and is drawn
  *   over the camera layer with zIndex.
  */
 export function ScanScreen() {
   const access = useCameraAccess();
   const scanner = useScanner();
-  // The camera could not start although access was given (web: no camera, or it is in use).
-  const [cameraFailed, setCameraFailed] = useState(false);
-  const off = access.status === 'off' || cameraFailed;
-  const cameraOn = !off && access.status === 'granted';
+  // Only in front: under a chat that was opened from the card, a camera would go on reading codes.
+  const cameraOn = useIsFocused() && access.granted;
 
   return (
     <Screen camera top={TOP} bottom={BOTTOM} padX={SIDE}>
       <View style={styles.bar}>
-        <IconButton icon={icons.close} accessibilityLabel={scanner.closeLabel} onPress={scanner.close} />
+        <IconButton icon={icons.close} accessibilityLabel={scanner.close.label} onPress={scanner.close.onPress} />
         {cameraOn && scanner.torch ? (
           <IconButton
             icon={scanner.torch.on ? icons.torchOn : icons.torchOff}
@@ -55,16 +58,10 @@ export function ScanScreen() {
           />
         ) : null}
       </View>
-      {off ? (
-        <CameraOff
-          access={access}
-          onOpenSettings={() => {
-            setCameraFailed(false);
-            access.openSettings();
-          }}
-        />
+      {access.off ? (
+        <CameraOff off={access.off} />
       ) : (
-        <Scanning scanner={scanner} cameraOn={cameraOn} onCameraFailed={() => setCameraFailed(true)} />
+        <Scanning scanner={scanner} cameraOn={cameraOn} onCameraFailed={access.failed} />
       )}
     </Screen>
   );
@@ -84,11 +81,15 @@ function Scanning({
   const cameraBox = useRef<ViewRef>(null);
   const [box, setBox] = useState<{ width: number; height: number } | null>(null);
   const [titleHeight, setTitleHeight] = useState(SCAN_TITLE_HEIGHT);
-  const [footHeight, setFootHeight] = useState(SCAN_FOOT_HEIGHT);
+  const [pillHeight, setPillHeight] = useState(SCAN_PILL_HEIGHT);
+  const [captionHeight, setCaptionHeight] = useState(SCAN_CAPTION_HEIGHT);
   const layout = box
-    ? scanLayout({ ...box, top: frame.top(TOP), bottom: frame.bottom(BOTTOM), titleHeight, footHeight })
+    ? scanLayout({ ...box, top: frame.top(TOP), bottom: frame.bottom(BOTTOM), titleHeight, pillHeight, captionHeight })
     : null;
+  const read = scanner.phase === 'connecting' || scanner.met !== null;
   const sides = { left: SIDE + frame.left, right: SIDE + frame.right };
+  /** The card, and the title: at 24 the title just misses one line on a 320 wide phone. */
+  const wide = { left: theme.space[4] + frame.left, right: theme.space[4] + frame.right };
 
   return (
     <View
@@ -115,46 +116,58 @@ function Scanning({
       ) : null}
       {box && layout ? (
         <>
-          <Viewfinder width={box.width} height={box.height} hole={layout.hole} read={scanner.phase === 'connecting'}>
-            {scanner.phase === 'connecting' ? (
+          <Viewfinder width={box.width} height={box.height} hole={layout.hole} read={read}>
+            {read ? (
               <View style={[StyleSheet.absoluteFill, styles.center, { backgroundColor: theme.colors.scrim }]}>
-                <ActivityIndicator size="large" color={theme.colors.onCamera} />
+                {scanner.met ? null : <ActivityIndicator size="large" color={theme.colors.onCamera} />}
               </View>
             ) : null}
           </Viewfinder>
-          <Text
-            variant="display"
-            color="onCamera"
-            align="center"
-            accessibilityRole="header"
-            onLayout={(e) => setTitleHeight(Math.ceil(e.nativeEvent.layout.height))}
-            style={{ position: 'absolute', top: layout.titleTop, ...sides }}
-          >
-            {scanner.hint}
-          </Text>
-          <View
-            onLayout={(e) => setFootHeight(Math.ceil(e.nativeEvent.layout.height))}
-            style={{ position: 'absolute', top: layout.footTop, ...sides, alignItems: 'center', gap: theme.space[4] }}
-          >
-            <Text variant="caption" color="onCamera" align="center">
-              {scanner.caption}
-            </Text>
-            <Button
-              label={scanner.showMyCodeLabel}
-              variant="outline"
-              size="sm"
-              onPress={scanner.showMyCode}
-              style={{ alignSelf: 'center' }}
-            />
-          </View>
+          {scanner.met ? (
+            <View style={{ position: 'absolute', bottom: frame.bottom(BOTTOM), ...wide }}>
+              <ScannedCard
+                key={scanner.met.person.contactId}
+                met={scanner.met}
+                maxHeight={box.height - frame.top(TOP) - SCAN_BAR - SCAN_GAP - frame.bottom(BOTTOM)}
+              />
+            </View>
+          ) : (
+            <>
+              <Text
+                variant="display"
+                color="onCamera"
+                align="center"
+                accessibilityRole="header"
+                onLayout={(e) => setTitleHeight(Math.ceil(e.nativeEvent.layout.height))}
+                style={{ position: 'absolute', top: layout.titleTop, ...wide }}
+              >
+                {scanner.hint}
+              </Text>
+              <View style={{ position: 'absolute', top: layout.footTop, ...sides, alignItems: 'center', gap: SCAN_GAP }}>
+                {layout.caption ? (
+                  <Text
+                    variant="caption"
+                    color="onCamera"
+                    align="center"
+                    onLayout={(e) => setCaptionHeight(Math.ceil(e.nativeEvent.layout.height))}
+                  >
+                    {scanner.caption}
+                  </Text>
+                ) : null}
+                <View onLayout={(e) => setPillHeight(Math.ceil(e.nativeEvent.layout.height))}>
+                  <Button label={scanner.showMyCode.label} variant="outline" size="sm" onPress={scanner.showMyCode.onPress} />
+                </View>
+              </View>
+            </>
+          )}
         </>
       ) : null}
 
       <CodeProblemPopup
-        visible={scanner.phase === 'expired' || scanner.phase === 'error'}
-        title={scanner.phase === 'expired' ? scanner.expired.title : null}
-        body={scanner.phase === 'expired' ? scanner.expired.body : (scanner.error ?? '')}
-        actionLabel={scanner.expired.action}
+        visible={scanner.problem !== null}
+        title={scanner.problem?.title ?? null}
+        body={scanner.problem?.body ?? ''}
+        actionLabel={scanner.problem?.action ?? ''}
         onAction={scanner.scanAgain}
         onClose={scanner.scanAgain}
       />
@@ -162,14 +175,14 @@ function Scanning({
   );
 }
 
-function CameraOff({ access, onOpenSettings }: { access: CameraAccessModel; onOpenSettings: () => void }) {
+function CameraOff({ off }: { off: NonNullable<CameraAccessModel['off']> }) {
   const theme = useTheme();
   return (
     <>
-      <EmptyState icon={icons.cameraOff} title={access.copy.title} body={access.copy.body} bottomPadding={40} />
+      <EmptyState icon={icons.cameraOff} title={off.title} body={off.body} bottomPadding={40} announced />
       <View style={{ gap: theme.space[2] }}>
-        <Button label={access.copy.openSettings} block onPress={onOpenSettings} />
-        <Button label={access.copy.showMyCode} variant="text" block onPress={access.showMyCode} />
+        <Button label={off.action.label} block onPress={off.action.onPress} />
+        <Button label={off.showMyCode.label} variant="text" block onPress={off.showMyCode.onPress} />
       </View>
     </>
   );

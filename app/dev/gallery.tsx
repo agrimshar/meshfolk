@@ -1,6 +1,8 @@
 import { Redirect } from 'expo-router';
 import { lazy, Suspense } from 'react';
 
+import { pageMetadata } from '@/shell/pageMeta';
+
 // Loaded only in development. `__DEV__` is a build-time constant, so a production bundle
 // holds neither the gallery nor its sample data.
 const GalleryScreen = __DEV__
@@ -16,3 +18,5 @@ export default function Gallery() {
     </Suspense>
   );
 }
+
+export const generateMetadata = () => pageMetadata('/dev/gallery');

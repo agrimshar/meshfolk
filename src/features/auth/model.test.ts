@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import { authErrors, authErrorToFields, emailCopy, providerStep, signInPeekHeight, signInStep, signUpStep } from './model';
+import { codeDigits, liveStep, resendIn, type EmailStep } from './emailStep';
+import {
+  authErrors,
+  authErrorToFields,
+  mailErrorToFields,
+  NO_ERRORS,
+  providerStep,
+  signInPictureHeight,
+  signInStep,
+  signUpStep,
+  validateEmailForm,
+} from './model';
 
 const exists = { code: 'user_already_exists', status: 422, message: 'User already registered' };
 const wrongPassword = { code: 'invalid_credentials', status: 400, message: 'Invalid login credentials' };
@@ -52,9 +63,6 @@ describe('sign in', () => {
   it('a wrong password on the sign in form is always "don\'t match"', () => {
     expect(signInStep({ error: wrongPassword, afterSignUp: false, confirmationOn: true })).toBe('fail');
   });
-  it('has the notice words', () => {
-    expect(emailCopy.confirmNotice).toBe('Check your email for a link to confirm your address. Then sign in here.');
-  });
 });
 
 describe('Apple and Google: may the sign in start?', () => {
@@ -76,17 +84,78 @@ describe('Apple and Google: may the sign in start?', () => {
   });
 });
 
-describe('signInPeekHeight', () => {
-  it.each([
-    [932, 210],
-    [844, 210],
-    [760, 210],
-    [759, 130],
-    [667, 130],
-    [568, 114],
-    [480, 96],
-    [300, 96],
-  ])('a %ipx window: peek %ipx', (height, peek) => {
-    expect(signInPeekHeight(height)).toBe(peek);
+describe('what the form checks before it asks the server', () => {
+  const form = { email: ' ada@example.com ', password: 'long enough', code: '123456' };
+
+  it('signing in takes any password, a new account at least 8 characters', () => {
+    expect(validateEmailForm('signIn', { ...form, password: 'old' })).toEqual(NO_ERRORS);
+    expect(validateEmailForm('signUp', { ...form, password: 'short' }).password).toBe(authErrors.passwordShort);
+    expect(validateEmailForm('signUp', form)).toEqual(NO_ERRORS);
+  });
+
+  it('a new password needs only the address first, then the code and the password', () => {
+    expect(validateEmailForm('reset', { email: 'ada@example.com', password: '', code: '' })).toEqual(NO_ERRORS);
+    const second = validateEmailForm('reset', { email: 'ada@example.com', password: '', code: '' }, true);
+    expect([second.code, second.password]).toEqual([authErrors.codeMissing, authErrors.passwordMissing]);
+    expect(validateEmailForm('reset', { ...form, code: '12' }, true).code).toBe(authErrors.codeWrong);
+    expect(validateEmailForm('reset', form, true)).toEqual(NO_ERRORS);
+  });
+
+  it('confirming an address needs the code and no password', () => {
+    expect(validateEmailForm('confirm', { ...form, password: '' }, true)).toEqual(NO_ERRORS);
+  });
+
+  it('an address that is missing or no address', () => {
+    expect(validateEmailForm('signIn', { ...form, email: '  ' }).email).toBe(authErrors.emailMissing);
+    expect(validateEmailForm('signIn', { ...form, email: 'ada@' }).email).toBe(authErrors.emailInvalid);
+  });
+});
+
+describe('an email that does not go', () => {
+  const noSender = { status: 500, message: 'Error sending recovery email' };
+  const strangers = { code: 'email_address_not_authorized', status: 400 };
+
+  it('no sender: says so, and that nothing changed', () => {
+    for (const error of [noSender, strangers]) {
+      expect(mailErrorToFields(error, 'reset').form).toBe(authErrors.mailOff.reset);
+      expect(mailErrorToFields(error, 'confirm').form).toBe(authErrors.mailOff.confirm);
+    }
+  });
+  it('too soon: wait; anything else keeps its own words', () => {
+    expect(mailErrorToFields({ code: 'over_email_send_rate_limit', status: 429 }, 'reset').form).toBe(authErrors.mailWait);
+    expect(mailErrorToFields({ name: 'AuthRetryableFetchError' }, 'reset').form).toBe(authErrors.offline);
+  });
+});
+
+describe('a code that does not work, a password that is too easy', () => {
+  it('belong to their own fields', () => {
+    expect(authErrorToFields({ code: 'otp_expired', status: 403 }).code).toBe(authErrors.codeWrong);
+    expect(authErrorToFields({ code: 'weak_password', reasons: ['pwned'] }).password).toBe(authErrors.passwordCommon);
+    expect(authErrorToFields({ code: 'weak_password', reasons: ['length'] }).password).toBe(authErrors.passwordShort);
+  });
+});
+
+describe('a code on its way (emailStep)', () => {
+  const step: EmailStep = { for: 'reset', email: 'ada@example.com', sentAt: 1_000_000 };
+
+  it('is the step for an hour, also after the page was loaded again', () => {
+    expect(liveStep(step, 1_000_000 + 59 * 60_000)).toBe(step);
+    expect(liveStep(step, 1_000_000 + 60 * 60_000)).toBeNull();
+    expect(liveStep(null, 0)).toBeNull();
+  });
+  it('can be asked for again after a minute', () => {
+    expect(resendIn(step, 1_000_000)).toBe(60);
+    expect(resendIn(step, 1_000_000 + 59_500)).toBe(1);
+    expect(resendIn(step, 1_000_000 + 60_000)).toBe(0);
+  });
+  it('is read however it is pasted', () => {
+    expect(codeDigits(' 123 456\n')).toBe('123456');
+    expect(codeDigits('12a3-4')).toBe('1234');
+  });
+});
+
+describe('signInPictureHeight', () => {
+  it('takes what the window leaves, within bounds', () => {
+    expect([1200, 844, 667, 568, 300].map(signInPictureHeight)).toEqual([264, 264, 167, 92, 92]);
   });
 });

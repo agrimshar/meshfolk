@@ -1,6 +1,6 @@
 import { View } from 'react-native';
 
-import { Button, ChoiceRow, Popup, Text } from '@/components';
+import { Button, ChoiceRow, Popup } from '@/components';
 import { useTheme } from '@/theme';
 
 import { useRemoveConnection } from '../hooks';
@@ -24,7 +24,7 @@ export type RemoveConnectionPopupProps = {
  * radiogroup; the first is selected): "Only from my network" / "You stop seeing Sam. Sam
  * still sees you and can message you." and "For both of us" / "You leave each other's
  * networks. Sam isn't told, but you'll be gone from theirs. Scan in person to reconnect."
- * Then "Remove" (ink: it takes something away, as Block; a filled button) and "Cancel" (text).
+ * Then "Remove" (danger: it takes something away, as Block; a filled button) and "Cancel" (text).
  * Enter on the card does not press Remove (Popup presses only a primary button).
  *
  * Confirming removes, plays the warning haptic, closes, calls `onRemoved`, then shows the
@@ -41,9 +41,10 @@ export function RemoveConnectionPopup({ visible, person, onClose, onRemoved }: R
       onClose={onClose}
       title={m.title}
       dismissable={!m.pending}
+      error={m.error}
       actions={
         <>
-          <Button label={m.confirmLabel} variant="ink" block loading={m.pending} onPress={m.confirm} />
+          <Button label={m.confirmLabel} variant="danger" block loading={m.pending} onPress={m.confirm} />
           <Button label={m.cancelLabel} variant="text" block onPress={onClose} />
         </>
       }
@@ -60,11 +61,6 @@ export function RemoveConnectionPopup({ visible, person, onClose, onRemoved }: R
           />
         ))}
       </View>
-      {m.error ? (
-        <Text variant="caption" color="error" accessibilityRole="alert" style={{ marginTop: theme.space[2] }}>
-          {m.error}
-        </Text>
-      ) : null}
       {/* Popup puts no space above its actions; 16px as in Report (.mf-popup__actions margin-top). */}
       <View style={{ height: theme.space[4] }} />
     </Popup>

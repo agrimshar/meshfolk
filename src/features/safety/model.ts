@@ -21,39 +21,55 @@ export function profileMenuCopy(name: string) {
   } as const;
 }
 
-/** The four reasons, in the frame's order; the first is selected by default (ChoiceRow contract). */
-export const REPORT_REASONS: readonly { key: ReportReason; label: string }[] = [
+/** Under a reason that can mean someone is in danger, once it is picked. We are no emergency service. */
+const DANGER = 'If someone is in danger now, call your local emergency number first.';
+
+/**
+ * The reasons, the frame's first and last ones in their places. None is picked for the person: a
+ * wrong one would mislead the team. Reporting takes four taps (the handoff's budget), so a report
+ * without a reason goes too, as NO_REASON.
+ */
+export const REPORT_REASONS: readonly { key: ReportReason; label: string; sub?: string }[] = [
   { key: 'spam', label: 'Spam or a scam' },
-  { key: 'harassment', label: 'Harassment or threats' },
+  { key: 'harassment', label: 'Harassment or bullying' },
+  { key: 'threats', label: 'Threats or violence', sub: DANGER },
+  { key: 'sexual_content', label: 'Unwanted sexual content' },
+  { key: 'child_safety', label: 'Harm to a child', sub: DANGER },
   { key: 'impersonation', label: 'Pretending to be someone else' },
   { key: 'other', label: 'Something else' },
 ];
 
-export function reportCopy(name: string) {
+export const NO_REASON: ReportReason = 'other';
+
+/** `message`: the report is about one message; the team gets a copy of it. */
+export function reportCopy(name: string, message = false) {
   return {
-    title: `Report ${name}`,
-    body: `${name} isn't told who reported. The meshfolk team reads every report.`,
+    title: message ? 'Report this message' : `Report ${name}`,
+    body: message
+      ? `The meshfolk team gets a copy of it. ${name} isn't told.`
+      : `The meshfolk team reads every report. ${name} isn't told.`,
+    quote: `${name} wrote`,
+    question: 'What is wrong?',
     noteLabel: 'Anything else we should know (optional)',
-    alsoBlock: `Also block ${name}`,
+    alsoBlock: `Block ${name} as well`,
     send: 'Send report',
-    close: 'Close',
   } as const;
 }
 
 export function blockCopy(name: string) {
   return {
     title: `Block ${name}?`,
-    body: `${name} leaves your network, can't message you or ask you for introductions, and won't see you in search. ${name} isn't told. You can unblock from Your profile.`,
+    body: `${name} leaves your network, can't message you or ask you for introductions, and won't see you in search. ${name} isn't told. You can unblock in Settings.`,
     confirm: 'Block',
     cancel: 'Cancel',
   } as const;
 }
 
-/** The Report popup after report_user succeeded (F6). `alsoBlocked` adds the second line. */
+/** After the report was stored (F6): what happens with it now. `alsoBlocked` adds the second line. */
 export function reportSentCopy(name: string, alsoBlocked: boolean) {
   return {
     title: 'Report sent',
-    body: `Thanks. Only the meshfolk team sees it. ${name} isn't told.`,
+    body: `Thanks. Someone on the team reads it, and can suspend an account that breaks the rules. ${name} isn't told.`,
     blocked: alsoBlocked ? `You've also blocked ${name}.` : null,
     done: 'Done',
   } as const;
@@ -64,16 +80,20 @@ export const REPORT_FAILED_LINE = "Couldn't send the report. Try again.";
 export const REPORT_RETRY_LABEL = 'Try again';
 
 /**
- * The line under a failed report (F6). The report step: "Couldn't send the report. Try
- * again." (handoff), except where errors.ts has a line that says why and what to do: network
- * ("You're offline. Try again when you're back."), rate_limited ("You've sent a lot of
- * reports this hour. Try again later.") and invalid_input ("Keep the note under 500
- * characters."). The block step (the
- * report is stored, the block failed): "Report sent. " and the block's line.
+ * The line under a failed report (F6). The report step: "Couldn't send the report. Try again."
+ * (handoff) when the server failed, else the line of errors.ts, which says why and what to do:
+ * offline, too many reports this hour, a note that is too long, or that it cannot be reported any
+ * more (the message or the person is gone). The block step (the report is stored, the block
+ * failed): "Report sent. " and the block's line.
  */
 export function reportFailureLine(step: 'report' | 'block', code: ApiErrorCode, line: string): string {
   if (step === 'block') return reportErrorLine('block', line);
-  return code === 'network' || code === 'rate_limited' || code === 'invalid_input' ? line : REPORT_FAILED_LINE;
+  return code === 'unknown' ? REPORT_FAILED_LINE : line;
+}
+
+/** "Try again" on the button only where the same press can work. */
+export function canRetryReport(code: ApiErrorCode): boolean {
+  return code === 'unknown' || code === 'network';
 }
 
 /** Remove from network (F20). The popup is the confirm: two radio rows, the first selected. */
@@ -99,12 +119,13 @@ export function removeCopy(name: string) {
   } as const;
 }
 
-/** The Blocked screen (F7), from the "Blocked" row on Your profile. */
+/** The Blocked screen (F7), from "Blocked people" in Settings. */
 export const blockedCopy = {
-  title: 'Blocked',
-  back: 'Back',
+  title: 'Blocked people',
+  back: 'Back to Settings',
   body: "They can't find, message or ask you. They aren't told.",
-  empty: 'Nobody blocked.',
+  emptyTitle: 'Nobody blocked',
+  emptyBody: 'You can block someone from the menu on their page.',
   unblock: 'Unblock',
   /** The toast after an unblock. */
   unblocked: 'Unblocked. Scan in person to connect again.',
@@ -129,15 +150,15 @@ export function blockedRow(p: { id: string; first_name: string; avatar: number }
   };
 }
 
-/** The "Blocked" row on Your profile: the count as "2"; null (no row) at 0 or before the list loads. */
+/** "Blocked people" in Settings: the count as "2"; null at 0 and before the list loads. */
 export function blockedCount(list: readonly unknown[] | undefined): string | null {
   return list && list.length > 0 ? String(list.length) : null;
 }
 
 /**
- * "Send report" with or without "Also block": what this press still has to do. One open
+ * "Send report" with or without "Block Sam as well": what this press still has to do. One open
  * Report popup stores at most one report, however many times the person presses again after
- * a failure: once the report is stored, a retry only blocks (if "Also block" is still on).
+ * a failure: once the report is stored, a retry only blocks (if the tick is still on).
  */
 export function reportSteps(input: { reported: boolean; alsoBlock: boolean }): { report: boolean; block: boolean } {
   return { report: !input.reported, block: input.alsoBlock };

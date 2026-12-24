@@ -3,6 +3,8 @@ import { TabList, Tabs, TabSlot, TabTrigger } from 'expo-router/ui';
 
 import { TabBar, TabBarItem } from '@/components';
 import { useInboxHasNew } from '@/features/inbox/hooks';
+import { Moments } from '@/features/inbox/moment/Moments';
+import { useAboutAfterConnecting } from '@/features/onboarding/useAboutAfterConnecting';
 import { Tour } from '@/features/tour/Tour';
 import { TourStage } from '@/features/tour/TourStage';
 
@@ -14,6 +16,7 @@ import { TourStage } from '@/features/tour/TourStage';
 export default function TabsLayout() {
   const pathname = usePathname();
   const inboxHasNew = useInboxHasNew();
+  useAboutAfterConnecting();
   return (
     <Tabs>
       <TourStage>
@@ -35,6 +38,7 @@ export default function TabsLayout() {
       </TabList>
       {/* Last, so it draws over the tab bar. */}
       <Tour />
+      <Moments />
     </Tabs>
   );
 }

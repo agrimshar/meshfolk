@@ -1,25 +1,20 @@
-// The Connected popup (17) and Already connected (F22) on both phones, the celebration (F12),
-// and the expired-code popup after a link.
+// Who I just met, on both phones: the Connected popup (17), Good to see you again, and the
+// celebration (F12).
 //
-// - The scanner learns the outcome from redeemQrToken() (useScanner, useConnectLink, the pending
-//   link after sign in) and calls showRedeemResult(): connected, reconnected or upgraded open the
-//   Connected popup and celebrate (celebrate.ts); already opens the small Already popup with one
-//   light haptic.
-// - The code's owner learns it from a notification (src/lib/realtime.ts emits
-//   appEvents.connected). The listener below drops the owner's code, so Meet fetches the next one
-//   at once (F21), then loads the contact and calls showConnected(), or for `already` sets the
-//   toast "Already connected with Sam." (live notifications only).
-// - A matched bump (useBump) comes through showRedeemResult(result, 'bump') the same way.
-// - The server notifies the scanner too. That echo opens no second popup (connectedIsNew) and
-//   keeps the scanner's own code (isOwnRedeemEcho).
+// - The one who acts learns the outcome from the call: a matched bump, a yes to "Nora scanned your
+//   code", or a scan whose camera was closed meanwhile end in showRedeemResult(). A scan with the
+//   camera still open shows the person on a card there instead (useScanner, noteMet()).
+// - The other one learns it from a notification (src/lib/realtime/connections.ts emits
+//   appEvents.connected). The listener below drops the used code, so Meet fetches the next one at
+//   once (F21), loads the person and opens the same popup.
+// - The server notifies the one who acted too. That echo opens no second popup (connectedIsNew) and
+//   keeps the code (isOwnRedeemEcho).
 // - Catch-up replays a recent notification after a reload. The last popup shown (person, time,
-//   closed or not) is kept on the device, and connectedIsNew() (model.ts) lets each connection
-//   open the popup once.
-// The Meet screen shows whatever is in these stores.
+//   closed or not) is kept on the device, so each connection opens the popup once.
+// MeetPopups shows whatever is in these stores, over any screen.
 import type { ConnectedContact, MyProfile, RedeemResult } from '@/lib/api.types';
 import { api } from '@/lib/backend';
 import { appEvents, CONNECTED_REPLAY_MS } from '@/lib/events';
-import type { ShownError } from '@/lib/errors';
 import { haptics } from '@/lib/haptics';
 import { queryClient } from '@/lib/query';
 import { queryKeys } from '@/lib/queryKeys';
@@ -27,32 +22,36 @@ import { createStore } from '@/lib/store';
 
 import { celebrate } from './celebrate';
 import {
-  alreadyVM,
   connectedIsNew,
   connectedVM,
   isOwnRedeemEcho,
+  lastMetIn,
   meetCopy,
-  type AlreadyVM,
+  metAgainVM,
   type ConnectedOutcome,
   type ConnectedVM,
   type LastConnected,
+  type MetAgainVM,
 } from './model';
+
+/** What the calls answer: a scan and a bump also say whether we met again; a yes to a link ask does not. */
+type Met = Pick<RedeemResult, 'outcome' | 'contact'> & Partial<Pick<RedeemResult, 'met_again' | 'last_met_at'>>;
 
 export const connectedStore = createStore<ConnectedVM | null>(null);
 
-/** The scanner's Already connected popup (F22). */
-export const alreadyStore = createStore<AlreadyVM | null>(null);
+/** Someone I know already, met again. */
+export const metAgainStore = createStore<MetAgainVM | null>(null);
 
-/** The owner's toast after an `already` scan of their code (F22). MeetScreen shows it once and clears it. */
-export const alreadyToastStore = createStore<string | null>(null);
+/**
+ * A line about my code: scanned a second time that day by someone I know, or opened by somebody's
+ * phone camera. MeetScreen shows it once, as a toast, and clears it.
+ */
+export const codeNoteStore = createStore<string | null>(null);
 
 /** The last Connected popup shown on this device. Persisted so a reload does not replay it. */
 const lastConnectedStore = createStore<LastConnected | null>(null, { persistKey: 'last-connected' });
 
-/** A /c/<token> link that did not work: Meet shows "That code has expired". */
-export const linkProblemStore = createStore<ShownError | null>(null);
-
-/** My last redeem (scan or link). In memory: after a reload the echo costs at most one extra code. */
+/** My last scan, bump or yes. In memory: after a reload the echo costs at most one extra code. */
 let lastRedeem: { contactId: string; at: number } | null = null;
 
 function myTags(): string[] {
@@ -97,25 +96,46 @@ export function closeConnected() {
   lastConnectedStore.set((last) => (last && !last.closed ? { ...last, closed: true } : last));
 }
 
-/** I scanned someone I am already connected with (F22): the small popup and one light tap. No sound, no confetti. */
-export function showAlready(contact: Pick<ConnectedContact, 'id' | 'first_name' | 'avatar'>) {
-  alreadyStore.set(alreadyVM(contact));
+/** One light tap and the popup: no sound, no confetti. */
+function showMetAgain(vm: MetAgainVM) {
+  if (metAgainStore.get()?.contactId === vm.contactId) return;
+  metAgainStore.set(vm);
   haptics.light();
 }
 
-export function closeAlready() {
-  alreadyStore.set(null);
+export function closeMetAgain() {
+  metAgainStore.set(null);
 }
 
-export function clearAlreadyToast() {
-  alreadyToastStore.set(null);
+export function clearCodeNote() {
+  codeNoteStore.set(null);
 }
 
-/** After my own redeem (Scan, or "Connect" on a link), or my own matched bump (source 'bump'). */
-export function showRedeemResult({ outcome, contact }: RedeemResult, source: 'scan' | 'bump' = 'scan') {
+/** After my own matched bump, my own yes to someone who scanned my code, or a scan whose camera is gone. */
+export function showRedeemResult(result: Met, source: 'scan' | 'bump' = 'scan') {
+  const { outcome, contact } = result;
   lastRedeem = { contactId: contact.id, at: Date.now() };
-  if (outcome === 'already') showAlready(contact);
-  else showConnected(contact, source, outcome);
+  if (outcome === 'already') {
+    showMetAgain(metAgainVM(contact, { metAgain: result.met_again ?? false, lastMetAt: result.last_met_at ?? null }));
+  } else {
+    showConnected(contact, source, outcome);
+  }
+}
+
+/** The camera shows this person itself (useScanner): the server's echo of the scan opens nothing. */
+export function noteMet({ outcome, contact }: RedeemResult) {
+  lastRedeem = { contactId: contact.id, at: Date.now() };
+  if (outcome === 'already') {
+    haptics.light();
+    return;
+  }
+  lastConnectedStore.set({ contactId: contact.id, at: Date.now(), closed: true });
+  celebrate();
+}
+
+/** They said yes to the ask I sent through a link; heard by asking, in case the notification was missed. */
+export function showAccepted(contact: ConnectedContact) {
+  void lastConnectedStore.ready.then(() => showConnected(contact, 'notification'));
 }
 
 /** My code was used: drop it. Meet fetches the next one at once if it is open (useMyCode, F21). */
@@ -123,15 +143,30 @@ function replaceMyCode() {
   void queryClient.resetQueries({ queryKey: queryKeys.qrToken, exact: true });
 }
 
-appEvents.connected.on(({ contactId, source, outcome, live }) => {
+/** Our story has the day before this one. Without it the popup says no date. */
+async function showMetAgainWith(contactId: string) {
+  const [profile, story] = await Promise.all([api.getProfile(contactId), api.getStory(contactId).catch(() => [])]);
+  showMetAgain(metAgainVM(profile, { metAgain: true, lastMetAt: lastMetIn(story) }));
+}
+
+// They read a page now, then join: without a word the owner sees only that the code changed.
+appEvents.codeHeld.on(() => codeNoteStore.set(meetCopy.codeHeld));
+
+appEvents.connected.on(({ contactId, source, outcome, metAgain, live }) => {
   if (source !== 'notification') return;
   if (outcome === 'already') {
-    // Only the code's owner gets this one: my code was scanned by a connection.
+    // Only the code's owner (or the other bump) gets this one.
     replaceMyCode();
     if (!live) return;
+    if (metAgain) {
+      // After a bump both phones hear it from their own call as well.
+      if (isOwnRedeemEcho(lastRedeem, contactId, Date.now(), CONNECTED_REPLAY_MS)) return;
+      void showMetAgainWith(contactId).catch(() => undefined);
+      return;
+    }
     void api
       .getProfile(contactId)
-      .then((profile) => alreadyToastStore.set(meetCopy.already.toast(profile.first_name)))
+      .then((profile) => codeNoteStore.set(meetCopy.again.toast(profile.first_name)))
       .catch(() => undefined);
     return;
   }

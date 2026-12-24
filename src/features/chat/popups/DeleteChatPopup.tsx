@@ -1,5 +1,4 @@
-import { ConfirmPopup, Text } from '@/components';
-import { useTheme } from '@/theme';
+import { ConfirmPopup } from '@/components';
 
 import type { ChatModel } from '../hooks';
 
@@ -12,14 +11,13 @@ export type DeleteChatPopupProps = {
 /**
  * Delete chat confirm (fixes handoff F14; not drawn), in the pattern of the Block confirm
  * (40): "Delete this chat?", "Messages are removed for you only. Sam isn't told.", then
- * "Delete" (ink: it takes something away; the handoff's filled danger button) and "Cancel".
+ * "Delete" (danger: it takes something away) and "Cancel".
  * Confirming hides every message so far from me only, plays the warning haptic and goes to
  * Inbox on Chats, where the chat is gone (useChat().deleteChat). While it is in flight the
- * button spins and the popup cannot be dismissed; a failure shows its line between the body
- * and the buttons.
+ * button spins and the popup cannot be dismissed; a failure shows its line above the
+ * buttons.
  */
 export function DeleteChatPopup({ visible, deleteChat, onClose }: DeleteChatPopupProps) {
-  const theme = useTheme();
   return (
     <ConfirmPopup
       visible={visible}
@@ -27,21 +25,11 @@ export function DeleteChatPopup({ visible, deleteChat, onClose }: DeleteChatPopu
       title={deleteChat.title}
       body={deleteChat.body}
       confirmLabel={deleteChat.confirmLabel}
-      confirmVariant="ink"
+      confirmVariant="danger"
       cancelLabel={deleteChat.cancelLabel}
       onConfirm={deleteChat.confirm}
       loading={deleteChat.pending}
-    >
-      {deleteChat.error ? (
-        <Text
-          variant="caption"
-          color="error"
-          accessibilityRole="alert"
-          style={{ marginTop: -theme.space[3], marginBottom: theme.space[4] }}
-        >
-          {deleteChat.error}
-        </Text>
-      ) : null}
-    </ConfirmPopup>
+      error={deleteChat.error}
+    />
   );
 }

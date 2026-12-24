@@ -2,11 +2,10 @@ import type { StyleProp, ViewStyle } from 'react-native';
 
 import { Button } from '@/components';
 
-import { useAskButton } from './hooks';
+import { useAskButton } from './useAsk';
 
 /**
- * The way to ask a person for an introduction, in the state my limits put it in (fixes
- * F24). One piece for both places:
+ * The way to ask a person for help, in the state my limits put it in. One piece for both places:
  * - where 'search': the trailing pill of a "Through your connections" row (Button sm).
  * - where 'profile': "Ask Sam for help" on a Connection profile (Button md; the caller
  *   gives the row's flex).
@@ -23,18 +22,20 @@ export type AskButtonProps = {
   where: 'search' | 'profile';
   onAsk: () => void;
   onAsked: (requestId: string) => void;
+  /** Not the first of its kind here: the ask is tonal, so one filled button stands out. */
+  quiet?: boolean;
   /** Layout only (the profile's flex). */
   style?: StyleProp<ViewStyle>;
 };
 
-export function AskButton({ mutual, where, onAsk, onAsked, style }: AskButtonProps) {
+export function AskButton({ mutual, where, onAsk, onAsked, quiet, style }: AskButtonProps) {
   const m = useAskButton(mutual, where);
   const { state } = m;
   return (
     <Button
       label={m.label}
       accessibilityLabel={m.accessibilityLabel}
-      variant={m.variant}
+      variant={quiet && m.variant === 'primary' ? 'tonal' : m.variant}
       size={where === 'search' ? 'sm' : 'md'}
       disabled={m.disabled}
       haptic={m.variant === 'primary'}

@@ -5,7 +5,7 @@
 // - Signed out: Sign in first; after signing in, the person lands on the route the link
 //   opened if it is a signed-in route (/chat/<id>, /person/<id>, /inbox/past-requests,
 //   /profile, a tab), instead of Network.
-// - A /c/<token> code link always lands on its own screen, which keeps its round 6 rule
+// - A /c/<token> code link always lands on its own screen, which keeps the code itself
 //   (src/features/meet/pendingConnect.ts).
 //
 // Why a store and not only the router: on iOS, Expo Router reads the launch link with

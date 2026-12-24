@@ -1,84 +1,112 @@
-import { FlatList, Platform, View, type ViewStyle } from 'react-native';
+import { Platform, SectionList, View, type ViewStyle } from 'react-native';
 
-import { Avatar, EmptyState, PersonRow, Screen, ScreenHeader, SearchBar, Text } from '@/components';
-import { useTheme } from '@/theme';
+import { Avatar, EmptyState, PersonRow, Screen, ScreenHeader, ScreenState, SearchBar, SectionLabel, SegmentedControl, StatusText } from '@/components';
+import { IntroductionsEntry } from '@/features/introduce/IntroductionsEntry';
+import { useFontScale, useTheme } from '@/theme';
 
-import { usePeople, type PersonRowVM } from './hooks';
-import { ErrorState, LoadingState } from './states';
+import { sortSegments } from './people';
+import { usePeople, type PeopleModel } from './usePeople';
 
 /**
- * All people (08-People). Route: app/(tabs)/network/people.tsx. The tab bar stays.
+ * Everyone in my network (08-People). Route: app/(tabs)/network/people.tsx, under the tab bar.
  *
- * Back to Network, the serif "People", the name filter, then everyone I met (closest
- * first) and the people I was introduced to (dashed ring, "Introduced by Sam"): plain rows
- * on the ground that scroll under the tab bar (.mf-people-list). A row opens the person.
- *
- * The list is a FlatList, not TabScrollView: a network can hold hundreds of people
- * (TabScrollView's note). Same margins, padding and web fade as .mf-people-list.
+ * A search over names, tags and my own notes, then plain rows on the paper: the people I met under
+ * the month I met them, then the contacts I was introduced to (dashed ring). My note stands under
+ * the name, else their tags. Over them the way to the introductions I made. With enough people to scroll, the list can also go from A to Z. The
+ * order control scrolls away with the list, so a small phone keeps its room for people.
  */
 export function PeopleScreen() {
   const theme = useTheme();
   const m = usePeople();
+  const largeText = useFontScale() >= theme.layout.largeText;
 
-  let body;
-  if (m.status === 'loading') body = <LoadingState />;
-  else if (m.status === 'error') body = <ErrorState text={m.error ?? ''} onRetry={m.retry} />;
-  else if (m.empty) body = <EmptyState scene="alone" title={m.copy.empty.title} body={m.copy.empty.body} />;
-  else {
-    body = (
-      <FlatList
-        data={m.rows}
+  return (
+    <Screen top={56} padX={16}>
+      <ScreenHeader kind="back-title" title={m.copy.title} titleVariant="title" backLabel={m.copy.back} onBack={m.back} />
+      {m.status === 'empty' ? (
+        <EmptyState
+          scene="alone"
+          title={m.copy.empty.title}
+          body={m.copy.empty.body}
+          primaryAction={{ label: m.copy.showCode, onPress: m.showCode }}
+        />
+      ) : (
+        <>
+          <View style={{ marginTop: theme.space[4] }}>
+            <SearchBar
+              value={m.query}
+              onChangeText={m.setQuery}
+              placeholder={largeText ? m.copy.placeholderShort : m.copy.placeholder}
+              accessibilityLabel={m.copy.searchLabel}
+              onClear={() => m.setQuery('')}
+            />
+          </View>
+          {m.status === 'loading' ? <ScreenState state="loading" /> : null}
+          {m.status === 'error' ? <ScreenState state="error" message={m.error} onRetry={m.retry} /> : null}
+          {m.status === 'ready' ? <People m={m} /> : null}
+        </>
+      )}
+    </Screen>
+  );
+}
+
+/** A SectionList, not TabScrollView: a network can hold hundreds of people. */
+function People({ m }: { m: PeopleModel }) {
+  const { layout, space } = useTheme();
+  return (
+    <>
+      <StatusText spokenOnly>{m.found}</StatusText>
+      <SectionList
+        sections={m.sections}
         keyExtractor={(row) => row.id}
-        renderItem={({ item, index }) => <Row row={item} first={index === 0} onPress={() => m.open(item)} />}
-        ListEmptyComponent={
-          m.noMatch ? (
-            <Text variant="body" color="onSurfaceVariant" accessibilityRole="alert" style={{ paddingVertical: theme.space[3] }}>
-              {m.noMatch}
-            </Text>
-          ) : undefined
+        ListHeaderComponent={
+          <>
+            {m.sort ? (
+              <View style={{ marginHorizontal: -space[2], marginBottom: space[2] }}>
+                <SegmentedControl kind="choice" accessibilityLabel={m.copy.sortLabel} segments={sortSegments} value={m.sort.value} onChange={m.sort.set} />
+              </View>
+            ) : null}
+            {m.query.trim() ? null : <IntroductionsEntry />}
+          </>
         }
+        renderSectionHeader={({ section }) =>
+          section.title ? (
+            <View style={{ marginHorizontal: -space[2], marginTop: section === m.sections[0] ? -space[4] : -space[2], marginBottom: -space[2] }}>
+              <SectionLabel text={section.title} spacing="list" />
+            </View>
+          ) : null
+        }
+        renderItem={({ item, index }) => (
+          <PersonRow
+            first={index === 0}
+            leading={<Avatar face={item.face} weakTie={item.weakTie} />}
+            title={item.firstName}
+            subtitle={item.subtitle}
+            subtitleLines={item.lines}
+            accessibilityLabel={item.accessibilityLabel}
+            trailing="chevron"
+            onPress={() => m.open(item)}
+          />
+        )}
+        ListEmptyComponent={
+          <StatusText variant="body" style={{ paddingVertical: space[3] }}>
+            {m.noMatch}
+          </StatusText>
+        }
+        stickySectionHeadersEnabled={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
         initialNumToRender={12}
         style={[
-          { flex: 1, minHeight: 0, marginHorizontal: -theme.space[4], marginTop: theme.space[4] },
-          Platform.OS === 'web' ? fadeMask(theme.layout.listFadeMask) : null,
+          { flex: 1, minHeight: 0, marginHorizontal: -space[4], marginTop: space[1] },
+          Platform.OS === 'web' ? fadeMask(layout.listFadeMask) : null,
         ]}
-        contentContainerStyle={{ paddingHorizontal: theme.space[6], paddingBottom: theme.layout.tabBarClearance }}
+        // The first 12px are the web's fade: nothing rests under it.
+        contentContainerStyle={{ paddingTop: space[3], paddingHorizontal: space[6], paddingBottom: layout.tabBarClearance }}
       />
-    );
-  }
-
-  return (
-    <Screen top={56} padX={16}>
-      <ScreenHeader kind="back-title" title={m.copy.peopleTitle} titleVariant="title" backLabel={m.copy.peopleBack} onBack={m.back} />
-      <View style={{ marginTop: theme.space[4] }}>
-        <SearchBar
-          value={m.query}
-          onChangeText={m.setQuery}
-          placeholder={m.copy.findPlaceholder}
-          accessibilityLabel={m.copy.findLabel}
-          onClear={() => m.setQuery('')}
-        />
-      </View>
-      {body}
-    </Screen>
-  );
-}
-
-function Row({ row, first, onPress }: { row: PersonRowVM; first: boolean; onPress: () => void }) {
-  return (
-    <PersonRow
-      first={first}
-      leading={<Avatar face={row.face} weakTie={row.weakTie} />}
-      title={row.firstName}
-      subtitle={row.subtitle}
-      accessibilityLabel={row.accessibilityLabel}
-      trailing="chevron"
-      onPress={onPress}
-    />
+    </>
   );
 }
 

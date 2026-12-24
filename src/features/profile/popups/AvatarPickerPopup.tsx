@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { AvatarGrid, Button, Popup, Text } from '@/components';
 import { useTheme } from '@/theme';
 
-import { useAvatarPicker } from '../hooks';
+import { useAvatarPicker } from '../me/hooks';
 
 export type AvatarPickerPopupProps = {
   visible: boolean;

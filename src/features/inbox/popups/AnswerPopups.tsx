@@ -1,40 +1,28 @@
 import { usePopupSwitch } from '@/components';
 
 import type { InboxPopup } from '../hooks';
-import { IgnoreConfirmPopup } from './IgnoreConfirmPopup';
-import { PassConfirmPopup } from './PassConfirmPopup';
+import { HelpPopup } from './HelpPopup';
+import { NotNowPopup, PassPopup } from './NoPopups';
 import { RequestPopup } from './RequestPopup';
-import { VouchConfirmPopup } from './VouchConfirmPopup';
+
+const popupKey = (p: InboxPopup) => `${p.kind}:${p.requestId}`;
 
 /**
- * The popup that useInbox() says is open (Vouch, Pass, Ignore, or the request popup of one
- * of my own requests), one at a time (usePopupSwitch): after it closes it stays mounted, not
- * visible, for Popup's exit, and the next one mounts only then.
+ * The popup useInbox() says is open, one at a time (usePopupSwitch): I can help, Pass, Not now, or
+ * one of my own asks.
  */
 export function AnswerPopups({ popup, onClose }: { popup: InboxPopup | null; onClose: () => void }) {
   const { mounted: shown, visible } = usePopupSwitch(popup, popupKey);
   if (!shown) return null;
+  const props = { visible, requestId: shown.requestId, onClose };
   switch (shown.kind) {
-    case 'vouch':
-      return (
-        <VouchConfirmPopup
-          key={popupKey(shown)}
-          visible={visible}
-          requestId={shown.requestId}
-          candidateIds={shown.candidateIds}
-          onClose={onClose}
-        />
-      );
+    case 'help':
+      return <HelpPopup key={popupKey(shown)} {...props} />;
     case 'pass':
-      return <PassConfirmPopup key={popupKey(shown)} visible={visible} requestId={shown.requestId} onClose={onClose} />;
-    case 'ignore':
-      return <IgnoreConfirmPopup key={popupKey(shown)} visible={visible} requestId={shown.requestId} onClose={onClose} />;
+      return <PassPopup key={popupKey(shown)} {...props} />;
+    case 'notNow':
+      return <NotNowPopup key={popupKey(shown)} {...props} />;
     case 'request':
-      return <RequestPopup key={popupKey(shown)} visible={visible} requestId={shown.requestId} onClose={onClose} />;
+      return <RequestPopup key={popupKey(shown)} {...props} />;
   }
-}
-
-/** One popup per answer: the same request and the same people picked is the same popup. */
-function popupKey(p: InboxPopup): string {
-  return p.kind === 'vouch' ? `vouch:${p.requestId}:${p.candidateIds.join(',')}` : `${p.kind}:${p.requestId}`;
 }

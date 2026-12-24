@@ -11,6 +11,7 @@
 //   identifier; Supabase Apple provider enabled with that bundle id in its client ids.
 //   Google (OAuth, web and native): a Google OAuth web client id and secret in the Supabase
 //   Google provider; the site URL and meshfolk:// in the redirect allow list.
+import { createClient } from '@supabase/supabase-js';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Crypto from 'expo-crypto';
 import * as Linking from 'expo-linking';
@@ -20,12 +21,22 @@ import { Platform } from 'react-native';
 import { supabase } from '@/lib/backend';
 import { env } from '@/lib/env';
 
-import { authErrors, authErrorToFields, NO_ERRORS, providerStep, signInStep, signUpStep, type FieldErrors } from './model';
+import {
+  authErrors,
+  authErrorToFields,
+  isMailFailure,
+  mailErrorToFields,
+  NO_ERRORS,
+  providerStep,
+  signInStep,
+  signUpStep,
+  type FieldErrors,
+} from './model';
 import { applePrefillStore } from './prefill';
 
 /**
  * `confirmEmail`: the address must be confirmed first (Supabase email confirmation on). The
- * email screen then switches to sign in and shows emailCopy.confirmNotice.
+ * email screen then asks for the code from the email.
  */
 export type SignInResult = { ok: true } | { ok: false; errors: FieldErrors; confirmEmail?: true };
 
@@ -50,7 +61,7 @@ async function passwordSignIn(email: string, password: string, afterSignUp: bool
 
 /**
  * Email and password. A wrong password and an unknown email give the same words; an address
- * not confirmed yet gives the confirm notice.
+ * not confirmed yet asks for the code from its email.
  */
 export async function signInWithEmail(email: string, password: string): Promise<SignInResult> {
   try {
@@ -70,7 +81,8 @@ export async function signInWithEmail(email: string, password: string): Promise<
  */
 export async function signUpWithEmail(email: string, password: string): Promise<SignInResult> {
   try {
-    const { data, error } = await supabase.auth.signUp({ email: email.trim(), password });
+    const { data, error } = await supabase.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: webOrigin() } });
+    if (isMailFailure(error)) return fail(mailErrorToFields(error, 'confirm'));
     switch (signUpStep({ error, user: Boolean(data.user), session: Boolean(data.session) })) {
       case 'signedIn':
         return ok;
@@ -81,6 +93,74 @@ export async function signUpWithEmail(email: string, password: string): Promise<
       case 'fail':
         return fail(error ? authErrorToFields(error) : { ...NO_ERRORS, form: authErrors.generic });
     }
+  } catch {
+    return networkFailure();
+  }
+}
+
+/** Web: where a link in an email, or Google, comes back to. */
+const webOrigin = () => (Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : undefined);
+
+/** Email the code that sets a new password. The answer is the same for an address with no account. */
+export async function sendPasswordCode(email: string): Promise<SignInResult> {
+  try {
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: webOrigin() });
+    return error ? fail(mailErrorToFields(error, 'reset')) : ok;
+  } catch {
+    return networkFailure();
+  }
+}
+
+/** Email the code of a new account again. */
+export async function sendConfirmCode(email: string): Promise<SignInResult> {
+  try {
+    const { error } = await supabase.auth.resend({ type: 'signup', email, options: { emailRedirectTo: webOrigin() } });
+    return error ? fail(mailErrorToFields(error, 'confirm')) : ok;
+  } catch {
+    return networkFailure();
+  }
+}
+
+/** A new account's address is confirmed with the code from its email: signed in. */
+export async function confirmWithCode(email: string, code: string): Promise<SignInResult> {
+  try {
+    const { error } = await supabase.auth.verifyOtp({ email, token: code, type: 'email' });
+    return error ? fail(authErrorToFields(error)) : ok;
+  } catch {
+    return networkFailure();
+  }
+}
+
+/**
+ * A client of its own for the forgotten password, in memory only. The code signs a person in, and
+ * the app's own client would move on to Network before the new password is saved.
+ */
+const recovery = () =>
+  createClient(env.supabaseUrl, env.supabaseAnonKey, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'meshfolk-recovery' },
+  });
+/** The code was right but the password was not: a code works once, so the next try goes on from here. */
+let opened: { key: string; client: ReturnType<typeof recovery> } | null = null;
+
+/** The code from the email and a new password: saved, and signed in with it. */
+export async function setNewPassword(email: string, code: string, password: string): Promise<SignInResult> {
+  try {
+    const key = `${email} ${code}`;
+    if (opened?.key !== key) {
+      const client = recovery();
+      const { error } = await client.auth.verifyOtp({ email, token: code, type: 'recovery' });
+      if (error) return fail(authErrorToFields(error));
+      opened = { key, client };
+    }
+    const saved = await opened.client.auth.updateUser({ password });
+    // The password they typed is the one they had: that is the way in as well.
+    if (saved.error && saved.error.code !== 'same_password') return fail(authErrorToFields(saved.error));
+    const { data } = await opened.client.auth.getSession();
+    if (!data.session) return fail({ ...NO_ERRORS, form: authErrors.generic });
+    const { error } = await supabase.auth.setSession(data.session);
+    if (error) return fail(authErrorToFields(error));
+    opened = null;
+    return ok;
   } catch {
     return networkFailure();
   }
@@ -169,8 +249,7 @@ export async function signInWithGoogle(): Promise<SignInResult> {
     const blocked = await providerBlock('google');
     if (blocked) return blocked;
     if (Platform.OS === 'web') {
-      const redirectTo = typeof window !== 'undefined' ? window.location.origin : undefined;
-      const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo } });
+      const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: webOrigin() } });
       return error ? fail(authErrorToFields(error)) : ok;
     }
     const redirectTo = Linking.createURL('/');
@@ -198,4 +277,53 @@ export async function signInWithGoogle(): Promise<SignInResult> {
  */
 export async function signOut(): Promise<void> {
   await supabase.auth.signOut({ scope: 'local' });
+}
+
+/** Sign out on every phone and browser, this one too. Needs the server: `error` when it did not answer. */
+export async function signOutEverywhere(): Promise<{ error: string | null }> {
+  try {
+    const { error } = await supabase.auth.signOut({ scope: 'global' });
+    return { error: error ? authErrorToFields(error).form : null };
+  } catch {
+    return { error: authErrors.offline };
+  }
+}
+
+/** Each line under the field it is about, `form` above the button. */
+export type PasswordChange = { ok: true } | { ok: false; current: string | null; next: string | null; form: string | null };
+
+/**
+ * A new password for an account that has one. The current password signs in once more, and this
+ * phone goes on with that sign-in: the server takes a new password only soon after one
+ * (secure_password_change). It then ends every other session, the earlier one of this phone too.
+ */
+export async function changePassword(current: string, next: string): Promise<PasswordChange> {
+  const failed = (at: Partial<{ current: string | null; next: string | null; form: string | null }>): PasswordChange => ({
+    ok: false,
+    current: null,
+    next: null,
+    form: null,
+    ...at,
+  });
+  try {
+    const { data } = await supabase.auth.getSession();
+    const email = data.session?.user.email;
+    if (!email) return failed({ form: authErrors.generic });
+
+    const again = await recovery().auth.signInWithPassword({ email, password: current });
+    if (again.error || !again.data.session) {
+      const fields = authErrorToFields(again.error);
+      return failed(fields.password ? { current: authErrors.currentWrong } : { form: fields.form ?? authErrors.generic });
+    }
+    const moved = await supabase.auth.setSession(again.data.session);
+    if (moved.error) return failed({ form: authErrorToFields(moved.error).form ?? authErrors.generic });
+
+    const saved = await supabase.auth.updateUser({ password: next });
+    if (!saved.error) return { ok: true };
+    if (saved.error.code === 'same_password') return failed({ next: authErrors.passwordSame });
+    const fields = authErrorToFields(saved.error);
+    return failed({ next: fields.password, form: fields.password ? null : (fields.form ?? authErrors.generic) });
+  } catch {
+    return failed({ form: authErrors.offline });
+  }
 }

@@ -1,61 +1,62 @@
 import { useIsFocused } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Platform, View, type StyleProp, type ViewStyle } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { AccessibilityInfo, Platform, View, type ViewStyle } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 
-import { Figure, QRFrame, Text } from '@/components';
+import { Figure, Icon, icons, QRFrame, StatusText, Text, type LucideIcon } from '@/components';
 import { useTourTarget } from '@/features/tour/targets';
 import { useReducedMotion } from '@/lib/accessibility';
-import { useTheme } from '@/theme';
+import { useFontScale, useTheme } from '@/theme';
 
 import type { MyCodeModel } from './hooks';
-
-/** QRFrame's own sizes (QRFrame.tsx): the peeker 64 tall overlapping the code by 26, the 240px code, the 20px timer row. */
-const PEEKER = 64;
-const PEEKER_OVERLAP = 26;
-const CODE = 240;
-const TIMER_ROW = 20;
+import { CODE_BELOW, peeker } from './meetLayout';
 
 /**
- * My live code on Meet: <QRFrame> while there is a code, and the same space held while the
- * next one loads (useMyCode drops a code one second before it expires and when it is scanned,
- * so `link` is null between codes).
+ * My live code on Meet, `size` wide (meetLayout.ts), with a monster looking over its edge.
  *
- * - Under QRFrame sits a copy of its layout with no code: the peeker, an empty square and the
- *   timer row. It keeps the space and the peeker still while no code is shown; the timer row
- *   holds the hook's error line when the code could not be made.
- * - Each code fades in over QRFrame's cross-fade time (Reduce Motion: the 120ms fade). An
- *   old code is never on screen: it leaves the moment the hook drops it.
- * - A screen reader hears "Your code. New code in 60 seconds." once, when the first code
- *   appears after Meet comes into view (web: a polite live region; the native announce is a
- *   no-op there).
- * - `size`: the code's side, 240 as drawn; less on a short window (meetLayout.ts), never
- *   under layout.meetCodeMin. The peeker and the timer row keep their sizes.
+ * - The code: <QRFrame>, while there is one. The same room is held while the next one loads
+ *   (useMyCode drops a code one second before it ends and when it is used, so `link` is null
+ *   between codes). When none could be made, an empty frame says why and what happens next; at
+ *   large text it grows with its words.
+ * - The monster ducks when a code goes and comes up with the next one: the one thing that moves on
+ *   this screen, once a minute or when somebody used my code. With Reduce Motion it stays put.
+ * - Each code fades in over QRFrame's cross-fade time. An old code is never on screen.
+ * - A screen reader hears once what is on screen and what to do with it, when the first code
+ *   appears after Meet comes into view (web: a polite live region).
+ * - `over` lies on the code square (the bump, while it looks for the other phone).
  */
-export function LiveCode({ code, size = CODE, style }: { code: MyCodeModel; size?: number; style?: StyleProp<ViewStyle> }) {
+export function LiveCode({ code, size, over }: { code: MyCodeModel; size: number; over?: ReactNode }) {
   const theme = useTheme();
   const live = useAnnounceOnce(code.link !== null, code.announcement);
-  // The guided tour (F17) points at the code square, not the peeker or the timer.
+  // The guided tour (F17) points at the code square, not the monster or the timer.
   const codeRef = useTourTarget('meetCode');
+  const { above } = peeker(size);
+  const largeText = useFontScale() > theme.layout.largeText;
 
   return (
-    <View style={[{ alignSelf: 'stretch', alignItems: 'center' }, style]}>
-      <Figure scene="peeker-head" height={PEEKER} style={{ marginBottom: -PEEKER_OVERLAP }} />
-      <View ref={codeRef} collapsable={false} testID="tour-meet-qr" style={{ width: size, height: size }} />
-      <View style={{ marginTop: theme.space[4], minHeight: TIMER_ROW, justifyContent: 'center' }}>
-        {code.error && !code.link ? (
-          <Text variant="caption" color="error" align="center" accessibilityRole="alert">
-            {code.error}
-          </Text>
-        ) : null}
+    <View style={{ alignSelf: 'stretch', alignItems: 'center' }}>
+      <Peeker size={size} up={code.link !== null} />
+      <View
+        ref={codeRef}
+        collapsable={false}
+        testID="tour-meet-qr"
+        style={{ width: code.error && largeText ? '100%' : size, minHeight: size }}
+      >
+        <NoCode reason={code.link ? null : code.error} icon={largeText ? null : code.offline ? icons.offline : icons.notSent} />
       </View>
+      <View style={{ height: CODE_BELOW }} />
       {code.link ? (
-        <FadeIn>
-          <QRFrame link={code.link} secondsLeft={code.secondsLeft} size={size} />
+        <FadeIn top={above}>
+          <QRFrame link={code.link} secondsLeft={code.secondsLeft} size={size} peeker={false} />
         </FadeIn>
       ) : null}
+      {over ? (
+        <View pointerEvents="none" style={{ position: 'absolute', top: above, width: size, height: size }}>
+          {over}
+        </View>
+      ) : null}
       {Platform.OS === 'web' ? (
-        <View aria-live="polite" style={visuallyHidden}>
+        <View aria-live="polite" style={{ position: 'absolute', left: -theme.layout.phoneColumn * 20, width: 1, height: 1, overflow: 'hidden' }}>
           <Text>{live}</Text>
         </View>
       ) : null}
@@ -63,8 +64,49 @@ export function LiveCode({ code, size = CODE, style }: { code: MyCodeModel; size
   );
 }
 
-/** Lays QRFrame exactly over the held space and fades it in once, on mount. */
-function FadeIn({ children }: { children: ReactNode }) {
+/** No code to show: its frame, dashed and empty, with the reason. A new one comes by itself. */
+function NoCode({ reason, icon }: { reason: string | null; icon: LucideIcon | null }) {
+  const theme = useTheme();
+  return (
+    <View
+      style={[
+        { flex: 1, alignItems: 'center', justifyContent: 'center', padding: theme.space[4], gap: theme.space[3] },
+        reason
+          ? { borderRadius: theme.radius.lg, borderWidth: theme.stroke.selected, borderStyle: 'dashed', borderColor: theme.colors.controlOutline }
+          : null,
+      ]}
+    >
+      {reason && icon ? <Icon icon={icon} color="onSurfaceVariant" /> : null}
+      <StatusText variant="body" align="center" urgent>
+        {reason}
+      </StatusText>
+    </View>
+  );
+}
+
+/** The monster over the top edge. Its box ends where the code begins, so what is lower is hidden behind the code. */
+function Peeker({ size, up }: { size: number; up: boolean }) {
+  const theme = useTheme();
+  const reduceMotion = useReducedMotion();
+  const { height, above } = peeker(size);
+  const ducked = useSharedValue(reduceMotion ? 0 : 1);
+  useEffect(() => {
+    if (reduceMotion) ducked.set(0);
+    else if (up) ducked.set(withSpring(0, theme.motion.springs.popupPop));
+    else ducked.set(withTiming(1, { duration: theme.motion.durations.standard, easing: theme.motion.easings.standard }));
+  }, [ducked, up, reduceMotion, theme.motion]);
+  const style = useAnimatedStyle(() => ({ transform: [{ translateY: ducked.get() * above }] }));
+  return (
+    <View style={{ height: above, overflow: 'hidden' }}>
+      <Animated.View style={style}>
+        <Figure scene="peeker-head" height={height} />
+      </Animated.View>
+    </View>
+  );
+}
+
+/** Lays QRFrame exactly over the held room and fades it in once, on mount. */
+function FadeIn({ top, children }: { top: number; children: ReactNode }) {
   const theme = useTheme();
   const reduceMotion = useReducedMotion();
   const opacity = useSharedValue(0);
@@ -77,11 +119,8 @@ function FadeIn({ children }: { children: ReactNode }) {
     );
   }, [opacity, reduceMotion, theme.motion.durations, theme.motion.easings.fade]);
   const style = useAnimatedStyle(() => ({ opacity: opacity.get() }));
-  return (
-    <Animated.View style={[{ position: 'absolute', top: 0, left: 0, right: 0, alignItems: 'center' }, style]}>
-      {children}
-    </Animated.View>
-  );
+  const place: ViewStyle = { position: 'absolute', top, left: 0, right: 0, alignItems: 'center' };
+  return <Animated.View style={[place, style]}>{children}</Animated.View>;
 }
 
 /**
@@ -100,6 +139,3 @@ function useAnnounceOnce(shown: boolean, text: string): string {
   }, [said]);
   return said ?? '';
 }
-
-/** In the accessibility tree, not on screen. */
-const visuallyHidden: ViewStyle = { position: 'absolute', left: -10000, width: 1, height: 1, overflow: 'hidden' };

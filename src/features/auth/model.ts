@@ -1,71 +1,130 @@
-// Sign in: copy, error words and the pure decisions behind them. No React here.
-//
-// The Sign in screen (01) is drawn; the email screen is not ("build it from the Field and
-// Button components", handoff). Its words are decided here, in the same voice, and flagged
-// in the report.
+// Sign in: copy, error words and the pure decisions behind them. No React here. The code that an
+// email brings has its own rules in emailStep.ts.
 import type { User } from '@supabase/supabase-js';
 
-/** Sign in screen (Main.html), word for word. */
+/** Sign in, and the choices wherever they are shown (SignInChoices). */
 export const signInCopy = {
-  headline: 'Meet people in person.',
-  sub: 'Reach everyone they know, with a vouch.',
+  headline: "The people you've met, and who they know.",
   apple: 'Continue with Apple',
   google: 'Continue with Google',
   email: 'Continue with email',
-  legal: { before: 'By continuing you agree to our ', terms: 'Terms', and: ' and ', privacy: 'Privacy Policy', after: '.' },
+  adult: "I'm 18 or older",
+  /** Apple or Google pressed, or an account asked for, before the tick. */
+  adultMissing: 'Tick this first. meshfolk is for people of 18 and older.',
+  /** The links at the foot (LegalLine): the titles of the pages they open. */
+  legal: { terms: 'Terms', rules: 'Community rules', privacy: 'Privacy Policy' },
 } as const;
 
-export type EmailMode = 'signIn' | 'signUp';
+/**
+ * The email screen's four steps. signUp also signs in someone who has an account already. reset
+ * is one form: the address, and once the code is on its way the code and a new password.
+ * confirm: a new account whose address must be confirmed first.
+ */
+export type EmailMode = 'signIn' | 'signUp' | 'reset' | 'confirm';
 
-/** The email screen (not drawn: decided here). */
 export const emailCopy = {
-  title: { signIn: 'Sign in with email', signUp: 'Create your account' },
+  title: { signIn: 'Sign in with email', signUp: 'Create your account', reset: 'Set a new password', confirm: 'Check your email' },
   emailLabel: 'Email',
-  emailPlaceholder: 'Email',
   passwordLabel: 'Password',
-  passwordPlaceholder: 'Password',
-  passwordHint: { signIn: null, signUp: 'At least 8 characters.' },
-  submit: { signIn: 'Sign in', signUp: 'Create account' },
+  newPasswordLabel: 'New password',
+  codeLabel: 'Code from the email',
+  showPassword: 'Show password',
+  hidePassword: 'Hide password',
+  passwordHint: 'At least 8 characters.',
+  submit: { signIn: 'Sign in', signUp: 'Create account', reset: 'Email me a code', confirm: 'Continue' },
+  submitReset: 'Save and sign in',
   switchMode: { signIn: 'New here? Create an account', signUp: 'Have an account? Sign in' },
+  forgot: 'Forgot password?',
+  resend: 'Send a new code',
   back: 'Back',
-  /** Under the button, not an error: the address must be confirmed before signing in. */
-  confirmNotice: 'Check your email for a link to confirm your address. Then sign in here.',
+  resetLead: "We'll email you a code.",
+  /** Never says whether the address has an account. */
+  resetSent: (email: string) => `If ${email} has an account, a code is on its way. It works for an hour.`,
+  confirmSent: (email: string) => `We sent a code to ${email}. Type it here, or open the link in that email.`,
+  /** After "Send a new code". */
+  sentAgain: 'A new code is on its way.',
 } as const;
 
 export const MIN_PASSWORD = 8;
 
-export type FieldErrors = { email: string | null; password: string | null; form: string | null };
+/** The fewest digits a code has (6 on the local stack, 8 hosted). */
+export const MIN_CODE = 6;
 
-export const NO_ERRORS: FieldErrors = { email: null, password: null, form: null };
+export type FieldErrors = { email: string | null; password: string | null; code: string | null; form: string | null };
+
+export const NO_ERRORS: FieldErrors = { email: null, password: null, code: null, form: null };
 
 export const authErrors = {
   emailMissing: 'Enter your email.',
   emailInvalid: 'Check your email address.',
   passwordMissing: 'Enter your password.',
   passwordShort: 'Use at least 8 characters.',
+  passwordCommon: 'Choose a password that is harder to guess.',
+  passwordSame: 'That is the password you have now.',
+  currentWrong: "That isn't your current password. If you forgot it, sign out and choose Forgot password.",
   mismatch: "That email and password don't match.",
+  codeMissing: 'Type the code from the email.',
+  codeWrong: "That code doesn't work. Check it, or send a new one.",
+  /** An email asked for sooner than the server sends one. */
+  resendIn: (seconds: number) => `You can ask for a new code in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`,
+  mailWait: "We can't send another email yet. Try again in a few minutes.",
+  /** The server has no way to send email. Nothing was changed. */
+  mailOff: {
+    reset: "We can't send email right now, so a new password has to wait. Your old one still works.",
+    confirm: "We can't send email right now, so we can't make an account with this address yet.",
+  },
   tooMany: 'Too many tries. Wait a minute, then try again.',
   offline: "Can't reach meshfolk right now. Check your connection, then try again.",
   methodOff: "This way of signing in isn't available right now.",
   generic: 'Something went wrong. Try again.',
 } as const;
 
-/** Check the form before calling the server. Returns NO_ERRORS when it may be sent. */
-export function validateEmailForm(mode: EmailMode, email: string, password: string): FieldErrors {
-  const trimmed = email.trim();
+/**
+ * Check what the form shows before calling the server. NO_ERRORS when it may be sent.
+ * `codeSent` (reset): the code and the new password are on the form too.
+ */
+export function validateEmailForm(
+  mode: EmailMode,
+  form: { email: string; password: string; code: string },
+  codeSent = false,
+): FieldErrors {
   const errors: FieldErrors = { ...NO_ERRORS };
-  if (!trimmed) errors.email = authErrors.emailMissing;
-  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) errors.email = authErrors.emailInvalid;
-  if (!password) errors.password = authErrors.passwordMissing;
-  else if (mode === 'signUp' && password.length < MIN_PASSWORD) errors.password = authErrors.passwordShort;
+  const email = form.email.trim();
+  if (!email) errors.email = authErrors.emailMissing;
+  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = authErrors.emailInvalid;
+  if (codeSent && form.code.length < MIN_CODE) errors.code = form.code ? authErrors.codeWrong : authErrors.codeMissing;
+  const setsPassword = mode === 'signUp' || (mode === 'reset' && codeSent);
+  if (setsPassword || mode === 'signIn') {
+    if (!form.password) errors.password = authErrors.passwordMissing;
+    else if (setsPassword && form.password.length < MIN_PASSWORD) errors.password = authErrors.passwordShort;
+  }
   return errors;
 }
 
 export function hasErrors(errors: FieldErrors): boolean {
-  return Boolean(errors.email || errors.password || errors.form);
+  return Boolean(errors.email || errors.password || errors.code || errors.form);
 }
 
-type AuthErrorLike = { code?: string; status?: number; name?: string; message?: string } | null | undefined;
+type AuthErrorLike =
+  | { code?: string; status?: number; name?: string; message?: string; reasons?: readonly string[] }
+  | null
+  | undefined;
+
+/**
+ * The server could not send the email: it has no sender yet (Supabase's own sends to the
+ * project's members only), or the sender refused.
+ */
+export function isMailFailure(error: AuthErrorLike): boolean {
+  if (!error) return false;
+  return error.code === 'email_address_not_authorized' || /error sending .*(email|mail)/i.test(error.message ?? '');
+}
+
+/** An email was asked for and did not go: the words for it, by what it was for. */
+export function mailErrorToFields(error: AuthErrorLike, purpose: 'reset' | 'confirm'): FieldErrors {
+  if (isMailFailure(error)) return { ...NO_ERRORS, form: authErrors.mailOff[purpose] };
+  if (error?.code === 'over_email_send_rate_limit') return { ...NO_ERRORS, form: authErrors.mailWait };
+  return authErrorToFields(error);
+}
 
 /**
  * Supabase Auth error -> the field it belongs to and plain words. Never says whether an
@@ -80,7 +139,11 @@ export function authErrorToFields(error: AuthErrorLike): FieldErrors {
   if (code === 'email_address_invalid' || code === 'validation_failed') {
     return { ...NO_ERRORS, email: authErrors.emailInvalid };
   }
-  if (code === 'weak_password') return { ...NO_ERRORS, password: authErrors.passwordShort };
+  if (code === 'otp_expired') return { ...NO_ERRORS, code: authErrors.codeWrong };
+  if (code === 'weak_password') {
+    const short = !error.reasons?.length || error.reasons.includes('length');
+    return { ...NO_ERRORS, password: short ? authErrors.passwordShort : authErrors.passwordCommon };
+  }
   if (code.startsWith('over_') || error.status === 429) return { ...NO_ERRORS, form: authErrors.tooMany };
   if (code === 'signup_disabled' || code === 'email_provider_disabled' || code === 'provider_disabled') {
     return { ...NO_ERRORS, form: authErrors.methodOff };
@@ -186,19 +249,15 @@ export function firstNameFrom(
   return found.slice(0, 40);
 }
 
-/** Sign in (Main.html): the peek monster is 210 tall on a 230 stage in the 844 frame. */
-const PEEK_FRAME = 210;
-/** Below this window height the logo, the stage and the gaps get smaller (iPhone SE is 667). */
+/** The words that are not the picture: the logo, the headline, the choices, their gaps. */
+const AROUND_PICTURE = 500;
+const PICTURE_MIN = 92;
+/** Taller, the two monsters would not both fit a 390px phone. */
+const PICTURE_MAX = 264;
+/** Below this window height the logo and the gaps get smaller (iPhone SE is 667). */
 export const SHORT_SCREEN = 760;
-/** On a short screen the peek is a fifth of the window height, within these bounds. */
-const PEEK_SHARE = 0.2;
-const PEEK_MIN = 96;
-const PEEK_MAX = 130;
-/** The stage is this much taller than the monster (230 for 210, as drawn). */
-export const PEEK_STAGE_EXTRA = 20;
 
-/** The peek monster's height on Sign in for a window this tall. */
-export function signInPeekHeight(windowHeight: number): number {
-  if (windowHeight >= SHORT_SCREEN) return PEEK_FRAME;
-  return Math.min(PEEK_MAX, Math.max(PEEK_MIN, Math.round(windowHeight * PEEK_SHARE)));
+/** How tall the drawing on Sign in is: what the window leaves it, within bounds. */
+export function signInPictureHeight(windowHeight: number): number {
+  return Math.min(PICTURE_MAX, Math.max(PICTURE_MIN, Math.round(windowHeight - AROUND_PICTURE)));
 }

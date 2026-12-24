@@ -7,14 +7,19 @@
 //   needsOnboarding  (onboarding): name, sentence, tags. Done -> Meet.
 //   ready            (tabs) and the person, intro, chat and profile screens. Start: Network.
 //   error            signed in, but the profile could not load and nothing is cached
+//   suspended        staff suspended the account: one screen, with Sign out and Delete account
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
+import { clearSharedFiles } from '@/features/settings/shareFile';
 import { forgetTourDoneHere } from '@/features/tour/tourDone';
 import type { MyProfile } from '@/lib/api.types';
 import { supabase } from '@/lib/backend';
 import { env } from '@/lib/env';
+import { errorCode } from '@/lib/errors';
 import { claimCache, clearQueryCache, setUnauthenticatedHandler } from '@/lib/query';
+import { forgetLastNotification } from '@/lib/realtime/feed';
+import { report } from '@/lib/report';
 import { clearLocalStores } from '@/lib/store';
 
 import { AppSync } from './AppSync';
@@ -24,7 +29,7 @@ import { signOut } from './signIn';
 // A call that comes back unauthenticated (the session could not be refreshed) signs out.
 setUnauthenticatedHandler(() => void signOut());
 
-export type SessionStatus = 'loading' | 'signedOut' | 'needsOnboarding' | 'ready' | 'error';
+export type SessionStatus = 'loading' | 'signedOut' | 'needsOnboarding' | 'ready' | 'error' | 'suspended';
 
 export type SessionValue = {
   status: SessionStatus;
@@ -45,6 +50,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    // A download that the app did not live to clean up.
+    clearSharedFiles();
     supabase.auth
       .getSession()
       .then(({ data }) => {
@@ -52,6 +59,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         claimCache(data.session?.user.id ?? null);
         if (active) setSession(data.session);
       })
+      // The phone cannot open the saved session (sealedStorage.ts): Sign in shows, and the session
+      // stays where it is for the next start.
+      .catch((error: unknown) => report(error, 'storage'))
       .finally(() => {
         if (active) setRestored(true);
       });
@@ -66,6 +76,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         void clearQueryCache();
         clearLocalStores();
         forgetTourDoneHere();
+        clearSharedFiles();
+        void forgetLastNotification().catch(() => undefined);
       }
     });
     return () => {
@@ -81,6 +93,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     let status: SessionStatus;
     if (!restored) status = 'loading';
     else if (!session) status = 'signedOut';
+    // Before what is cached: the server's last answer counts.
+    else if (errorCode(profile.error) === 'account_suspended') status = 'suspended';
     else if (profile.data !== undefined) status = profile.data ? 'ready' : 'needsOnboarding';
     else if (profile.isError) status = 'error';
     else status = 'loading';

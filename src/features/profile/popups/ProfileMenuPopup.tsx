@@ -3,11 +3,11 @@ import { View } from 'react-native';
 import { Button, icons, MenuItem, Popup } from '@/components';
 import { useTheme } from '@/theme';
 
-import type { PersonModel } from '../hooks';
+import type { PersonPageModel } from '../usePerson';
 
 export type ProfileMenuPopupProps = {
   visible: boolean;
-  menu: PersonModel['menu'];
+  menu: PersonPageModel['menu'];
   onClose: () => void;
 };
 

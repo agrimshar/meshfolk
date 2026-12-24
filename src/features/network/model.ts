@@ -1,49 +1,52 @@
-// Network, All people, search and the Ask popup: copy and pure view models.
-import type { AskStatus, DirectMatch, NetworkContact, SearchResult, ThroughMatch } from '@/lib/api.types';
-import { errorText } from '@/lib/errors';
-import { clock12, countPeople, joinNames, laterSpoken, peopleCanHelp, tidy } from '@/lib/format';
+// Network, All people and search: copy and pure view models. Asking: askModel.ts.
+import { touches, type FoundIn } from '@/features/memory/search';
+import type { DirectMatch, NetworkContact, SearchResult, ThroughMatch } from '@/lib/api.types';
+import { countPeople, joinNames, peopleCanHelp, tidy } from '@/lib/format';
 import { routes } from '@/lib/routes';
 import { formatTag, formatTagLine } from '@/lib/tags';
 
+import { MAX_ASK, type AskTarget } from './askModel';
+
+export type { AskTarget } from './askModel';
+
 export const networkCopy = {
-  /** Network (06, 07, 09). */
   title: 'Network',
   searchLabel: 'Search your network',
-  /** Fixes handoff F8 (the frame's "What do you need help with?" is cut off at 320px). */
-  searchPlaceholder: 'Ask for help…',
-  clearSearch: 'Clear search',
-  /** The avatar at the right of the search bar (Network.html). */
-  avatarLabel: 'Edit your tags',
-  /** The avatar next to the title on the empty Network (NetworkEmpty.html). */
+  searchPlaceholder: 'What do you need help with?',
+  /** Where the longer one would be cut: a narrow phone, large text. */
+  searchPlaceholderShort: 'Ask for help…',
+  /** The avatar next to the title while I have met nobody. */
   profileLabel: 'Your profile',
   allPeople: 'All people',
-  graphLabel: 'Your network: the people you met, and one line for each of everyone else',
-  you: 'You',
-  empty: { title: 'No connections yet', body: "Meet someone in person and scan each other's code." },
-  /** Search results (10, 19). */
+  /** Nobody met yet: the way to the first one, and an ask that can wait for them. */
+  empty: {
+    title: 'Your people show up here once you meet',
+    showCode: 'Show my code',
+    write: "Write down what you're looking for",
+    kept: 'Asks you keep',
+  },
   throughLabel: 'Through your connections',
   directLabel: 'Already connected',
   message: 'Message',
   privacyCaption: 'Names stay private. Your contact picks who to introduce.',
-  /** Not drawn: decided here. */
-  noResults: { title: 'No one matches yet', body: 'Try other words, or meet more people in person.' },
-  /** All people (08). */
-  peopleTitle: 'People',
-  peopleBack: 'Back to Network',
-  findLabel: 'Find someone by name',
-  findPlaceholder: 'Find by name',
-  /** Not drawn: decided here. */
-  noNameMatch: 'Nobody by that name.',
-  /** The open search bar and its panel (fixes handoff F8). */
+  /** Nobody matches: never the end (docs/product.md, "An ask never hits a wall"). */
+  noMatch: {
+    title: 'No one matches yet',
+    body: 'Keep looking, and you hear when someone may be able to help.',
+    askAnyone: 'Ask someone anyway',
+    keep: 'Keep looking',
+    see: 'Asks you keep',
+    /** Once these words are kept, in place of the body; `until`: "Until Feb 22". */
+    keptUntil: (until: string) => `Kept ${until.replace(/^U/, 'u')}. You hear when someone may be able to help.`,
+  },
   cancel: 'Cancel',
   aiLine: 'AI reads your ask and finds who in your network can help. Names stay private.',
+  /** The same place for someone who has not said yes to AI. */
+  plainLine: 'First the people you know, then how many more they can introduce you to.',
   examples: ['Someone who knows fundraising', 'Feedback on a design', 'Help moving apartments'],
-  /** Next to the matched chips while AI refines (fixes handoff F8). */
+  /** Next to the matched chips while AI refines. */
   refining: 'Refining',
 } as const;
-
-/** The longest ask, in characters (the search field and the Ask popup). */
-export const MAX_ASK = 500;
 
 /**
  * What the search field keeps of a change: one line (a pasted line break becomes a space;
@@ -53,115 +56,46 @@ export function askInput(value: string): string {
   return value.replace(/[\r\n]+/g, ' ').slice(0, MAX_ASK);
 }
 
-export const askCopy = {
-  close: 'Close',
-  /** Placeholder when there is no ask to draft from (an ask from a profile). Not drawn. */
-  placeholder: 'What do you need help with?',
-  /** The ask field of an Ask from a profile (fixes F23): placeholder and label. */
-  askField: 'What do you need?',
-  /** The outlined pill while a request to this person is open (fixes F24). */
-  asked: 'Asked',
-} as const;
+/** Kana, Chinese characters and Hangul: two of them are a whole word already. */
+const WHOLE_SYLLABLE = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g;
+const weight = (text: string) => [...text].length + (text.match(WHOLE_SYLLABLE)?.length ?? 0);
 
-/** The most suggested asks under the field (fixes F23). */
-export const MAX_ASK_CHIPS = 3;
+/** Search for this text (already tidy) as soon as typing rests? */
+export const isSearch = (text: string) => weight(text) >= 3;
 
-/**
- * The suggested asks when AI gives none (no key, a timeout, a bad answer): the top tags as
- * "Someone who knows fundraising", "Someone who knows ML hiring" (fixes F23; the tag as
- * shown, lowercased mid-sentence like the Network search's example ask). No tags: no chips.
- */
-export function fallbackAskChips(tags: readonly string[]): string[] {
-  return tags.slice(0, MAX_ASK_CHIPS).map((t) => `Someone who knows ${midSentence(formatTag(t))}`);
-}
+/** Two letters may be a word ("AI", "UI") or the start of one: they wait a little longer. One letter is never searched. */
+export const isShortSearch = (text: string) => weight(text) === 2 && /[\p{L}\p{N}]/u.test(text);
 
-/** The chips to show: AI's asks (at most 3, each tidied, no repeats), else the tag fallback. */
-export function askChips(ai: readonly string[] | null, tags: readonly string[]): string[] {
-  const fromAi = [...new Set((ai ?? []).map(tidy).filter((a) => a.length > 0 && a.length <= MAX_ASK))];
-  return fromAi.length > 0 ? fromAi.slice(0, MAX_ASK_CHIPS) : fallbackAskChips(tags);
+export const canSearch = (text: string) => isSearch(text) || isShortSearch(text);
+
+/** Longer than this an example would be a paragraph on a chip. */
+const EXAMPLE_MAX = 60;
+const EXAMPLES = 3;
+
+/** Example asks: up to two of my own from before, the newest first, then the fixed ones. Never what others know. */
+export function exampleAsks(mine: readonly string[]): string[] {
+  const own = mine.map((ask) => tidy(ask).replace(/[.]$/, '')).filter((ask) => canSearch(ask) && ask.length <= EXAMPLE_MAX);
+  const all = [...own.filter((ask, i) => own.findIndex((o) => o.toLowerCase() === ask.toLowerCase()) === i).slice(0, 2), ...networkCopy.examples];
+  return all.filter((ask, i) => all.findIndex((o) => o.toLowerCase() === ask.toLowerCase()) === i).slice(0, EXAMPLES);
 }
 
 /**
- * What the Ask pill and the profile's "Ask Sam for help" show for one person (fixes F24),
- * from getAskStatus():
- * - ask:      no open request to them, no cooldown. The filled Ask button.
- * - asked:    my request to them is open. An outlined "Asked" pill that opens it.
- * - cooldown: asked within 12 hours, nothing open. "Ask again at 9:40", disabled.
- * An open request wins over the cooldown. A cooldown that has passed reads as ask, so the
- * pill flips back on time even before the status is fetched again.
+ * Is `text` the ask `before`, typed on or partly taken back? Its results then stay on screen until
+ * the new ones come. Any other text starts with none: half of all asks begin with "Who knows", and
+ * somebody found for one must not stand there as an answer to the next.
  */
-export type AskState =
-  | { kind: 'ask' }
-  | { kind: 'asked'; requestId: string }
-  | { kind: 'cooldown'; until: string };
-
-export function askState(status: AskStatus | undefined, mutualId: string, now: Date): AskState {
-  const entry = status?.mutuals.find((m) => m.mutual_id === mutualId);
-  if (entry?.open_request_id) return { kind: 'asked', requestId: entry.open_request_id };
-  if (entry?.cooldown_until && Date.parse(entry.cooldown_until) > now.getTime()) {
-    return { kind: 'cooldown', until: entry.cooldown_until };
-  }
-  return { kind: 'ask' };
+export function isSameAsk(before: string, text: string): boolean {
+  const [a, b] = [before.toLowerCase(), text.toLowerCase()];
+  return a !== '' && b !== '' && (a.startsWith(b) || b.startsWith(a));
 }
 
-/**
- * The minute to show for a cooldown's end: the server's time rounded up to the next whole
- * minute, so "Ask again at 9:40" never shows while 9:40 would still be refused.
- */
-export function askAgainAt(until: string): Date {
-  return new Date(Math.ceil(Date.parse(until) / 60000) * 60000);
+/** AI's tags for a second search; none when the first search matched them all already. */
+export function tagsToAdd(aiTags: readonly string[], found: readonly string[]): readonly string[] {
+  return aiTags.some((tag) => !found.includes(tag)) ? aiTags : [];
 }
 
-/** The button for an AskState. `where`: the search row's pill ("Ask Sam") or the profile's button ("Ask Sam for help"). */
-export type AskButtonVM = {
-  label: string;
-  accessibilityLabel: string;
-  variant: 'primary' | 'outline';
-  disabled: boolean;
-};
-
-export function askButtonVM(state: AskState, name: string, where: 'search' | 'profile', now: Date): AskButtonVM {
-  if (state.kind === 'asked') {
-    return { label: askCopy.asked, accessibilityLabel: `Asked ${name}`, variant: 'outline', disabled: false };
-  }
-  if (state.kind === 'cooldown') {
-    const at = askAgainAt(state.until);
-    return {
-      label: `Ask again at ${clock12(at)}`,
-      accessibilityLabel: `Ask ${name} again at ${laterSpoken(at, now)}`,
-      variant: 'primary',
-      disabled: true,
-    };
-  }
-  const label = where === 'search' ? `Ask ${name}` : `Ask ${name} for help`;
-  return { label, accessibilityLabel: label, variant: 'primary', disabled: false };
-}
-
-/**
- * The line that holds Send in the Ask popup when a total limit is reached (fixes F24), in
- * the server's order (ask_open_limit is checked before ask_daily_limit), or null. The words
- * are errors.ts's, so the line before a send and the error after one never differ.
- */
-export function askLimitLine(status: AskStatus | undefined, now: Date): string | null {
-  if (!status) return null;
-  if (status.open_count >= status.open_limit) return errorText({ code: 'ask_open_limit' }, 'ask');
-  const dailyFull =
-    status.daily_count >= status.daily_limit && (!status.daily_free_at || Date.parse(status.daily_free_at) > now.getTime());
-  return dailyFull ? errorText({ code: 'ask_daily_limit' }, 'ask') : null;
-}
-
-/** The next moment an AskStatus changes by itself (a cooldown or the daily limit ends), or null. */
-export function nextAskChange(status: AskStatus | undefined, now: Date): number | null {
-  if (!status) return null;
-  const times = [status.daily_free_at, ...status.mutuals.map((m) => m.cooldown_until)]
-    .filter((t): t is string => Boolean(t))
-    .map((t) => Date.parse(t))
-    .filter((t) => t > now.getTime());
-  return times.length > 0 ? Math.min(...times) : null;
-}
-
-/** A person on the bloom (NetworkGraph's `people` prop). */
-export type BloomPerson = { id: string; firstName: string; face: number };
+/** A person on the bloom (NetworkGraph's `people` prop). `line`: what they can help with, while there are few. */
+export type BloomPerson = { id: string; firstName: string; face: number; helps?: string[] };
 
 export type Bloom = {
   /** Everyone I met, closest first: pass as <NetworkGraph people>. */
@@ -173,15 +107,29 @@ export type Bloom = {
 };
 
 export const PETALS = 8;
+/** With so few people there is room for what each can help with. */
+const FEW = 3;
 
 /** Met contacts only, by closeness. Introduced contacts are never petals. */
 export function bloom(contacts: readonly NetworkContact[]): Bloom {
   const met = contacts
     .filter((c) => c.kind === 'met')
     .sort((a, b) => (a.closeness_rank ?? Infinity) - (b.closeness_rank ?? Infinity))
-    .map((c) => ({ id: c.id, firstName: c.first_name, face: c.avatar }));
+    .map((c, _, all): BloomPerson => ({
+      id: c.id,
+      firstName: c.first_name,
+      face: c.avatar,
+      ...(all.length <= FEW && c.tags.length > 0 ? { helps: c.tags.slice(0, 2).map(formatTag) } : null),
+    }));
   return { people: met, petals: met.slice(0, PETALS), ribbonCount: Math.max(0, met.length - PETALS) };
 }
+
+/** Two people of my network whom I introduced to each other, whichever comes first. */
+export const joinKey = ({ a, b }: { a: string; b: string }) => [a, b].sort().join(' ');
+
+/** The threads on the map; those not in `seen` draw themselves. */
+export const threads = (made: readonly { a: string; b: string }[], seen: readonly string[]) =>
+  made.map(({ a, b }) => ({ a, b, fresh: !seen.includes(joinKey({ a, b })) }));
 
 /** One person in All people or a search's "Already connected". */
 export type PersonRowVM = {
@@ -217,15 +165,15 @@ export function personRow(
   };
 }
 
-/** All people, in the server's order (met by closeness, then introduced), filtered by name. */
-export function peopleRows(contacts: readonly NetworkContact[], query: string): PersonRowVM[] {
-  const q = query.trim().toLowerCase();
-  const rows = contacts.map(personRow);
-  if (!q) return rows;
-  const starts = rows.filter((r) => r.firstName.toLowerCase().startsWith(q));
-  const contains = rows.filter((r) => !r.firstName.toLowerCase().startsWith(q) && r.firstName.toLowerCase().includes(q));
-  return [...starts, ...contains];
+/** Why somebody is among the found: their tags that match, or else their first ones. Two at most, so the line is not cut off. */
+export function whyTags(tags: readonly string[], query: string, matched: readonly string[] = []): string[] {
+  const hit = tags.filter((t) => matched.includes(t) || touches(formatTag(t), query));
+  return (hit.length > 0 ? hit : tags).slice(0, 2);
 }
+
+/** One matched tag that is the very word I typed tells me nothing. */
+export const isEcho = (chips: SearchVM['chips'], ask: string) =>
+  chips.length === 1 && chips[0]?.label.toLowerCase() === tidy(ask).toLowerCase();
 
 /**
  * Keyword results first, AI-refined results added when they arrive (Journey 2). Rows that
@@ -258,17 +206,6 @@ export function mergeSearch(
   return { tags, direct, through };
 }
 
-/** Who the Ask popup is for. Built by the search rows and the Connection profile. */
-export type AskTarget = {
-  mutual: { id: string; firstName: string; face: number };
-  /** "Sam knows 1 person who can help": the count from search; null from a profile. */
-  count: number | null;
-  /** The ask as typed in search; '' from a profile. */
-  ask: string;
-  /** The search's chips (stored form); [] from a profile. */
-  tags: string[];
-};
-
 /** "Through your connections": "Sam" over "1 person can help", and an "Ask Sam" pill. */
 export type ThroughRowVM = {
   key: string;
@@ -280,8 +217,12 @@ export type ThroughRowVM = {
   askTarget: AskTarget;
 };
 
-/** "Already connected": name, tags, an outlined "Message" pill. */
-export type DirectRowVM = PersonRowVM & { messageLabel: string };
+/** "Already connected": name, why they are here, a "Message" button. */
+export type DirectRowVM = PersonRowVM & {
+  /** My own words get two lines; tags one. */
+  lines: 1 | 2;
+  messageLabel: string;
+};
 
 export type SearchVM = {
   chips: { tag: string; label: string }[];
@@ -289,11 +230,24 @@ export type SearchVM = {
   direct: DirectRowVM[];
 };
 
-export function searchVM(result: SearchResult | undefined, ask: string): SearchVM {
-  if (!result) return { chips: [], through: [], direct: [] };
+/** One of my people found on this phone, by name, tag or my line about them. */
+export type MineFound = { row: PersonRowVM & { lines: 1 | 2 }; in: FoundIn };
+
+/** My own people first, as this phone found them, then those only the server's tags found. `ask`: the words in the field now. */
+export function searchVM(result: SearchResult | undefined, ask: string, mine: readonly MineFound[] = []): SearchVM {
+  const known = new Set(mine.map((m) => m.row.id));
+  const theirs = (result?.direct ?? []).filter((d) => !known.has(d.id));
   return {
-    chips: result.tags.map((tag) => ({ tag, label: formatTag(tag) })),
-    through: result.through.map((t) => {
+    chips: (result?.tags ?? []).map((tag) => ({ tag, label: formatTag(tag) })),
+    direct: [
+      ...mine.map(({ row }) => ({ ...row, messageLabel: networkCopy.message })),
+      ...theirs.map((d) => ({
+        ...personRow({ ...d, tags: whyTags(d.tags, ask, d.matched_tags) }),
+        lines: 1 as const,
+        messageLabel: networkCopy.message,
+      })),
+    ],
+    through: (result?.through ?? []).map((t) => {
       const name = t.mutual.first_name;
       const mutual = { id: t.mutual.id, firstName: name, face: t.mutual.avatar };
       return {
@@ -302,52 +256,25 @@ export function searchVM(result: SearchResult | undefined, ask: string): SearchV
         title: name,
         subtitle: peopleCanHelp(t.count),
         askLabel: `Ask ${name}`,
-        accessibilityLabel: `${name} knows ${countPeople(t.count)} who can help. Ask for an introduction.`,
-        askTarget: { mutual, count: t.count, ask: tidy(ask), tags: [...result.tags] },
+        accessibilityLabel: `${name} knows ${countPeople(t.count)} who can help.`,
+        askTarget: { mutual, count: t.count, ask: tidy(ask), tags: [...(result?.tags ?? [])] },
       };
     }),
-    direct: result.direct.map((d) => ({ ...personRow(d), messageLabel: networkCopy.message })),
   };
 }
 
-/** The Ask popup's line under the title (frame 20; the name once, fixes F19). */
-export function askCountLine(mutualName: string, count: number | null): string {
-  return count === null
-    ? `${mutualName} picks who to introduce.`
-    : `${mutualName} knows ${countPeople(count)} who can help and picks who to introduce.`;
-}
+/** Names while they are few, then a number. */
+const named = (names: readonly string[]) => (names.length <= 3 ? joinNames(names) : countPeople(names.length));
 
-/**
- * "Fundraising" -> "fundraising", "Développement web" -> "développement web" for use
- * mid-sentence; acronyms ("ML hiring", "iOS") stay. Letters of any language; counted in
- * characters, so a letter outside the BMP is never cut in two.
- */
-export function midSentence(label: string): string {
-  const first = label.split(' ')[0] ?? '';
-  const head = Array.from(first)[0] ?? '';
-  return Array.from(first).length > 1 && /^\p{Lu}[\p{Ll}\p{M}\p{N}]*$/u.test(first)
-    ? head.toLowerCase() + label.slice(head.length)
-    : label;
-}
-
-/**
- * The drafted request when AI is unavailable: plain, two sentences, editable.
- * With chips: "Hi Sam, I am looking for someone who knows fundraising and startups. Would you
- * introduce me to someone you know?" With only the ask (from a profile, fixes F23): the ask
- * first, so a request row shows it ("Hi Sam, I need a lawyer. Would you introduce me to
- * someone who can help?"; F25). With neither: just the greeting, for the person to finish.
- */
-export function fallbackIntroDraft(ask: string, mutualName: string, tags: readonly string[]): string {
-  if (tags.length > 0) {
-    const topic = joinNames(tags.slice(0, 3).map((t) => midSentence(formatTag(t))));
-    return `Hi ${mutualName}, I am looking for someone who knows ${topic}. Would you introduce me to someone you know?`;
-  }
-  const cleaned = tidy(ask);
-  if (cleaned) {
-    // After "Hi Sam," the ask goes on mid-sentence ("who knows…"); "ML…" keeps its capitals and a typed "i" becomes "I".
-    const sentence = midSentence(cleaned).replace(/^i(?=[\s'’]|$)/, 'I');
-    const ended = /[.?!]$/.test(sentence) ? sentence : `${sentence}.`;
-    return `Hi ${mutualName}, ${ended} Would you introduce me to someone who can help?`;
-  }
-  return `Hi ${mutualName}, `;
+/** The results in one sentence, for a screen reader: who fits themselves, then whom to ask. */
+export function searchSpoken({ through, direct }: Pick<SearchVM, 'through' | 'direct'>): string {
+  const [only, ...more] = through;
+  const ways = !only
+    ? ''
+    : more.length === 0
+      ? only.accessibilityLabel.replace(/\.$/, '')
+      : `${named(through.map((row) => row.title))} each know someone who can help`;
+  if (direct.length === 0) return ways ? `${ways}.` : `${networkCopy.noMatch.title}, but you can ask someone anyway or keep looking.`;
+  const found = `Found ${named(direct.map((row) => row.firstName))}`;
+  return ways ? `${found}, and ${ways}.` : `${found}.`;
 }

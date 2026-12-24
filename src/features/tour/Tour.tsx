@@ -50,7 +50,7 @@ type ViewRef = ComponentRef<typeof View>;
 const CARD_ESTIMATE = 190;
 
 /**
- * The guided tour (fixes handoff F17), over the tabs and the tab bar. Mounted once, last
+ * The guided tour (steps.ts), over the tabs and the tab bar. Mounted once, last
  * in app/(tabs)/_layout.tsx (after the TabList, so it draws above the tab bar). Not a
  * route and not a Modal: a Modal is its own window, and the cut-out must let a tap
  * through to the screen under it.
@@ -68,9 +68,10 @@ const CARD_ESTIMATE = 190;
  *   the target moves in Meet's content (not when the person scrolls).
  *   No target after NO_TARGET_AFTER_MS (an empty network): the card shows centred, no cut-out.
  * - Cut-out and card glide over durations.tourGlide (250ms, easings.standard); with Reduce
- *   Motion they jump. The tour fades in (standard 240ms; reduced 120ms).
+ *   Motion they jump. The tour fades in (standard 240ms; reduced 120ms), the scrim and the
+ *   card each by itself, so the card's glass keeps its blur.
  * - Web keys (tourKeyAction): Enter Next, Escape Skip tour, Left Back, Right Next; Tab
- *   stays in the card. A popup over the tour keeps its own keys. Android back: Skip tour.
+ *   stays in the card. The tour hides while a popup is open. Android back: Skip tour.
  * - Screen readers: web, the card is a dialog named by the title and described by the
  *   sentence, focused on each step; iOS, accessibilityViewIsModal; native, focus moves to
  *   the step's words on each step.
@@ -102,7 +103,7 @@ function TourOverlay({ tour }: { tour: TourModel }) {
   });
 
   const tabBarTop = size.height - frame.bottom(theme.layout.tabBar.bottom) - theme.layout.tabBar.height;
-  const area = { top: insets.top + theme.space[2], bottom: size.height - insets.bottom - theme.space[2] };
+  const area = { top: insets.top + theme.space[2], bottom: size.height - insets.bottom - theme.space[2], tabBar: tabBarTop };
 
   // ── Measure ───────────────────────────────────────────────────────────────────────────
   const measured = useRef<{ hole: Rect | null; origin: Rect | null }>({ hole: null, origin: null });
@@ -289,12 +290,14 @@ function TourOverlay({ tour }: { tour: TourModel }) {
       pointerEvents="box-none"
       accessibilityViewIsModal
       onLayout={onRootLayout}
-      style={[StyleSheet.absoluteFill, fade]}
+      style={StyleSheet.absoluteFill}
     >
       {size.width > 0 ? (
-        <Svg width={scrim.width} height={scrim.height} style={web ? WEB_FIXED : StyleSheet.absoluteFill} pointerEvents="none">
-          <AnimatedPath animatedProps={scrimProps} fill={theme.colors.scrim} fillRule="evenodd" />
-        </Svg>
+        <Animated.View pointerEvents="none" style={[web ? WEB_FIXED : StyleSheet.absoluteFill, fade]}>
+          <Svg width={scrim.width} height={scrim.height}>
+            <AnimatedPath animatedProps={scrimProps} fill={theme.colors.scrim} fillRule="evenodd" />
+          </Svg>
+        </Animated.View>
       ) : null}
       <Band style={topBand} />
       <Band style={bottomBand} />
@@ -318,6 +321,7 @@ function TourOverlay({ tour }: { tour: TourModel }) {
           nextLabel={tour.nextLabel}
           backLabel={tour.backLabel}
           skipLabel={tour.skipLabel}
+          fade={opacity}
           onNext={tour.next}
           onBack={tour.back}
           onSkip={tour.skip}
@@ -393,6 +397,8 @@ function useWebKeys(cardRef: RefObject<ViewRef | null>, actions: RefObject<TourM
     };
     const onClick = (e: MouseEvent) => {
       if (e.detail === 0) return; // a key press, not a pointer
+      // The card can lie over the cut-out (large text, or its first moment): its own buttons count once.
+      if (e.target instanceof Node && card()?.contains(e.target)) return;
       if (inside(getPassHole(), e.clientX, e.clientY)) actions.current.next();
     };
     window.addEventListener('keydown', onKey, true);

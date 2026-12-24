@@ -1,18 +1,27 @@
-// Queued answers: Vouch, Pass, Accept, Ignore (handoff: "Answers and messages queue and send
-// on reconnect"). Imported once by src/lib/offline.ts.
-import type { SubmitVouchInput, Uuid } from '@/lib/api.types';
+// Queued answers: introduce someone, I can help, Pass, yes and "Not now". They wait for the
+// network on the phone. Imported once by src/lib/offline.ts.
+import type { HelpAnswer, InboxRequest, SubmitVouchInput, Uuid } from '@/lib/api.types';
 import { api } from '@/lib/backend';
 import { offlineKeys, registerOfflineMutation } from '@/lib/offlineQueue';
 import { queryClient } from '@/lib/query';
 import { queryKeys } from '@/lib/queryKeys';
 
-/** 1 to 3 people, each with a note (fixes F26). */
-export type VouchVariables = SubmitVouchInput;
+import { applyAnswer, type GivenAnswer } from './applyAnswer';
+import type { PersonVM } from './model';
+
+/** 1 to 3 people, each with a note. `people` stays on the phone: their faces, while it waits. */
+export type VouchVariables = SubmitVouchInput & { people?: PersonVM[] };
+export type HelpVariables = { request_id: Uuid; note?: string };
 export type PassVariables = { request_id: Uuid };
 export type RespondVariables = { request_id: Uuid; accept: boolean };
 
-// After an Accept the target has a new group chat and a new introduced contact (the same
-// lists the intro_accepted notification refreshes for the other two, src/lib/realtime.ts).
+// The list in memory takes the answer at once (applyAnswer), then everything it touches is read
+// again. After a yes there is a new chat and a new introduced contact (the same lists the
+// notifications refresh for the other two, src/lib/realtime/introductions.ts).
+function answered(requestId: Uuid, answer: GivenAnswer) {
+  queryClient.setQueryData<InboxRequest[]>(queryKeys.inbox, (list) => (list ? applyAnswer(list, requestId, answer) : list));
+}
+
 function refreshRequests(alsoChats: boolean) {
   void queryClient.invalidateQueries({ queryKey: queryKeys.inbox });
   void queryClient.invalidateQueries({ queryKey: queryKeys.pastRequests });
@@ -23,24 +32,38 @@ function refreshRequests(alsoChats: boolean) {
   }
 }
 
-registerOfflineMutation<void, VouchVariables>(offlineKeys.submitVouch, (v) => api.submitVouch(v), {
-  onSettled: () => refreshRequests(false),
-  // A refused vouch can mean the chosen person is gone (blocked, or their account deleted):
-  // the list to pick from loads again without them. Not after a vouch that went through: the
-  // request no longer waits for one, so the server refuses its list (a 400). The Inbox card
-  // that reads the list leaves when the refreshed Inbox arrives; the cached list is left as it
-  // is (removing it while that card still watches it would fetch it again).
-  onError: (_error, v) => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.vouchCandidates(v.request_id) });
+registerOfflineMutation<void, VouchVariables>(
+  offlineKeys.submitVouch,
+  ({ request_id, targets }) => api.submitVouch({ request_id, targets }),
+  {
+    onSuccess: (_data, v) => {
+      const notes = new Map(v.targets.map((t) => [t.target_id, t.note]));
+      answered(v.request_id, { kind: 'introduce', people: v.people ?? [], notes, at: new Date().toISOString() });
+    },
+    onSettled: (_data, _error, v) => {
+      // Refused, the chosen person may be gone; sent, they may not be picked again. Either way the
+      // list to pick from is read anew the next time it opens.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.vouchCandidates(v.request_id), refetchType: 'none' });
+      refreshRequests(false);
+    },
   },
+);
+
+registerOfflineMutation<HelpAnswer, HelpVariables>(offlineKeys.helpDirectly, (v) => api.helpDirectly(v), {
+  onSuccess: (data, v) => answered(v.request_id, { kind: 'help', conversationId: data.conversation_id }),
+  onSettled: () => refreshRequests(true),
 });
 
 registerOfflineMutation<void, PassVariables>(offlineKeys.passOnRequest, (v) => api.passOnRequest(v.request_id), {
+  onSuccess: (_data, v) => answered(v.request_id, { kind: 'no' }),
   onSettled: () => refreshRequests(false),
 });
 
 registerOfflineMutation<{ conversation_id: Uuid | null }, RespondVariables>(
   offlineKeys.respondToIntro,
   (v) => api.respondToIntro(v.request_id, v.accept),
-  { onSettled: (_data, _error, v) => refreshRequests(v.accept) },
+  {
+    onSuccess: (data, v) => answered(v.request_id, v.accept ? { kind: 'yes', conversationId: data.conversation_id } : { kind: 'no' }),
+    onSettled: (_data, _error, v) => refreshRequests(v.accept),
+  },
 );

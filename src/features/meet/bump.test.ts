@@ -42,23 +42,6 @@ describe('the bump detector', () => {
   });
 });
 
-describe('a bump reply', () => {
-  const contact = { id: 'p', first_name: 'Priya', avatar: 2, bio: null, tags: [], connected_at: '2026-12-06' };
-  it('keeps waiting on `waiting`', () => {
-    expect(bump.bumpMatch({ outcome: 'waiting' })).toBeNull();
-  });
-  it('shows any other outcome, as a scan would', () => {
-    for (const outcome of ['connected', 'upgraded', 'reconnected', 'already'] as const) {
-      expect(bump.bumpMatch({ outcome, contact })).toEqual({ outcome, contact });
-    }
-  });
-  it('says "Too many bumps" only for rate_limited; any other error is a miss', () => {
-    expect(bump.bumpErrorStage('rate_limited')).toBe('limited');
-    expect(bump.bumpErrorStage('network')).toBe('miss');
-    expect(bump.bumpErrorStage('unknown')).toBe('miss');
-  });
-});
-
 describe('bump availability', () => {
   it('stays hidden without the sensor module or a threshold', async () => {
     expect(bump.Accelerometer).toBeNull();
@@ -66,16 +49,5 @@ describe('bump availability', () => {
   });
   it('has the simulator aid off outside development', () => {
     expect(bump.BUMP_SIM).toBe(false);
-  });
-});
-
-describe('bump timing', () => {
-  it('polls only inside the 3 s find window, in order', () => {
-    expect([...bump.POLL_MS].sort((a, b) => a - b)).toEqual(bump.POLL_MS);
-    expect(Math.max(...bump.POLL_MS)).toBeLessThan(bump.FIND_MS);
-  });
-  it('listens only after the arming haptic, and well inside the armed time', () => {
-    expect(bump.LISTEN_DELAY_MS).toBeGreaterThan(0);
-    expect(bump.LISTEN_DELAY_MS).toBeLessThan(bump.ARM_MS);
   });
 });

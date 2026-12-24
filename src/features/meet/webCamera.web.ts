@@ -1,3 +1,5 @@
+import './webBarcodeDetector';
+
 // The web camera starts at the browser's default size (640 by 480 in Chrome). A code 30 cm away
 // is then about 67px wide, too small to read (75px reads with zxing, 150px with every decoder).
 // Ask the running camera for up to 1920px; the browser takes the nearest size the camera has.

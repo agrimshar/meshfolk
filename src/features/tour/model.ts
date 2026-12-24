@@ -1,103 +1,9 @@
-// The guided tour (fixes handoff F17): its six steps, its words, where the card goes, the
-// cut-out's shape, its keys and when it starts by itself. Pure: model.test.ts runs it in Node.
+// Where the guided tour's card and cut-out go, the cut-out's shape, and its keys. Pure:
+// model.test.ts. The steps and when they show: steps.ts.
 import type { KeyLike } from '@/lib/keys';
 import { isComposingKey } from '@/lib/keys';
-import { routes } from '@/lib/routes';
 
-/** A view the tour can point at. Registered with useTourTarget (targets.ts). */
-export type TourTargetId =
-  | 'meetCode'
-  | 'meetScan'
-  | 'networkMe'
-  | 'networkProfile'
-  | 'networkSearch'
-  | 'inboxSegments'
-  | 'networkAllPeople';
-
-/** The tab root a step shows on. The tour shows only on these three paths. */
-export type TourPath = typeof routes.meet | typeof routes.network | typeof routes.inbox;
-
-export type TourStep = {
-  path: TourPath;
-  /** The first registered and drawn one is the target. None drawn: the card shows centred, no cut-out. */
-  targets: readonly TourTargetId[];
-  /**
-   * What a tap in the cut-out does.
-   * - pass: the target gets the tap (nothing that leaves the step's screen), and the tour moves on.
-   * - catch: the tour moves on and the target does not get the tap. Scan would open the
-   *   camera, your face would open Your profile, the search bar would raise the keyboard.
-   */
-  tap: 'pass' | 'catch';
-  /** The Meet code scrolls: the tour scrolls it to show the target with room for the card. */
-  scroller?: 'meet';
-  title: string;
-  sentence: string;
-};
-
-/** Handoff F17, word for word, in this order; step 3's sentence names the settings too (the owner, 6 December). */
-export const TOUR_STEPS: readonly TourStep[] = [
-  {
-    path: routes.meet,
-    targets: ['meetCode'],
-    tap: 'pass',
-    scroller: 'meet',
-    title: 'Your code',
-    sentence: "Show it to someone you've just met. It changes every minute.",
-  },
-  {
-    path: routes.meet,
-    targets: ['meetScan'],
-    tap: 'catch',
-    scroller: 'meet',
-    title: 'Scan theirs',
-    sentence: 'One scan connects you both.',
-  },
-  {
-    path: routes.network,
-    // An empty network has no bloom: the avatar next to the title is "you" there.
-    targets: ['networkMe', 'networkProfile'],
-    tap: 'catch',
-    title: 'Your people',
-    sentence: 'Everyone you meet grows from here. Tap yourself for your profile and settings.',
-  },
-  {
-    path: routes.network,
-    targets: ['networkSearch'],
-    tap: 'catch',
-    title: 'Ask for help',
-    sentence: 'Say what you need. AI finds who in your network can help.',
-  },
-  {
-    path: routes.inbox,
-    targets: ['inboxSegments'],
-    tap: 'pass',
-    title: 'Chats and requests',
-    sentence: 'Introductions and messages land here.',
-  },
-  {
-    path: routes.network,
-    targets: ['networkAllPeople'],
-    tap: 'pass',
-    title: "Everyone you've met",
-    sentence: 'Find anyone in one list.',
-  },
-];
-
-export const tourCopy = {
-  next: 'Next',
-  done: 'Done',
-  back: 'Back',
-  skip: 'Skip tour',
-  /** Your profile row (handoff F17). */
-  replay: 'Replay tour',
-  /** "2 of 6" */
-  count: (index: number) => `${index + 1} of ${TOUR_STEPS.length}`,
-} as const;
-
-/** The three tab roots. On any other path (Your profile, a chat, Scan, a code link) the tour waits, hidden. */
-export function isTourPath(path: string): path is TourPath {
-  return path === routes.meet || path === routes.network || path === routes.inbox;
-}
+import type { TourTargetId } from './steps';
 
 export type Rect = { x: number; y: number; width: number; height: number };
 
@@ -118,6 +24,7 @@ export const DRAWN_OUTSIDE: Record<TourTargetId, number> = {
   networkProfile: 0,
   networkSearch: 1,
   inboxSegments: 0,
+  inboxRequest: 0,
   networkAllPeople: 1,
 };
 
@@ -134,12 +41,6 @@ export const CARD_GAP = 12;
  * switch glides once instead of through the centre.
  */
 export const NO_TARGET_AFTER_MS = 400;
-/**
- * The tour starts by itself only after the person has stayed this long on a tab root. Right
- * after onboarding, a code link kept from before sign-up sends them on to /c/<token> about
- * 300ms after Meet opens (pendingConnect.ts): the tour must not flash on Meet in between.
- */
-export const AUTO_START_AFTER_MS = 700;
 /** How often the tour measures again while it shows (resize, rotation, keyboard, scroll, late mounts). */
 export const MEASURE_EVERY_MS = 120;
 /** A finger that moves farther than this is a scroll, not a tap on the target. */
@@ -163,13 +64,22 @@ export type CardPlace = { top: number; side: 'below' | 'above' | 'centre' | 'ove
  * Where the card goes, top edge. Below the cut-out if it fits, else above it, else (a
  * card taller than both spaces) on the side with more room, kept on screen. No cut-out:
  * centred. `area` is where the card may sit: the screen less the safe insets and a margin.
- * The card may cover the tab bar (the scrim covers it too).
+ * The card may cover the tab bar (the scrim covers it too), and then covers it whole: a card that
+ * would reach over `area.tabBar`, where the bar starts, goes down to the end of the area.
  */
-export function placeCard(hole: Rect | null, cardHeight: number, area: { top: number; bottom: number }, gap = CARD_GAP): CardPlace {
+export function placeCard(
+  hole: Rect | null,
+  cardHeight: number,
+  area: { top: number; bottom: number; tabBar?: number },
+  gap = CARD_GAP,
+): CardPlace {
   const clamp = (top: number) => Math.min(Math.max(top, area.top), Math.max(area.top, area.bottom - cardHeight));
   if (!hole) return { top: clamp((area.top + area.bottom - cardHeight) / 2), side: 'centre' };
   const below = hole.y + hole.height + gap;
-  if (below + cardHeight <= area.bottom) return { top: below, side: 'below' };
+  if (below + cardHeight <= area.bottom) {
+    const overBar = area.tabBar !== undefined && below + cardHeight > area.tabBar;
+    return { top: overBar ? area.bottom - cardHeight : below, side: 'below' };
+  }
   const above = hole.y - gap - cardHeight;
   if (above >= area.top) return { top: above, side: 'above' };
   const roomBelow = area.bottom - (hole.y + hole.height);
@@ -252,57 +162,4 @@ export function tourKeyAction(
   if (e.key === 'ArrowLeft') return 'back';
   if (e.key === 'Enter' && !e.shiftKey && !onControl) return 'next';
   return null;
-}
-
-export type AutoStartInput = {
-  /** The gate says ready and there is a profile row. */
-  onboarded: boolean;
-  userId: string | undefined;
-  /** profiles.tour_done_at (get_my_profile). */
-  tourDoneAt: string | null | undefined;
-  /**
-   * The profile query's fetchStatus. Not 'idle': wait, the server may say it is done (another
-   * device). 'paused' is a fetch that waits for the network: offline, the tour waits too. The
-   * app fetches the profile again at every start (refreshAfterRestore in src/lib/query.ts), so
-   * the tour never starts by itself on a cached "not done". A fetch that failed is 'idle': the
-   * cached profile decides.
-   */
-  profileFetch: 'fetching' | 'paused' | 'idle';
-  /** meshfolk.tourDone has been read on this device. */
-  localRead: boolean;
-  /** Whose tour meshfolk.tourDone says is done on this device. */
-  localDoneFor: string | null;
-  /** Ended in this session (Skip or Done), even if nothing could be stored. */
-  endedFor: string | null;
-  /** A tour already runs. */
-  running: boolean;
-  path: string;
-};
-
-/**
- * Start the tour by itself? Once per account: right after onboarding (the gate opens Meet),
- * and again only if it was never finished or skipped anywhere (an app closed mid-tour, an
- * account from before the tour). Never over Your profile, a chat, Scan or a code link.
- */
-export function shouldAutoStart(s: AutoStartInput): boolean {
-  if (!s.onboarded || !s.userId || s.running) return false;
-  if (s.tourDoneAt !== null || s.profileFetch !== 'idle') return false;
-  if (!s.localRead || s.localDoneFor === s.userId || s.endedFor === s.userId) return false;
-  return isTourPath(s.path);
-}
-
-/**
- * End a tour that started by itself? Yes once this account's tour is done anywhere: the
- * server says so (Done or Skip tour on another device), or this device does (another browser
- * tab). A replay runs until Done or Skip tour: the person asked for it.
- */
-export function shouldEndRun(s: { mode: 'auto' | 'replay'; userId: string | undefined; tourDoneAt: string | null | undefined; localDoneFor: string | null }): boolean {
-  if (s.mode !== 'auto' || !s.userId) return false;
-  return Boolean(s.tourDoneAt) || s.localDoneFor === s.userId;
-}
-
-/** Send mark_tour_done again? Done on this device, the server does not know yet. */
-export function needsServerMark(s: { userId: string | undefined; tourDoneAt: string | null | undefined; localDoneFor: string | null; endedFor: string | null }): boolean {
-  if (!s.userId || s.tourDoneAt !== null) return false;
-  return s.localDoneFor === s.userId || s.endedFor === s.userId;
 }

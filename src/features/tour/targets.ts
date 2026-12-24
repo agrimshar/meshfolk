@@ -9,7 +9,8 @@
 import { useEffect, useRef, type ComponentRef, type RefObject } from 'react';
 import { Platform, type ScrollViewInstance, type View } from 'react-native';
 
-import { DRAWN_OUTSIDE, grow, type Rect, type TourTargetId } from './model';
+import { DRAWN_OUTSIDE, grow, type Rect } from './model';
+import type { TourTargetId } from './steps';
 
 type ViewRef = ComponentRef<typeof View>;
 type ScrollRef = ScrollViewInstance;
@@ -70,6 +71,11 @@ export async function measureTarget(ids: readonly TourTargetId[]): Promise<Rect 
     if (rect) return grow(rect, DRAWN_OUTSIDE[id]);
   }
   return null;
+}
+
+/** Is the first of `ids` on screen? Asks nothing of the platform while none is mounted. */
+export async function targetDrawn(ids: readonly TourTargetId[]): Promise<boolean> {
+  return ids.some((id) => targets.get(id)?.current) && (await measureTarget(ids)) !== null;
 }
 
 /** Scroll position of a registered scroller: where it is, how far it can go, and its visible box. */

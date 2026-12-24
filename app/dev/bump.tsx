@@ -1,6 +1,8 @@
 import { Redirect } from 'expo-router';
 import { lazy, Suspense } from 'react';
 
+import { pageMetadata } from '@/shell/pageMeta';
+
 // Loaded only in development. `__DEV__` is a build-time constant, so a production bundle
 // holds neither the screen nor its direct import of expo-sensors.
 const BumpGateScreen = __DEV__
@@ -19,3 +21,5 @@ export default function BumpGate() {
     </Suspense>
   );
 }
+
+export const generateMetadata = () => pageMetadata('/dev/bump');

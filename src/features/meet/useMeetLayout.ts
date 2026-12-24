@@ -3,54 +3,70 @@ import { useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useFrameInsets } from '@/components';
-import { useTheme } from '@/theme';
+import { useFontScale, useTheme, type TextVariant } from '@/theme';
 
-import { MEET_SUBTITLE, MEET_TITLE, meetLayout, type MeetLayout } from './meetLayout';
+import { MEET_SUBTITLE, MEET_TITLE, meetLayout } from './meetLayout';
 
-export type MeetLayoutModel = MeetLayout & {
-  /** The scroll content's bottom padding: it ends 16px (space-4) above the tab bar. */
-  contentBottom: number;
-  /** Put on the ScrollView: the screen's height, measured. */
-  onScrollLayout: (e: LayoutChangeEvent) => void;
-  /** Put on the title and on the first-run line under it. */
+/** A window shorter than this gives the top padding to the code. */
+const SHORT = 700;
+/** "Meet your first person." keeps to one line: the title that fits the width (display from the frame's 390). */
+const TITLE_FOR = [
+  [360, 'popupTitle'],
+  [385, 'screenTitle'],
+] as const;
+/** From this text size on, room is short. */
+const LARGE_TEXT = 1.3;
+
+export type MeetLayoutModel = {
+  /** Screen `top`. */
+  top: number;
+  title: TextVariant;
+  largeText: boolean;
+  /** Large text in a short window: the title alone, so that the code is in view. */
+  titleOnly: boolean;
+  /** The code's side. */
+  code: number;
+  scrolls: boolean;
+  /** Under Scan: it ends 16px above the tab bar. */
+  footBottom: number;
+  onRoomLayout: (e: LayoutChangeEvent) => void;
   onTitleLayout: (e: LayoutChangeEvent) => void;
   onSubtitleLayout: (e: LayoutChangeEvent) => void;
 };
 
 /**
- * Meet's top padding, gaps and code size for this screen (meetLayout.ts), so Scan opens
- * above the tab bar. The screen's height is the window's until the scroll view is measured
- * (its height and the padding around it), so the first frame is already right on iOS and the
- * web, and an Android window that leaves out its system bars is corrected after one layout.
- * `firstRun`: the line under the title shows.
+ * Meet's measures for this window (meetLayout.ts). `foot`: what stands under the code besides the
+ * padding, before it is measured, so that the first frame is right already.
  */
-export function useMeetLayout(firstRun: boolean): MeetLayoutModel {
+export function useMeetLayout({ subtitle: hasSubtitle, foot }: { subtitle: boolean; foot: number }): MeetLayoutModel {
   const theme = useTheme();
   const frame = useFrameInsets();
   const insets = useSafeAreaInsets();
-  const { height: windowHeight } = useWindowDimensions();
-  const [screenHeight, setScreenHeight] = useState<number | null>(null);
-  const [title, setTitle] = useState(MEET_TITLE);
+  const window = useWindowDimensions();
+  const largeText = useFontScale() > LARGE_TEXT;
+  const titleOnly = largeText && window.height < SHORT;
+  const [room, setRoom] = useState<number | null>(null);
+  const [titleHeight, setTitleHeight] = useState(MEET_TITLE);
   const [subtitle, setSubtitle] = useState(MEET_SUBTITLE);
   const { tabBar } = theme.layout;
-  const clearance = theme.space[4];
-  // meetLayout works in frame values: a device's taller status bar (frame.top(0)) is left out.
-  const extraTop = frame.top(0);
-  const layout = meetLayout({
-    scanEnd: (screenHeight ?? windowHeight) - frame.bottom(tabBar.bottom) - tabBar.height - clearance - extraTop,
-    header: title + (firstRun ? theme.space[2] + subtitle : 0),
-    scan: theme.space[14],
-    // 24 from the window's edge, and 16 under a status bar.
-    minTop: Math.max(theme.space[6], insets.top + theme.space[4]) - extraTop,
-    minGap: theme.space[6],
-    minCode: theme.layout.meetCodeMin,
-  });
-  const around = frame.top(layout.top) + frame.bottom(0);
+  const footBottom = frame.bottom(tabBar.bottom) + tabBar.height + theme.space[4];
+  // 24 from the window's edge at least, and 16 under a status bar.
+  const top = window.height < SHORT ? Math.max(theme.space[6], insets.top + theme.space[4]) - frame.top(0) : 56;
+  const width = Math.min(window.width, theme.layout.phoneColumn) - 2 * theme.space[6] - frame.left - frame.right;
   return {
-    ...layout,
-    contentBottom: tabBar.bottom + tabBar.height + clearance,
-    onScrollLayout: (e) => setScreenHeight(e.nativeEvent.layout.height + around),
-    onTitleLayout: (e) => setTitle(Math.ceil(e.nativeEvent.layout.height)),
+    ...meetLayout({
+      width,
+      room: room ?? window.height - frame.top(top) - footBottom - foot,
+      header: titleHeight + (hasSubtitle && !titleOnly ? theme.space[2] + subtitle : 0),
+      minCode: theme.layout.meetCodeMin,
+    }),
+    top,
+    title: TITLE_FOR.find(([below]) => window.width < below)?.[1] ?? 'display',
+    largeText,
+    titleOnly,
+    footBottom,
+    onRoomLayout: (e) => setRoom(Math.floor(e.nativeEvent.layout.height)),
+    onTitleLayout: (e) => setTitleHeight(Math.ceil(e.nativeEvent.layout.height)),
     onSubtitleLayout: (e) => setSubtitle(Math.ceil(e.nativeEvent.layout.height)),
   };
 }
