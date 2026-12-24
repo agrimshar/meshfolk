@@ -11,16 +11,19 @@
 //            keeps the way in.
 // tap        A tap on a notification opens its chat, or Inbox on Requests, never under an open popup;
 //            no banner for the chat in front.
-// profile    Your profile holds what is about me and one row for the rest.
+// profile    Your profile holds what is about me and one row for the rest. A tag that goes is said, and the
+//            keyboard's focus stays among the tags.
 // switches   Each switch and "Take a break" (a week, a day I pick, the end) reach the server; one that
 //            fails goes back and says so; two in a row on a slow line stay where they were put.
-// calm       Permission off: one row that opens the phone's settings. No phone: no Notifications, no lock.
+// calm       Permission off: one row that opens the phone's settings. No phone: no switches and no lock, a
+//            line that says so, and no word of notifications on the way in.
 // ai         The AI helper: on, off, and what the page says.
 // download   The page and the file hold my own words; offline it says so.
 // lock       App lock: only a phone that says yes turns it on; locked after a restart, nothing shows
 //            behind it, no popup over it, Unlock, Sign out. Locked, nobody uses the app from outside
 //            it: Scan opened by a link starts no camera and connects with nobody, and a chat opened by
 //            a notification stays unread. Both go on after Unlock.
+// help       "Copy details for support" copies the release and the last errors, and no name.
 // report     Report with a reason and a block; Blocked people, unblock, nobody.
 // name       First name: a missing one, one the filter stops, a new one. A group chat that somebody else
 //            has open shows it within the minute, in its line and its header; the 4th change is told.
@@ -201,6 +204,19 @@ await part('tap: a popup leaves with its screen, and is back with its draft', as
 await part('profile: about me, and one row for the rest', async () => {
   await agrim.goto('/profile', { ready: () => agrim.seen('Your tags') });
   await R.shot(page, 'profile');
+  expect(await agrim.seen('Notifications, privacy, account'), 'the row does not say what is behind it');
+  const { tags } = (await agrim.rpc('get_my_profile')).body;
+  const chips = page.getByRole('button', { name: /^Remove / }).filter({ visible: true });
+  const [first, second] = await chips.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+  await chips.first().focus();
+  await page.keyboard.press('Enter');
+  expect(await waitFor(async () => (await chips.first().getAttribute('aria-label')) === second), `${first} is still there`);
+  const focused = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+  expect(focused === second, `the focus is on ${focused}`);
+  const said = await page.getByRole('status').allInnerTexts();
+  expect(said.includes(`${first.replace('Remove ', '')} removed`), `said: ${said}`);
+  expect(await waitFor(async () => (await agrim.rpc('get_my_profile')).body.tags.length === tags.length - 1), 'the server was not told');
+  await agrim.rpc('update_profile', { p_tags: tags });
   for (const gone of ['Sign out', 'Delete account', 'Appearance', 'Replay tour']) expect(!(await agrim.seen(gone)), `"${gone}" is still here`);
   await agrim.tap(row(agrim, /^Settings/), 'Settings');
   expect(await waitFor(() => agrim.path() === '/settings'), `at ${agrim.path()}`);
@@ -300,7 +316,10 @@ await part('calm: permission off; and a browser that has neither', async () => {
   expect((await device(sam, '(d) => d.push.settingsOpened')) === 1, "the phone's settings did not open");
   await sam.close();
   const plain = await open('Sam', 'settings');
+  await plain.goto('/profile', { ready: () => plain.seen('Your tags') });
+  expect(await plain.seen('Privacy, appearance, account'), 'the row promises what the web does not have');
   await settings(plain);
+  expect(await plain.seen('Here you only hear when you open meshfolk'), 'nothing says that no notification comes');
   await R.shot(plain.page, 'settings-web');
   expect(!(await plain.seen('Notifications')) && !(await plain.seen('App lock')), 'the web shows what it cannot do');
   await plain.close();
@@ -319,6 +338,20 @@ await part('ai: on, off, and what is sent', async () => {
   await R.shot(page, 'ai');
   await agrim.tap(agrim.button('Read the Privacy Policy'), 'Read the Privacy Policy');
   expect(await waitFor(() => agrim.path() === '/privacy'), `at ${agrim.path()}`);
+});
+
+await part('help: the details for support, and no name in them', async () => {
+  const ctx = await browser.newContext({ storageState: await agrim.ctx.storageState(), permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 390, height: 844 } });
+  const p = await ctx.newPage();
+  await p.goto(`${base}/help`, { waitUntil: 'domcontentloaded', timeout: 90000 });
+  const copy = p.getByRole('button', { name: 'Copy details for support' });
+  await copy.click({ timeout: 40000 });
+  await p.getByText('Copied.', { exact: true }).filter({ visible: true }).waitFor();
+  const text = await p.evaluate(() => navigator.clipboard.readText());
+  expect(/^meshfolk \S+\n./.test(text) && !/agrim|sam/i.test(text), text);
+  await R.shot(p, 'help-copied');
+  await ctx.close();
+  return text.split('\n').slice(0, 2).join(' | ');
 });
 
 await part('download: the page and the file hold my words; offline it says so', async () => {

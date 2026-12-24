@@ -17,6 +17,7 @@ import { useAnyPopupOpen } from '@/components/openPopups';
 import { useMyProfile } from '@/features/auth/profileQuery';
 import { useSession } from '@/features/auth/session';
 import { arrivalStore, pendingConnectStore } from '@/features/meet/pendingConnect';
+import { isSomeoneArriving } from '@/features/network/useArrivals';
 import { aboutStore } from '@/features/onboarding/about';
 import type { MyProfile } from '@/lib/api.types';
 import { api } from '@/lib/backend';
@@ -43,6 +44,7 @@ import { markSeenHere, useTourDoneHere } from './tourDone';
 
 /** What is on screen: a part that came by itself, or a replay (hint null), at `at` of `steps`. */
 type Run = { hint: HintId | null; steps: readonly TourStep[]; at: number };
+const lastStep = (run: Run) => run.at >= run.steps.length - 1;
 
 // In memory only (no persistKey): an app closed in a part shows that part again from its start.
 // clearLocalStores() resets it on sign out.
@@ -80,17 +82,17 @@ function useTourActions() {
   const next = useCallback(() => {
     const { run } = tourStore.get();
     if (!run) return;
-    if (run.at >= run.steps.length - 1) end(run.hint ? [run.hint] : []);
+    if (lastStep(run)) end(run.hint ? [run.hint] : []);
     else tourStore.set({ run: { ...run, at: run.at + 1 } });
   }, [end]);
   const back = useCallback(() => {
     const { run } = tourStore.get();
     if (run && run.at > 0) tourStore.set({ run: { ...run, at: run.at - 1 } });
   }, []);
-  // A part of one step has nothing to skip: Escape and Android's back are "Got it" there.
+  // The last step has nothing to skip: Escape and Android's back are "Done" or "Got it" there.
   const skip = useCallback(() => {
     const { run } = tourStore.get();
-    if (run) end(run.hint === null ? [] : run.steps.length > 1 ? HINT_IDS : [run.hint]);
+    if (run) end(run.hint === null ? [] : lastStep(run) ? [run.hint] : HINT_IDS);
   }, [end]);
 
   return { next, back, skip };
@@ -120,7 +122,8 @@ function useBusyVisit(path: string): () => boolean {
   }, [popup, path]);
   return useCallback(() => {
     const kept = pendingConnectStore.get();
-    return interrupted.current || arrivalStore.get() || (kept !== null && kept.askedAt === null) || aboutStore.get() !== null;
+    // Somebody who takes their place on the map comes first, and the words about it.
+    return interrupted.current || isSomeoneArriving() || arrivalStore.get() || (kept !== null && kept.askedAt === null) || aboutStore.get() !== null;
   }, []);
 }
 
@@ -134,7 +137,7 @@ export type TourModel = {
   nextLabel: string;
   /** null on the first step: no Back. */
   backLabel: string | null;
-  /** null: a part with one step has "Got it" alone. */
+  /** null on the last step: "Done" (or "Got it") ends it just the same. */
   skipLabel: string | null;
   /** The step's tab is the one on screen (else the tour is switching to it). */
   onStepPath: boolean;
@@ -206,15 +209,16 @@ export function useTour(): TourModel {
 
   const at = run?.at ?? 0;
   const of = run?.steps.length ?? 1;
+  const last = at === of - 1;
   return {
     showing: showing && !over,
     stepIndex: at,
     count: tourCopy.count(at, of),
     title: step.title,
     sentence: step.sentence,
-    nextLabel: of === 1 ? tourCopy.gotIt : at === of - 1 ? tourCopy.done : tourCopy.next,
+    nextLabel: of === 1 ? tourCopy.gotIt : last ? tourCopy.done : tourCopy.next,
     backLabel: at === 0 ? null : tourCopy.back,
-    skipLabel: of === 1 ? null : tourCopy.skip,
+    skipLabel: last ? null : tourCopy.skip,
     onStepPath: path === step.path,
     targets: step.targets,
     tap: step.tap,

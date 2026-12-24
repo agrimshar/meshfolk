@@ -26,6 +26,7 @@ export function ChangeNamePopup({ visible, onClose }: { visible: boolean; onClos
     >
       <View style={{ marginBottom: space[5] }}>
         <Field
+          variant="line"
           autoFocus
           value={m.value}
           onChangeText={m.setValue}

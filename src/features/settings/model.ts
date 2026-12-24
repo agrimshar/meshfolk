@@ -16,7 +16,7 @@ export const settingsCopy = {
   },
   introductions: { label: 'Introductions', sub: 'Asks, answers and people who scanned your code' },
   messages: { label: 'Messages' },
-  reminders: { label: 'Reminders', sub: 'When your time to answer is nearly over' },
+  reminders: { label: 'Reminders', sub: 'When your time to answer is nearly over, or someone may fit an ask you kept' },
   takeABreak: { label: 'Take a break', sub: 'Pause all of these for a while' },
   lockScreen: 'A lock screen never shows a name or a message.',
   aiHelper: 'AI helper',
@@ -42,9 +42,6 @@ export const appearanceSegments = [
 ] as const satisfies readonly { key: ThemePreference; label: string }[];
 
 export const onOff = (on: boolean) => (on ? 'On' : 'Off');
-
-/** A count at the end of a row; nothing for nobody. */
-export const countValue = (count: number | undefined) => (count ? String(count) : undefined);
 
 // ── Take a break ───────────────────────────────────────────────────────────────────────────
 
@@ -113,7 +110,7 @@ export const aiCopy = {
   sentTitle: 'What is sent',
   sent: [
     { when: 'You write or say your sentence', what: 'What you wrote or said.' },
-    { when: 'You search', what: 'Your words, and the tags of people up to two steps away, without names.' },
+    { when: 'You search', what: 'Your words, the tags of your connections, and tags that at least two people they met share. No names.' },
     { when: 'You ask for help', what: 'Your ask, and the first name of your connection.' },
     { when: 'You introduce someone', what: 'The ask and both first names, only if the person who asked uses the helper too.' },
   ],

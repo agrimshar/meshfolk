@@ -20,6 +20,7 @@ function BubbleSection() {
           senderFace={1}
           text="Priya, meet Agrim. He is raising a seed round. Agrim is sharp and easy to work with. Worth twenty minutes."
         />
+        <Bubble kind="mine" author="You to Priya" senderName="To Priya" text="Agrim is starting a company and has a question about seed rounds." />
         <Bubble kind="mine" author="You" text="Thanks Sam. Priya, would you have twenty minutes this week?" />
         <Bubble kind="card" author="Priya" senderName="Priya" text="Happy to. Thursday morning works." />
       </Sample>

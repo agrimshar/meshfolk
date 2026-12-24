@@ -14,6 +14,7 @@ import {
   useFrameInsets,
   usePopupSwitch,
 } from '@/components';
+import { WebNoticeSection } from '@/features/push/WebNotice';
 import { useTheme } from '@/theme';
 
 import { useSettingsScreen, type SettingsModel } from './hooks';
@@ -43,8 +44,9 @@ const segments = appearanceSegments.map((segment) => ({
  * <Screen top 56, padX 16, bottom 0>: glass Back and the serif title, then the groups, in one scroll
  * that runs from edge to edge, as on Your profile (the header is not sticky).
  * Rows are words only: a tile in front of each would say nothing the words do not, and the words
- * need the room on a narrow phone. What the phone cannot do is not there: Notifications on the
- * web, App lock without a phone's lock to ask, Change password without a password.
+ * need the room on a narrow phone. What the phone cannot do is not there: App lock
+ * without a phone's lock to ask, Change password without a password. On the web one row says that no
+ * notification comes, where a phone has its switches (WebNotice.tsx).
  */
 export function SettingsScreen() {
   const { space } = useTheme();
@@ -61,7 +63,7 @@ export function SettingsScreen() {
         <View style={{ marginBottom: -space[3] }}>
           <ScreenHeader kind="back-title" title={settingsCopy.title} titleVariant="screenTitle" backLabel={settingsCopy.back} onBack={m.back} />
         </View>
-        {m.notifications ? <Notifications m={m.notifications} onBreak={() => m.open('break')} /> : null}
+        {m.notifications ? <Notifications m={m.notifications} onBreak={() => m.open('break')} /> : <WebNoticeSection />}
         <Privacy m={m.privacy} />
         <Appearance m={m.appearance} />
         <Account m={m.account} />

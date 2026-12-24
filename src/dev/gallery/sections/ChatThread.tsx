@@ -66,6 +66,7 @@ function ChatThreadSection() {
           loadOlder={() => {}}
           loadingOlder={false}
           bottomClearance={16}
+          room={16}
         />
       </Frame>
       <Text variant="caption" color="onSurfaceVariant" testID="thread-readout">

@@ -1,6 +1,7 @@
 // One chat's thread: which bubbles, days and runs it draws, what is said about a change, and the
 // menu of one message. Pure.
-import type { ApiErrorCode, ChatMember, ConversationKind, Message } from '@/lib/api.types';
+import type { ApiErrorCode, ChatDetail, ChatMember, ConversationKind, MemberRole, Message } from '@/lib/api.types';
+import { clockLabel } from '@/lib/clock';
 import { errorText, NOT_SENT_LINE } from '@/lib/errors';
 import { calendarDaysAgo, joinNames, MINUTE, possessive, shortDate } from '@/lib/format';
 import { linkHost, linksIn } from '@/lib/textLinks';
@@ -8,7 +9,6 @@ import { linkHost, linksIn } from '@/lib/textLinks';
 import type { BubblePosition } from '@/components/Bubble';
 import { chatDay, startsDay } from '@/components/calendar';
 
-import { clockLabel } from './clock';
 import { chatCopy, memberHref, orderedOthers, viewProfileLabel } from './model';
 
 /** "12:41 PM", or "Nov 20" on an older day. */
@@ -80,12 +80,14 @@ export type BubbleItemVM = {
   authorId: string | null;
   /** "You", or their first name, in every chat, drawn or not. */
   author: string;
+  /** An opening line of an introduction: whom it was written for ("you", "Priya"), where that is known. */
+  to?: string;
   /** When it was sent: the server's time, or mine while it waits. */
   sentAt: string;
   /** <Bubble kind>: mine; theirs (direct chat); intro (the introducer's note); card (others in a group). */
   kind: 'mine' | 'theirs' | 'intro' | 'card';
   text: string;
-  /** Group chats: the sender's first name above the bubble. */
+  /** Group chats, above the bubble: "Sam", "Sam to Priya" on an opening line, "To Priya" on one of mine. */
   senderName?: string;
   /** The intro bubble only: the introducer's face next to the name. */
   senderFace?: number;
@@ -109,6 +111,8 @@ export type SystemItemVM = { type: 'system'; key: string; text: string; sentAt: 
 export type ChatItemVM = BubbleItemVM | SystemItemVM;
 
 const ME = 'You';
+/** Whom an opening line was written for, when that is me. */
+const YOU = 'you';
 /** decided: a writer who is not among the members any more. */
 const SOMEONE = 'Someone';
 const storedKey = (id: number) => `m:${id}`;
@@ -124,11 +128,39 @@ export function askLine(mine: boolean, name: string): string {
 }
 
 /**
+ * Whom the introducer wrote each opening line for, by message id. Two lines: the first is for the
+ * one who comes first in the introduction (who asked, or was picked first), the second for the
+ * other. Nothing for somebody who has deleted their account.
+ *
+ * One line alone answers an ask, and is for the person who was asked to help (`asked`), or it said
+ * the same to both. Without knowing which, only its reader is sure: it was for them either way.
+ * `whole`: every message of the chat is here, so one line is all there is.
+ */
+export function openingReaders(input: {
+  /** Newest first. */
+  messages: readonly Pick<Message, 'id' | 'kind'>[];
+  detail: Pick<ChatDetail, 'kind' | 'me' | 'members'>;
+  whole: boolean;
+  asked: boolean;
+}): ReadonlyMap<number, string> {
+  const { detail, messages, whole, asked } = input;
+  const readers = new Map<number, string>();
+  if (detail.kind !== 'intro') return readers;
+  const nameOf = (role: MemberRole) => (detail.me.role === role ? YOU : detail.members.find((m) => m.role === role)?.first_name);
+  const put = (line: { id: number } | undefined, name: string | undefined) => line && name && readers.set(line.id, name);
+  const [second, first] = messages.filter((m) => m.kind === 'intro');
+  if (first || (whole && (asked || detail.me.role === 'target'))) put(second, nameOf('target'));
+  put(first, nameOf('requester'));
+  return readers;
+}
+
+/**
  * The thread, newest first (render with an inverted FlatList): my queued and failed
  * messages (newest), then the server's messages. A queued message the server already has
  * (same client_id) is shown once, as the server's.
  *
- * `introducer`: I introduced the others. `online`: a message of mine on its way can leave now.
+ * `introducer`: I introduced the others. `readers`: openingReaders. `online`: a message of mine on
+ * its way can leave now.
  */
 export function threadItems(args: {
   kind: ConversationKind;
@@ -137,6 +169,7 @@ export function threadItems(args: {
   myId: string | undefined;
   members: readonly ChatMember[];
   introducer?: boolean;
+  readers?: ReadonlyMap<number, string>;
   online?: boolean;
   now?: Date;
 }): ChatItemVM[] {
@@ -177,16 +210,18 @@ export function threadItems(args: {
     const link = href && sender ? { senderHref: href, senderLabel: viewProfileLabel(sender.first_name) } : {};
     const named = !mine && kind === 'intro';
     const note = m.kind === 'intro' && named;
+    const to = args.readers?.get(m.id);
     items.push({
       type: 'bubble',
       key: storedKey(m.id),
       messageId: m.id,
       authorId: mine ? null : m.sender_id,
       author: mine ? ME : (sender?.first_name ?? SOMEONE),
+      ...(to ? { to } : null),
       sentAt: m.created_at,
       kind: mine ? 'mine' : note ? 'intro' : named ? 'card' : 'theirs',
       text: m.body,
-      senderName: named ? sender?.first_name : undefined,
+      senderName: mine ? to && `To ${to}` : named && sender ? withReader(sender.first_name, to) : undefined,
       senderFace: note ? sender?.avatar : undefined,
       ...link,
       pending: false,
@@ -214,6 +249,8 @@ export function threadItems(args: {
   return items;
 }
 
+const withReader = (writer: string, to: string | undefined) => (to ? `${writer} to ${to}` : writer);
+
 /** The server writes "Sam introduced you. ..." for everybody, and Sam reads it too. */
 export function systemText(body: string, introducer: boolean): string {
   return introducer ? body.replace(/^.+? introduced you\. /, 'You introduced them. ') : body;
@@ -235,9 +272,11 @@ function sameRun(older: ChatItemVM | undefined, newer: ChatItemVM | undefined): 
   if (older?.type !== 'bubble' || newer?.type !== 'bubble') return false;
   return (
     older.authorId === newer.authorId &&
-    // The introduction is a note of its own, and a message that failed has its own line under it.
+    // An opening line is a note of its own, and a message that failed has its own line under it.
     older.kind === newer.kind &&
     newer.kind !== 'intro' &&
+    !older.to &&
+    !newer.to &&
     !older.failed &&
     !newer.failed &&
     calendarDaysAgo(older.sentAt, newer.sentAt) === 0 &&
@@ -259,10 +298,32 @@ export function threadRows(items: readonly ChatItemVM[], now: Date = new Date())
   });
 }
 
-/** Who wrote it and how it is doing, said before the text: "Sam", "You", "You, not sent". */
-export function spokenAuthor(item: Pick<BubbleItemVM, 'author' | 'pending' | 'failed'>): string {
+/**
+ * threadRows for one open thread: a row that did not change is the same object as last time, so one
+ * new message draws itself and the one before it, not the whole thread (ThreadMessage is a memo).
+ */
+export function steadyRows(): typeof threadRows {
+  let before = new Map<string, ThreadRowVM>();
+  return (items, now) => {
+    const rows = threadRows(items, now).map((row) => {
+      const was = before.get(row.item.key);
+      return was && was.day === row.day && was.position === row.position && sameItem(was.item, row.item) ? was : row;
+    });
+    before = new Map(rows.map((row) => [row.item.key, row]));
+    return rows;
+  };
+}
+
+/** Field by field. `notSent` is the one field that is an object, and there are few of them. */
+function sameItem(a: ChatItemVM, b: ChatItemVM): boolean {
+  const fields = Object.keys(b) as (keyof ChatItemVM)[];
+  return fields.length === Object.keys(a).length && fields.every((k) => a[k] === b[k] || (typeof b[k] === 'object' && JSON.stringify(a[k]) === JSON.stringify(b[k])));
+}
+
+/** Who wrote it, for whom and how it is doing, said before the text: "Sam", "Sam to you", "You, not sent". */
+export function spokenAuthor(item: Pick<BubbleItemVM, 'author' | 'to' | 'pending' | 'failed'>): string {
   if (item.failed) return `${item.author}, not sent`;
-  return item.pending ? `${item.author}, sending` : item.author;
+  return item.pending ? `${item.author}, sending` : withReader(item.author, item.to);
 }
 
 /** More than this many at once (back online, back in the app) are counted, not read out. */
@@ -294,7 +355,7 @@ export function threadNews(before: readonly ChatItemVM[], now: readonly ChatItem
   const fresh = now
     .filter((item) => storedId(item.key) > seen && (item.type === 'system' || item.authorId !== null))
     .reverse()
-    .map((item) => (item.type === 'system' ? item.text : `${item.author}: ${item.text}`));
+    .map((item) => (item.type === 'system' ? item.text : `${spokenAuthor(item)}: ${item.text}`));
   const lines = fresh.length > MAX_SPOKEN ? [`${fresh.length} new messages.`, fresh[fresh.length - 1]] : fresh;
   const failedBefore = new Set(before.filter((item) => item.type === 'bubble' && item.failed).map((item) => item.key));
   if (now.some((item) => item.type === 'bubble' && item.failed && !failedBefore.has(item.key))) lines.push(chatCopy.thread.notSent);

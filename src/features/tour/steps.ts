@@ -10,7 +10,6 @@ export type TourTargetId =
   | 'meetCode'
   | 'meetScan'
   | 'networkMe'
-  | 'networkProfile'
   | 'networkSearch'
   | 'inboxSegments'
   | 'inboxRequest'
@@ -42,7 +41,8 @@ const CODE: TourStep = {
   tap: 'pass',
   scroller: 'meet',
   title: 'Your code',
-  sentence: "Show it to someone you've just met. It changes every minute.",
+  // Meet says next to it whom to start with.
+  sentence: "Any phone's camera reads it, so they don't need the app. It changes every minute.",
 };
 const SCAN: TourStep = {
   path: routes.meet,
@@ -54,11 +54,10 @@ const SCAN: TourStep = {
 };
 const PEOPLE: TourStep = {
   path: routes.network,
-  // An empty network has no bloom: the avatar next to the title is "you" there.
-  targets: ['networkMe', 'networkProfile'],
+  targets: ['networkMe'],
   tap: 'catch',
   title: 'Your people',
-  sentence: 'Everyone you meet grows from here. Tap yourself for your profile and settings.',
+  sentence: 'The people you meet appear here. Tap your own face for your page and settings.',
 };
 const SEARCH: TourStep = {
   path: routes.network,

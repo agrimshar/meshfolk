@@ -14,6 +14,7 @@ const data: MyData = {
     sentence: 'Bikes & "boats" <b>',
     tags: ['bikes', 'sailing'],
     avatar: 2,
+    wears: 6,
     joined_at: at,
     updated_at: at,
     adult_confirmed_at: at,
@@ -80,7 +81,7 @@ describe('exportPage', () => {
   });
 
   it('has every part, also an empty one', () => {
-    for (const title of ['You', 'Your connections', 'Codes you opened as a link', 'What you asked for', 'Asks you keep', 'People you introduced', 'Introductions offered to you', 'Messages you wrote', 'People you blocked', 'Cards you closed', 'Your settings']) {
+    for (const title of ['You', 'Your connections', 'Codes you opened as a link', 'What you asked for', 'Still looking for', 'People you introduced', 'Introductions offered to you', 'Messages you wrote', 'People you blocked', 'Cards you closed', 'Your settings']) {
       expect(page).toContain(`<h2>${title}</h2>`);
     }
     expect(page).toContain('Nobody.');
@@ -124,7 +125,7 @@ describe('exportPage', () => {
   });
 
   it('shows the asks I keep, whom I heard about, and the cards I closed', () => {
-    const kept = page.slice(page.indexOf('Asks you keep'), page.indexOf('People you introduced'));
+    const kept = page.slice(page.indexOf('Still looking for'), page.indexOf('People you introduced'));
     expect(kept).toContain('<h3>Who restores &lt;old&gt; boats?</h3>');
     expect(kept).toContain('Kept Wednesday, December 2, 2026, until Sunday, January 31, 2027');
     expect(kept).toContain('You heard about Ana, Tuesday, December 8, 2026');

@@ -7,13 +7,16 @@ import { useCallback, useState } from 'react';
 import { useSession } from '@/features/auth/session';
 import { bioFromSpeech, prefetchBioTags } from '@/features/profile/suggest';
 import { env } from '@/lib/env';
+import { lookFromId } from '@/lib/look';
 import { nav, routes } from '@/lib/nav';
+import { queryClient } from '@/lib/query';
+import { queryKeys } from '@/lib/queryKeys';
 import { cutAtWord, useSpeechInput } from '@/lib/speech';
 import { useStore } from '@/lib/store';
 import { formatTag } from '@/lib/tags';
 
-import { aboutStore, onboardingDraft } from './about';
-import { MAX_SENTENCE, TOPICS, capSentence, draftSentence, faceOf, onboardingCopy, sentenceReady, togglePick } from './model';
+import { aboutLaterStore, aboutStore, onboardingDraft } from './about';
+import { MAX_SENTENCE, TOPICS, capSentence, draftSentence, laterAgain, onboardingCopy, sentenceReady, togglePick } from './model';
 
 /** Step 2 of 3 after the name; 1 of 2 for someone who connected first. */
 export function useSteps(second: boolean): { step: number; of: number } {
@@ -25,7 +28,8 @@ let ending: string = routes.meet;
 
 /** Where the steps end: on Meet for the first person to meet, or back with the people already met. */
 export function leaveAbout(): void {
-  ending = aboutStore.get() === 'connection' ? routes.network : routes.meet;
+  const people = queryClient.getQueryData<readonly unknown[]>(queryKeys.network)?.length ?? 0;
+  ending = aboutStore.get() === 'connection' && people > 0 ? routes.network : routes.meet;
   aboutStore.reset();
   onboardingDraft.reset();
   // The tabs are below these steps when the connection came first: go back to them, not to new ones.
@@ -55,7 +59,8 @@ export function useOnlyWhileDue(): void {
  * `topics` (`picked`, `toggle()`): they write the sentence until the person writes their own;
  * from then on they only become tags. The field: `value`, `setValue`, `speech` (the mic: the
  * words land as they were said, or tidied by the AI for someone who said yes to it). `error`, over
- * the button, after `next()` with nothing to go on. `later()` leaves for good.
+ * the button, after `next()` with nothing to go on. `later()` leaves, `waits` says where it waits,
+ * and it is asked once more the next day (useAboutAgain.ts).
  */
 export function useSentenceStep() {
   const { profile, userId } = useSession();
@@ -79,7 +84,7 @@ export function useSentenceStep() {
   return {
     title: copy.title,
     steps,
-    face: profile?.avatar ?? faceOf(userId),
+    face: profile?.avatar ?? lookFromId(userId),
     chipsLabel: copy.chips,
     topics: TOPICS.map((tag) => ({
       tag,
@@ -106,6 +111,10 @@ export function useSentenceStep() {
       nav.push(routes.tags);
     },
     laterLabel: onboardingCopy.later,
-    later: leaveAbout,
+    later: () => {
+      aboutLaterStore.set((before) => laterAgain(before, Date.now()));
+      leaveAbout();
+    },
+    waits: copy.waits,
   };
 }

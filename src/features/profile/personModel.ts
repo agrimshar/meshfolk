@@ -8,6 +8,8 @@ export const personCopy = {
   back: 'Back',
   more: 'More',
   message: 'Message',
+  /** The whole of it, with the name, is said: "Ask Sam for help". */
+  ask: 'Ask for help',
   retry: 'Try again',
   openGroupChat: 'Open group chat',
   showCode: 'Show my code',

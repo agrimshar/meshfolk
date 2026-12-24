@@ -19,7 +19,7 @@ export function ChangePasswordPopup({ visible, onClose }: { visible: boolean; on
   const m = useChangePassword({ onClose });
   const [shown, setShown] = useState(false);
   const next = useRef<TextInputRef>(null);
-  const field = { secureTextEntry: !shown, autoCapitalize: 'none', autoCorrect: false } as const;
+  const field = { variant: 'line', secureTextEntry: !shown, autoCapitalize: 'none', autoCorrect: false } as const;
   return (
     <Popup
       visible={visible}

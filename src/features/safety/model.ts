@@ -59,7 +59,7 @@ export function reportCopy(name: string, message = false) {
 export function blockCopy(name: string) {
   return {
     title: `Block ${name}?`,
-    body: `${name} leaves your network, can't message you or ask you for introductions, and won't see you in search. ${name} isn't told. You can unblock in Settings.`,
+    body: `${name} leaves your network, can't message you or ask you for help, and won't see you in search. ${name} isn't told. You can unblock in Settings.`,
     confirm: 'Block',
     cancel: 'Cancel',
   } as const;

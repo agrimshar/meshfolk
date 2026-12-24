@@ -6,6 +6,7 @@ import { useEffect } from 'react';
 
 import { useAnyPopupOpen } from '@/components/openPopups';
 import { arrivalStore, pendingConnectStore } from '@/features/meet/pendingConnect';
+import { useNetworkQuery } from '@/features/network/queries';
 import { nav, routes } from '@/lib/nav';
 import { useStore } from '@/lib/store';
 
@@ -16,7 +17,10 @@ import { aboutMayOpen } from './model';
 const PAUSE_MS = 700;
 
 export function useAboutAfterConnecting(): void {
-  const due = useStore(aboutStore) !== null;
+  const about = useStore(aboutStore);
+  const due = about !== null;
+  const people = useNetworkQuery().data?.length ?? 0;
+  const met = about !== 'connection' || people > 0;
   const pathname = usePathname();
   const popup = useAnyPopupOpen();
   // On Meet with "Now let them scan your code.", or with their "Connect" still to press.
@@ -26,10 +30,10 @@ export function useAboutAfterConnecting(): void {
   useEffect(() => {
     if (!due || popup || arrived) return undefined;
     const timer = setTimeout(() => {
-      if (aboutMayOpen(pathname, kept, Date.now())) nav.push(routes.sentence);
+      if (aboutMayOpen(pathname, kept, Date.now(), met)) nav.push(routes.sentence);
     }, PAUSE_MS);
     return () => clearTimeout(timer);
-  }, [due, popup, arrived, kept, pathname]);
+  }, [due, popup, arrived, kept, pathname, met]);
 }
 
 /** True while the steps after the name are still ahead: the tour and other cards let them go first. */

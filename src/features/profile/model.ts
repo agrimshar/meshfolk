@@ -23,11 +23,18 @@ export const profileCopy = {
   /** decided: the row at the foot. Everything that is not about you is behind it. */
   settings: 'Settings',
   settingsCaption: 'Notifications, privacy, account',
+  /** Where a notification cannot arrive (the web) Settings has nothing about them. */
+  settingsCaptionQuiet: 'Privacy, appearance, account',
+  /** Said, not shown. */
+  tagRemoved: (label: string) => `${label} removed`,
 } as const;
 
 export const avatarCopy = {
   title: 'Pick your monster',
   body: 'This is how people see you everywhere in meshfolk.',
+  /** Spoken: the name of the eight faces as a group. */
+  monsters: 'Monster',
+  wear: 'Something to wear',
   save: 'Save',
   close: 'Close',
 } as const;
@@ -91,14 +98,6 @@ export function nameProblem(typed: string): string | null {
   if (words.join('').includes('meshfolk') || words.some((word) => OURS.includes(word))) return nameProblemCopy.notYours;
   return null;
 }
-
-/** "Monster 1" to "Monster 8" (frame 43). face is 0 to 7. */
-export function monsterLabel(face: number): string {
-  return `Monster ${face + 1}`;
-}
-
-/** The 8 faces in "Pick your monster" order. */
-export const FACES = [0, 1, 2, 3, 4, 5, 6, 7] as const;
 
 /** A tag I can remove: TagChip onRemove (its label "Remove Data engineering" comes from the chip). */
 export type EditableTagVM = {

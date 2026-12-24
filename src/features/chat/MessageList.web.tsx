@@ -23,13 +23,16 @@ export type { MessageListHandle, MessageListProps } from './MessageList';
  * A finger that drags the thread closes the phone's keyboard, as in the app. A wheel or a key
  * that scrolls it leaves the composer its focus.
  *
+ * More room at the foot (a longer composer, a toast) moves nothing that I read further up. At the
+ * newest message the thread moves out of a toast's way and back, in a glide.
+ *
  * It fades out under the header and behind the composer, so no message is cut there. The fade would
  * take the log's focus ring with it, so the ring is a box of its own.
  *
  * Keyboard: the log takes focus, so arrow keys scroll it. Its messages' "..." buttons are one Tab
  * stop, the last one used or the newest; Up, Down, Home and End move between them.
  */
-export function MessageList({ rows, renderRow, top, bottom, onNearTop, bottomClearance, onAway, ref }: MessageListProps) {
+export function MessageList({ rows, renderRow, top, bottom, onNearTop, bottomClearance, room, onAway, ref }: MessageListProps) {
   const theme = useTheme();
   const reduceMotion = useReducedMotion();
   const scroll = useRef<ScrollViewInstance>(null);
@@ -55,6 +58,22 @@ export function MessageList({ rows, renderRow, top, bottom, onNearTop, bottomCle
     wentToEnd.current = 0;
     scroll.current?.scrollTo({ y: 0, animated: false });
   }, [newest]);
+
+  const foot = useRef({ room, bottomClearance });
+  useLayoutEffect(() => {
+    const node = scroller();
+    const more = room - foot.current.room;
+    const forToast = bottomClearance === foot.current.bottomClearance;
+    foot.current = { room, bottomClearance };
+    if (!node || more === 0) return;
+    if (node.scrollTop < 0) node.scrollTop -= more;
+    else if (forToast && !reduceMotion) {
+      node.firstElementChild?.animate([{ transform: `translateY(${more}px)` }, { transform: 'none' }], {
+        duration: theme.motion.durations.reflow,
+        easing: 'ease-out',
+      });
+    }
+  }, [room, bottomClearance, reduceMotion, theme]);
 
   const checkTop = () => {
     const node = scroller();
@@ -95,7 +114,7 @@ export function MessageList({ rows, renderRow, top, bottom, onNearTop, bottomCle
         <View
           onKeyDown={moveBetweenMenus}
           onTouchMove={Keyboard.dismiss}
-          style={{ paddingHorizontal: theme.space[4], paddingTop: theme.space[1], paddingBottom: bottomClearance }}
+          style={{ paddingHorizontal: theme.space[4], paddingTop: theme.space[1], paddingBottom: room }}
         >
           {top}
           {[...rows].reverse().map(renderRow)}

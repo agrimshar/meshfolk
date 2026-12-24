@@ -20,7 +20,6 @@ import {
   type NetworkPerson,
 } from '@/components';
 import { devPullPetal } from '@/components/network-graph/dev';
-import { lineCountFor } from '@/components/network-graph/geometry';
 import { useTheme } from '@/theme';
 
 import { defineSection } from '../types';
@@ -53,21 +52,27 @@ const HUNDRED: NetworkPerson[] = [
 const THREE = FRAME_FOUR.slice(0, 3).map((p, i) => ({ ...p, helps: [['Product design', 'Branding'], ['Backend', 'Postgres'], ['ML research']][i] }));
 /** Two threads between people I introduced; the second draws itself. */
 const JOINS: NetworkJoin[] = [
-  { a: 'sam', b: 'kai' },
-  { a: 'dev', b: 'maya', fresh: true },
+  { a: 'sam', b: 'kai', label: 'You introduced Sam and Kai' },
+  { a: 'dev', b: 'maya', label: 'You introduced Dev and Maya', fresh: true },
 ];
 /** The search bar and "All people", as Network draws them on the frame. */
 const INSETS = { top: 112, bottom: 156 };
 
-const SAMPLES: { key: string; label: string; people: NetworkPerson[] }[] = [
+const SAMPLES: { key: string; label: string; people: NetworkPerson[]; arriving?: string[] }[] = [
   { key: '4', label: '4 people (06-Network, 52-NetworkDark)', people: FRAME_FOUR },
-  { key: '100', label: '100 people: the 8 closest get petals, a 24-line ribbon hints at the rest (07-NetworkMany)', people: HUNDRED },
-  { key: '8', label: '8 people: 8 petals, 12-line ribbon, two threads', people: FRAME_EIGHT },
+  { key: '100', label: '100 people: the 8 closest stand here (07-NetworkMany)', people: HUNDRED },
+  { key: '8', label: '8 people, two introduced pairs', people: FRAME_EIGHT },
   { key: '3', label: '3 people: larger faces, with what each can help with', people: THREE },
   { key: '1', label: '1 person', people: THREE.slice(0, 1) },
   {
+    key: 'new',
+    label: '4 people, the last two take their places',
+    people: FRAME_FOUR,
+    arriving: ['noor', 'kai'],
+  },
+  {
     key: '0',
-    label: '0 people: the screen shows EmptyState instead; the component still draws You without crashing',
+    label: '0 people: me, and the place of the first person',
     people: [],
   },
 ];
@@ -88,10 +93,19 @@ function NetworkGraphSection() {
       {full
         ? null
         : SAMPLES.map((s) => (
-            <Sample key={s.key} label={`${s.label}. ${lineCountFor(s.people.length)} lines.`}>
+            <Sample key={s.key} label={`${s.label}.`}>
               <View testID={`bloom-${s.key}`}>
                 <Frame height={640}>
-                  <NetworkGraph myFace={0} people={s.people} insets={INSETS} joins={JOINS} onPressPerson={onPress} onPressMe={() => onPress('me')} />
+                  <NetworkGraph
+                    myFace={0}
+                    people={s.people}
+                    insets={INSETS}
+                    joins={JOINS}
+                    arriving={s.arriving}
+                    onPressPerson={onPress}
+                    onPressMe={() => onPress('me')}
+                    onPressJoin={(join) => setTapped(join.label)}
+                  />
                 </Frame>
               </View>
             </Sample>

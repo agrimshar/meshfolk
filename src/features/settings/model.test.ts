@@ -8,7 +8,6 @@ import {
   breakChoices,
   breakEnd,
   breakLine,
-  countValue,
   deleteAccountCopy,
   exportFileName,
   hasPassword,
@@ -57,12 +56,6 @@ describe('Take a break', () => {
 });
 
 describe('rows', () => {
-  it('counts people, and says nothing for nobody', () => {
-    expect(countValue(undefined)).toBeUndefined();
-    expect(countValue(0)).toBeUndefined();
-    expect(countValue(2)).toBe('2');
-  });
-
   it('offers a new password only to an account that has one', () => {
     expect(hasPassword({ app_metadata: { provider: 'email', providers: ['email'] } })).toBe(true);
     expect(hasPassword({ app_metadata: { provider: 'google', providers: ['google', 'email'] } })).toBe(true);

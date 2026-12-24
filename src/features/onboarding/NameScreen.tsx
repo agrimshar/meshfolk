@@ -15,7 +15,9 @@ import { useNameStep } from './useNameStep';
  * The monster a new person gets, the question, one field, Continue. For someone who scanned a code
  * this is all there is before "Connect": no steps are counted, one line says what comes next, and
  * the keyboard is up at once (the group around the field says the question to a screen reader).
- * Back signs out. Continue is never a dead button: it says what is missing and goes there.
+ * There is no Back: the account exists. "Use another account" in the corner leaves it, and takes
+ * the scanned code and the name along. Continue is never a dead button: it says what is missing and
+ * goes there.
  */
 export function NameScreen() {
   const theme = useTheme();
@@ -27,7 +29,10 @@ export function NameScreen() {
   };
   return (
     <StepScreen end error={m.error} foot={<Button block label={m.continueLabel} loading={m.saving} onPress={next} />}>
-      <StepHead back={{ label: m.backLabel, onPress: m.back }} steps={m.steps} />
+      <StepHead
+        steps={m.steps}
+        end={<Button variant="text" size="sm" label={m.anotherLabel} disabled={m.saving} onPress={m.another} />}
+      />
       <View style={{ flexGrow: 1, justifyContent: 'center', paddingVertical: theme.space[2] }}>
         <MonsterPick face={m.face} label={m.faceLabel} spoken={m.faceSpoken} onNext={m.nextFace} />
       </View>

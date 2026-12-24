@@ -7,8 +7,8 @@ import { useSignInChoices } from './hooks';
 
 /**
  * The ways in: "I'm 18 or older", then Apple, Google and email, then the rules as links. On Sign
- * in, and on the page someone sees who scanned a code without being signed in; there the email
- * form opens on making an account, because a claim waits (useEmailSignIn).
+ * in, and on the page someone sees who scanned a code without being signed in. Which form the
+ * email way opens on: openingMode (model.ts).
  *
  * Apple is the filled button where it shows; with neither Apple nor Google (Expo Go) email is.
  * On the web Google keeps its own look and email stands beside it, neither filled: either is as

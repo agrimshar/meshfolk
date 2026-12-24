@@ -7,13 +7,15 @@
 //
 // ask        The Ask popup says who reads it and gives a real example; the ask waits in "You asked".
 // card       Sam's card: who asks, the words, the day, three answers, one filled button.
+// menu       Report and Block, one tap from the words, on his card and on hers (there: for both).
 // pick       Matches first, then everyone he met; his private line beside Priya, found by search,
 //            and nowhere in what Priya receives.
-// introduce  One tap opens the confirm. "Add another", up to three. The ask stays under "You
+// introduce  One tap opens the confirm, which says who reads the note. "Add another", up to three.
+//            Sent, the popup says so for a moment and closes by itself. The ask stays under "You
 //            introduced", and somebody else can be added later.
 // target     Priya's card: Sam's note first and largest, then Agrim's words. "Not now" asks once.
-// yes        She says yes and is in the chat. Agrim, whose app was closed, gets the moment when he
-//            opens it, once, and not after a reload. Sam gets his.
+// yes        She says yes, gets the moment, and says hello in the chat. Agrim, whose app was closed,
+//            gets his when he opens it, once, and not after a reload. Sam gets his.
 // pass       Sam passes: Agrim's row does not change. On its last day it closes; "Ask someone
 //            else" keeps the words, with the new name in them.
 // help       "I can help" with a first line opens their chat, his words on top; Agrim is told.
@@ -22,8 +24,11 @@
 // last day   "Answer by 9:40 PM today", and after it nothing is left to answer; the ask still waits.
 // stop       "Stop waiting" closes my own ask.
 // past       What is over, by month, behind one row.
+// ear        What the eye sees go is said: a pass, a block, an ask that is sent, my own ask stopped.
+//            A row that opens hands the focus to the title of its card.
 // keyboard   Tab and Enter alone: the card, the list, the confirm; focus comes back.
 // look       390x844 and 320x568, light and dark, and 200% text; nothing sticks out sideways.
+// block      Sam blocks Agrim from the card: it goes, and Agrim is not told.
 //
 // Prints one line per check, saves numbered screenshots and results.json into --out, exits 1 if a
 // check failed. Needs the app at --base (`npm run web`), the local Supabase stack and Chromium.
@@ -79,6 +84,25 @@ const filled = (p, scope = p.page) =>
     }).length;
   });
 
+/** Collects what the live regions say from now on. */
+const listen = (p) =>
+  p.page.evaluate(() => {
+    window.__said = [];
+    window.__ear?.disconnect();
+    window.__ear = new MutationObserver(() => {
+      for (const e of document.querySelectorAll('[aria-live],[role=status],[role=alert]')) {
+        const words = e.textContent?.trim();
+        if (words && window.__said.at(-1) !== words) window.__said.push(words);
+      }
+    });
+    window.__ear.observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+const hears = async (p, words) => {
+  const heard = () => p.page.evaluate(() => window.__said ?? []);
+  expect(await waitFor(async () => (await heard()).some((line) => line.includes(words)), { timeout: 8000 }), `${p.name} does not hear "${words}", only ${JSON.stringify(await heard())}`);
+};
+const focused = (p) => p.page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '');
+
 let first;
 
 await R.check('ask: who reads it, an example, and it waits', async () => {
@@ -90,7 +114,9 @@ await R.check('ask: who reads it, an example, and it waits', async () => {
   await agrim.tap(inDialog(agrim, 'Do you know someone who has raised a seed round?'), 'the example');
   await dialog(agrim).getByRole('textbox').fill(ASK);
   await R.shot(agrim.page, 'ask-written');
+  await listen(agrim);
   await agrim.tap(inDialog(agrim, 'Send to Sam'), 'Send');
+  await hears(agrim, 'Sam');
   await visibleText(agrim, 'You asked');
   await visibleText(agrim, 'Waiting. Closes');
   first = (await waitingAsks(env, api.agrim))[0].id;
@@ -108,21 +134,30 @@ await R.check('card: three answers and one filled button', async () => {
   await R.shot(sam.page, 'card');
 });
 
+await R.check('menu: Report and Block beside his words', async () => {
+  await sam.tap(sam.button("More about Agrim's ask"), 'More');
+  for (const name of [/^Report Agrim/, /^Block Agrim/]) expect(await waitFor(() => dialog(sam).getByRole('button', { name }).count()), `no ${name}`);
+  await sleep(400);
+  await R.shot(sam.page, 'card-menu');
+  await sam.tap(inDialog(sam, 'Cancel'), 'Cancel');
+  await waitFor(async () => (await sam.dialogs()) === 0);
+});
+
 await R.check('pick: matches first, my line beside her, search over all of it', async () => {
   await sam.tap(sam.button('Introduce someone'), 'Introduce someone');
   await visibleText(sam, 'Who could help Agrim?');
   await visibleText(sam, 'May be able to help');
   await visibleText(sam, LINE);
-  await visibleText(sam, 'Only you see your notes.');
+  await visibleText(sam, 'Only you see your private lines.');
   await visibleText(sam, 'they show up here.');
   await R.shot(sam.page, 'pick');
-  const search = sam.page.getByLabel('Find someone by name, tag or your note about them');
+  const search = sam.page.getByLabel('Find someone by name, tag or your private line about them');
   await search.fill('lamp');
   await sleep(300);
   expect(await sam.button(/^Priya/, { exact: false }).count(), 'the note does not find her');
   expect(!(await sam.button(/^Ravi/, { exact: false }).count()), 'it finds Ravi too');
   await search.fill('zzz');
-  await visibleText(sam, 'Nothing in names, tags or your notes.');
+  await visibleText(sam, 'Nothing in names, tags or your private lines.');
   await search.fill('');
 });
 
@@ -131,6 +166,8 @@ await R.check('introduce: one tap opens the confirm; another, back and forth', a
   await visibleText(sam, 'Introduce Agrim to Priya?');
   const note = await dialog(sam).getByRole('textbox').inputValue();
   expect(!/lamp|market/i.test(note), `my line is in the note: ${note}`);
+  // Who reads the note, before it is sent: the asker reads it too, once there is a chat.
+  await visibleText(sam, 'so Agrim reads it too');
   await sleep(500);
   await R.shot(sam.page, 'introduce');
   await sam.tap(inDialog(sam, 'Add another'), 'Add another');
@@ -146,7 +183,13 @@ await R.check('introduce: one tap opens the confirm; another, back and forth', a
   await visibleText(sam, 'Introduce Agrim to Priya?');
   await dialog(sam).getByRole('textbox').fill('Priya, meet Agrim. He is sharp, and easy to work with. Worth twenty minutes.');
   await sam.tap(inDialog(sam, 'Introduce Agrim'), 'Introduce Agrim');
+  await visibleText(sam, 'Sent to Priya');
+  await visibleText(sam, "You'll hear if Priya says yes. If not, nobody is told.");
+  expect(!(await dialog(sam).getByRole('textbox').count()), 'the form is still there');
+  await R.shot(sam.page, 'introduce-sent');
+  expect(await waitFor(async () => (await sam.dialogs()) === 0 && sam.path() === '/inbox', { timeout: 6000 }), `it does not close by itself, at ${sam.path()}`);
   await visibleText(sam, 'You introduced');
+  await visibleText(sam, 'Agrim and Priya');
   await visibleText(sam, 'Waiting for Priya');
   await R.shot(sam.page, 'introduced');
 });
@@ -172,14 +215,25 @@ await R.check('target: his note first, then what he wrote', async () => {
   expect(note.size > words.size && note.top < words.top, `note ${JSON.stringify(note)}, words ${JSON.stringify(words)}`);
   expect((await filled(priya)) === 1, `${await filled(priya)} filled buttons`);
   await R.shot(priya.page, 'target');
-  expect(!priya.received.some((r) => r.body.includes('lamp')), "Sam's private line reached Priya");
+  // All of the line: "lamp" alone is also in "clamp", which the dev server sends when a file is saved.
+  const leak = priya.received.find((r) => r.body.includes('she sold me a lamp'));
+  expect(!leak, `Sam's private line reached Priya: ${leak?.kind} ${leak?.url}`);
+  // His words come from a stranger: both names are in the menu, the stranger first.
+  await priya.tap(priya.button("More about Agrim's ask"), 'More');
+  await waitFor(() => dialog(priya).getByRole('button', { name: /^Block Agrim/ }).count());
+  const items = await dialog(priya).getByRole('button', { name: /^(Report|Block)/ }).evaluateAll((els) => els.map((e) => (e.getAttribute('aria-label') ?? e.textContent).split('.')[0].slice(0, 12)));
+  expect(items.length === 4 && /^Report Agrim/.test(items[0]) && /^Report Sam/.test(items[2]), `the menu: ${JSON.stringify(items)}`);
+  await sleep(400);
+  await R.shot(priya.page, 'target-menu');
+  await priya.tap(inDialog(priya, 'Cancel'), 'Cancel');
+  await waitFor(async () => (await priya.dialogs()) === 0);
   // A no is asked once, in the words of its question, and can be left.
   await priya.tap(priya.button('Not now'), 'Not now');
-  await visibleText(priya, 'Skip meeting Agrim?');
+  await visibleText(priya, 'Say not now to meeting Agrim?');
   await sleep(400);
   await R.shot(priya.page, 'not-now');
-  expect(await inDialog(priya, 'Skip').count(), 'no "Skip"');
-  await priya.tap(inDialog(priya, 'Not yet'), 'Not yet');
+  expect(await inDialog(priya, 'Not now').count(), 'no "Not now"');
+  await priya.tap(inDialog(priya, 'Go back'), 'Go back');
   await waitFor(async () => (await priya.dialogs()) === 0);
   expect(await priya.button('Meet Agrim').count(), 'the card went away');
 });
@@ -189,8 +243,14 @@ await R.check('yes: she is in the chat, and both others get the moment, once', a
   await agrim.page.goto('about:blank');
   await sam.goto('/network', { ready: () => sam.page.getByRole('tab').count() });
   await priya.tap(priya.button('Meet Agrim'), 'Meet Agrim');
+  // Hers comes at once, and leads to the chat.
+  await visibleText(priya, 'Sam introduced you to Agrim');
+  await sleep(900);
+  await R.shot(priya.page, 'moment-priya');
+  await priya.tap(inDialog(priya, 'Say hello to Agrim'), 'Say hello');
   expect(await waitFor(() => priya.path().startsWith('/chat/')), `Priya is at ${priya.path()}`);
-  await visibleText(sam, 'Priya said yes. You introduced them.');
+  await visibleText(sam, 'Priya said yes');
+  await visibleText(sam, 'You introduced them.');
   await sleep(900);
   await R.shot(sam.page, 'moment-sam');
   await sam.tap(inDialog(sam, 'Close'), 'Close');
@@ -207,7 +267,7 @@ await R.check('yes: she is in the chat, and both others get the moment, once', a
   await inbox(agrim);
   await visibleText(agrim, 'Sam introduced you to Priya');
   await R.shot(agrim.page, 'asked-accepted');
-  // Priya said yes herself: no news to her.
+  // Priya has had hers.
   await priya.goto('/network', { ready: () => priya.page.getByRole('tab').count() });
   await sleep(3000);
   expect((await priya.dialogs()) === 0, 'Priya is told about her own yes');
@@ -218,10 +278,12 @@ await R.check('pass: he hears nothing; it closes on its day, and the words are k
   const id = await ask('Hi Sam, I need a second pair of eyes on my deck. Could you help, or do you know someone who can?');
   await inbox(sam);
   await sam.tap(sam.button('Pass'), 'Pass');
-  await visibleText(sam, "Pass on Agrim's ask?");
+  await visibleText(sam, 'Pass this time?');
   await sleep(400);
   await R.shot(sam.page, 'pass');
+  await listen(sam);
   await sam.tap(inDialog(sam, 'Pass'), 'Pass');
+  await hears(sam, 'You passed. Nobody is told.');
   expect(await sam.waitGone('Agrim asks you'), 'the card stays');
   await inbox(agrim);
   await visibleText(agrim, 'A second pair of eyes on my deck');
@@ -279,7 +341,10 @@ await R.check('offline: an introduction and "I can help" wait on the phone and a
   const [one, two] = [await ask('Someone who has hired in Berlin'), await call(env, api.priya, 'create_intro_request', { p_mutual: api.sam.userId, p_message: 'A quiet place to work on Fridays', p_tags: [] })];
   await inbox(sam);
   await visibleText(sam, 'Priya asks you');
-  await sam.tap(sam.button(/^Agrim asks you/, { exact: false }), 'the folded row');
+  // Whichever closes first is open; his is the older one. Hers opens from its row, and then his again.
+  await sam.tap(sam.button(/^Priya asks you/, { exact: false }), 'her row');
+  expect(await waitFor(async () => (await focused(sam)) === 'Priya asks you', { timeout: 4000 }), `the card opened, focus is at "${await focused(sam)}"`);
+  await sam.tap(sam.button(/^Agrim asks you/, { exact: false }), 'his row');
   // The people came along with the card: the list opens without a network, and was never open before.
   await sleep(2500);
   await sam.ctx.setOffline(true);
@@ -326,7 +391,9 @@ await R.check('stop: my own ask closes at once', async () => {
   await R.shot(agrim.page, 'my-ask');
   await agrim.tap(inDialog(agrim, 'Stop waiting'), 'Stop waiting');
   await visibleText(agrim, 'Stop waiting for Sam?');
+  await listen(agrim);
   await agrim.tap(inDialog(agrim, 'Stop waiting'), 'Stop waiting');
+  await hears(agrim, 'Your ask to Sam is closed.');
   expect(await waitFor(async () => !(await waitingAsks(env, api.agrim)).some((r) => r.message.includes('notary'))), 'it still waits');
   expect(await waitFor(() => agrim.button(/^You asked Sam\. Who knows a good notary\? Closed/, { exact: false }).count()), 'the row does not say Closed');
 });
@@ -349,13 +416,13 @@ await R.check('keyboard: from the card to the confirm and back', async () => {
   await ask('Someone who restores old bikes');
   await inbox(sam);
   await sam.button('Introduce someone').first().waitFor();
-  const focused = () => sam.page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '');
+  const now = () => focused(sam);
   const tabTo = async (name) => {
     for (let i = 0; i < 25; i++) {
-      if (name.test(await focused())) return;
+      if (name.test(await now())) return;
       await sam.page.keyboard.press('Tab');
     }
-    throw new Error(`Tab never reaches ${name}, last at "${await focused()}"`);
+    throw new Error(`Tab never reaches ${name}, last at "${await now()}"`);
   };
   await tabTo(/^Introduce someone$/);
   await sam.page.keyboard.press('Enter');
@@ -369,11 +436,12 @@ await R.check('keyboard: from the card to the confirm and back', async () => {
   await sam.page.keyboard.press('Escape');
   expect(await waitFor(async () => (await sam.dialogs()) === 0), 'Escape does not close it');
   await sleep(300);
-  expect(/^Priya/.test(await focused()), `focus is at "${await focused()}"`);
+  expect(/^Priya/.test(await now()), `focus is at "${await now()}"`);
 });
 
 await R.check('look: both sizes, both schemes, 200% text', async () => {
-  const waiting = (await call(env, api.sam, 'get_inbox')).find((r) => r.status === 'needs_answer').id;
+  await ageRequests(api.agrim.userId, 13 * 60);
+  const waiting = await ask('Someone who restores old bikes and has a spare Saturday');
   const mine = (await call(env, api.agrim, 'get_inbox')).find((r) => r.status === 'closed').id;
   // Priya's card again: a new ask, picked for her.
   await call(env, api.sam, 'submit_vouch', { p_request: waiting, p_targets: [{ target: api.ravi.userId, note: 'You both spend your weekends in sheds. I think you would like each other.' }] });
@@ -416,6 +484,20 @@ await R.check('look: both sizes, both schemes, 200% text', async () => {
       await ctx.close();
     }
   }
+});
+
+await R.check('block: the card goes, it is said, and his ask still waits', async () => {
+  const { id } = (await call(env, api.sam, 'get_inbox')).find((r) => r.status === 'needs_answer');
+  await inbox(sam);
+  await sam.tap(sam.button("More about Agrim's ask"), 'More');
+  await sam.tap(dialog(sam).getByRole('button', { name: /^Block Agrim/ }), 'Block Agrim');
+  await visibleText(sam, 'Block Agrim?');
+  await sleep(400);
+  await listen(sam);
+  await sam.tap(inDialog(sam, 'Block'), 'Block');
+  await hears(sam, 'Blocked Agrim.');
+  expect(await sam.waitGone('Agrim asks you'), 'the card stays');
+  expect((await waitingAsks(env, api.agrim)).some((r) => r.id === id), 'Agrim can see that he was blocked');
 });
 
 for (const p of [agrim, sam, priya]) for (const line of p.logs) R.note(line);

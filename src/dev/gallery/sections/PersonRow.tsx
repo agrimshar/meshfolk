@@ -14,17 +14,10 @@ function PersonRowSection() {
   const [messagePresses, setMessagePresses] = useState(0);
   return (
     <View style={{ gap: 20 }}>
-      <Sample label="Search result: through your connections / already connected">
+      <Sample label="Search result: already connected">
         <View>
           <PersonRow
             first
-            leading={<Avatar face={3} />}
-            title="Dev"
-            subtitle="2 people can help"
-            trailing={<Button label="Ask Dev" size="sm" haptic onPress={noop} />}
-            accessibilityLabel="Dev knows 2 people who can help. Ask for an introduction."
-          />
-          <PersonRow
             leading={<Avatar face={1} />}
             title="Sam"
             subtitle={formatTagLine(['fundraising', 'startups'])}
@@ -39,9 +32,25 @@ function PersonRowSection() {
           />
         </View>
       </Sample>
-      <Sample label="People who open">
+      <Sample label="People who open: my private line, and what tells two of one name apart">
         <View>
-          <PersonRow first leading={<Avatar face={3} />} title="Dev" subtitle={formatTagLine(['fundraising', 'startups'])} trailing="chevron" onPress={noop} />
+          <PersonRow
+            first
+            leading={<Avatar face={3} />}
+            title="Dev"
+            subtitle={formatTagLine(['fundraising', 'startups'])}
+            aside={{ text: 'Design Night, by the coffee', mine: true }}
+            trailing="chevron"
+            onPress={noop}
+          />
+          <PersonRow
+            leading={<Avatar face={5} />}
+            title="Dev"
+            subtitle={formatTagLine(['fundraising'])}
+            aside={{ text: 'Met in October', mine: false }}
+            trailing="chevron"
+            onPress={noop}
+          />
           <PersonRow leading={<Avatar face={2} weakTie />} title="Priya" subtitle="Introduced by Sam" trailing="chevron" onPress={noop} />
         </View>
       </Sample>

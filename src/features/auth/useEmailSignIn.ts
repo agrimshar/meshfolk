@@ -3,26 +3,53 @@
 import { useEffect, useState } from 'react';
 import { BackHandler } from 'react-native';
 
+import { useCodePage } from '@/features/meet/pendingConnect';
 import { nav, routes } from '@/lib/nav';
+import { isSignedInPath } from '@/lib/routes';
 import { useStore } from '@/lib/store';
 
 import { adultStore, useAdultMissing } from './adult';
-import { codeDigits, liveStep, resendIn } from './emailStep';
+import { codeDigits, liveStep, resendIn, type EmailStep } from './emailStep';
 import { emailStepStore } from './emailStepStore';
-import { authErrors, emailCopy, hasErrors, NO_ERRORS, signInCopy, validateEmailForm, type EmailMode, type FieldErrors } from './model';
+import { someoneWasHere } from './forget';
+import { meantDomain, withDomain } from './mailTypo';
+import {
+  authErrors,
+  emailCopy,
+  firstWrong,
+  hasErrors,
+  isMismatch,
+  NO_ERRORS,
+  openingMode,
+  signInCopy,
+  validateEmailForm,
+  type EmailMode,
+  type FieldErrors,
+} from './model';
+import { returnToStore } from './returnTo';
 import { confirmWithCode, sendConfirmCode, sendPasswordCode, setNewPassword, signInWithEmail, signUpWithEmail, type SignInResult } from './signIn';
 import { useClaimWaiting } from './waitingClaim';
 
 /**
  * - `mode`, `title`, `lead` (under the title or null).
  * - The fields and their errors: `show` says which are on the form. Typing clears a field's error.
+ *   `misses` counts the tries that failed, and `firstWrong` is the field to go to after one.
  * - `adult`: the tick, only when an account is made and Sign in did not have it already.
- * - `submit` (`submitLabel`, `pending`), `switchMode` (`switchLabel` or null), `forgot`, `resend`
- *   (null when there is nothing to send again), `back` (out of reset and confirm to the form).
+ * - `didYouMean`: "Did you mean gmail.com?" after the first press on "Create account" with such an
+ *   address, else null. Its press puts the address right; the same press on "Create account" again
+ *   goes on with the address as it was typed.
+ * - `submit` (`submitLabel`, `pending`), `switchMode` (`switchLabel`; null: none), `forgot`,
+ *   `resend` (null when there is nothing to send again), `back` (out of reset and confirm to the form).
+ * - `mismatch`: email and password did not match. From then on the way to an account and "Forgot
+ *   password?" stand under the password, and the first of them not at the foot as well.
  * - `errors.form` under the button; `notice` there when it is no error.
  */
 export function useEmailSignIn() {
   const claim = useClaimWaiting();
+  const codePage = useCodePage();
+  const returnTo = useStore(returnToStore);
+  // As it was when the form opened: signing in on it must not turn it round on the way out.
+  const [wasHere] = useState(someoneWasHere);
   const step = liveStep(useStore(emailStepStore), useNow());
   const adult = useStore(adultStore);
   const askAdult = useAdultMissing();
@@ -32,17 +59,29 @@ export function useEmailSignIn() {
   const [shown, setShown] = useState(false);
   const [code, setCode] = useState('');
   const [errors, setErrors] = useState<FieldErrors>(NO_ERRORS);
+  const [misses, setMisses] = useState(0);
+  /** The address that "Did you mean gmail.com?" was asked about. */
+  const [askedAbout, setAskedAbout] = useState<string | null>(null);
+  const [mismatch, setMismatch] = useState(false);
   const [adultError, setAdultError] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState<'submit' | 'resend' | null>(null);
 
-  // A code on its way comes first, also after the page was loaded again; then what the person
-  // chose; then a new account for someone who just scanned a code.
-  const mode: EmailMode = step?.for ?? chosen ?? (claim ? 'signUp' : 'signIn');
+  // A code on its way comes first, also after the page was loaded again; then what the person chose.
+  const opening = openingMode({ claim, someoneWasHere: wasHere, returning: returnTo !== null && isSignedInPath(returnTo) });
+  const mode: EmailMode = step?.for ?? chosen ?? opening;
   const email = step?.email ?? typedEmail ?? '';
   const codeSent = step?.for === 'reset';
 
   const inner = mode === 'reset' || mode === 'confirm';
+  const address = email.trim();
+  const meant = mode === 'signUp' ? meantDomain(address) : null;
+
+  const fail = (next: FieldErrors) => {
+    setErrors(next);
+    setMisses((n) => n + 1);
+    if (isMismatch(next)) setMismatch(true);
+  };
 
   const clear = (field: keyof FieldErrors) => setErrors((e) => ({ ...e, [field]: null, form: null }));
   const go = (next: EmailMode) => {
@@ -55,6 +94,7 @@ export function useEmailSignIn() {
     setErrors(NO_ERRORS);
     setNotice(null);
     setAdultError(false);
+    setMismatch(false);
   };
   const run = (what: 'submit' | 'resend', call: Promise<SignInResult>, then?: () => void) => {
     setPending(what);
@@ -64,25 +104,26 @@ export function useEmailSignIn() {
       if (result.ok) return then?.();
       if (result.confirmEmail) {
         setErrors(NO_ERRORS);
-        emailStepStore.set({ for: 'confirm', email: email.trim(), sentAt: Date.now() });
+        emailStepStore.set({ for: 'confirm', email: address, sentAt: Date.now() });
         return;
       }
-      setErrors(result.errors);
+      fail(result.errors);
     });
   };
   const sent = (purpose: 'reset' | 'confirm') => () => {
     setErrors(NO_ERRORS);
-    emailStepStore.set({ for: purpose, email: email.trim(), sentAt: Date.now() });
+    emailStepStore.set({ for: purpose, email: address, sentAt: Date.now() });
   };
 
   const submit = () => {
     if (pending) return;
     const checked = validateEmailForm(mode, { email, password, code }, step !== null);
     const minor = mode === 'signUp' && !adultStore.get();
-    setErrors(checked);
+    const ask = meant !== null && !checked.email && askedAbout !== address;
+    if (ask) setAskedAbout(address);
     setAdultError(minor);
-    if (hasErrors(checked) || minor) return;
-    const address = email.trim();
+    if (hasErrors(checked) || minor || ask) return fail(checked);
+    setErrors(checked);
     if (mode === 'signIn') return run('submit', signInWithEmail(address, password));
     if (mode === 'signUp') return run('submit', signUpWithEmail(address, password));
     if (mode === 'confirm') return run('submit', confirmWithCode(address, code), () => emailStepStore.reset());
@@ -92,7 +133,7 @@ export function useEmailSignIn() {
 
   const resend = () => {
     if (pending || !step) return;
-    const wait = resendIn(step, Date.now());
+    const wait = waitLeft(step);
     if (wait > 0) return setErrors({ ...NO_ERRORS, form: authErrors.resendIn(wait) });
     setCode('');
     run('resend', step.for === 'reset' ? sendPasswordCode(step.email) : sendConfirmCode(step.email), () => {
@@ -101,7 +142,8 @@ export function useEmailSignIn() {
     });
   };
 
-  const back = () => (inner ? go(mode === 'reset' ? 'signIn' : 'signUp') : nav.back(routes.signIn));
+  // Loaded again on this form there is nothing to go back to: a scanned code has its own page.
+  const back = () => (inner ? go(mode === 'reset' ? 'signIn' : 'signUp') : nav.back(codePage ?? routes.signIn));
   // Android's own back button does what the arrow does.
   useEffect(() => {
     if (!inner) return undefined;
@@ -150,19 +192,34 @@ export function useEmailSignIn() {
             error: adultError && !adult ? signInCopy.adultMissing : null,
           }
         : null,
+    didYouMean:
+      meant !== null && askedAbout === address
+        ? {
+            label: emailCopy.didYouMean(meant),
+            accept: () => {
+              setTypedEmail(withDomain(address, meant));
+              clear('email');
+            },
+          }
+        : null,
     errors,
+    misses,
+    firstWrong: firstWrong(errors),
     notice,
     pending,
     submitLabel: codeSent ? emailCopy.submitReset : emailCopy.submit[mode],
     submit,
     switchLabel: mode === 'signIn' || mode === 'signUp' ? emailCopy.switchMode[mode] : null,
     switchMode: () => go(mode === 'signIn' ? 'signUp' : 'signIn'),
-    forgot: mode === 'signIn' ? () => go('reset') : null,
+    mismatch,
+    forgot: mode === 'signIn' || (mode === 'signUp' && mismatch) ? () => go('reset') : null,
     resend: step ? resend : null,
     back,
     copy: emailCopy,
   };
 }
+
+const waitLeft = (step: EmailStep) => resendIn(step, Date.now());
 
 /** The time, read again when the code runs out. A minute is close enough for an hour. */
 function useNow(): number {

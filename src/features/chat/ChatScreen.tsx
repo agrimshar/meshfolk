@@ -2,7 +2,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useRef, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 
-import { Banner, ChatHeader, Composer, icons, Screen, ScreenState, SystemLine, useFrameInsets } from '@/components';
+import { Banner, ChatHeader, Composer, icons, Screen, ScreenState, SystemLine, useClearOfToast, useFrameInsets, useKeyboardHeight, useToastFloor } from '@/components';
 import { useTheme } from '@/theme';
 
 import { ChatStarters } from './ChatStarters';
@@ -23,6 +23,9 @@ import { ChatPopups } from './popups/ChatPopups';
  * removal or a block, fixes F20 and brief 03 D15), or "You left this chat. You can still read it."
  * (a group chat). The history stays readable. A new chat offers first words at the end of the
  * thread (ChatStarters). ChatPopups holds every popup but a message's own menu.
+ *
+ * A toast stands over the composer, or over the line in its place. The thread ends over the toast
+ * while it shows, so it lies on no message.
  *
  * Keyboard: on iOS and Android a KeyboardAvoidingView lifts the whole screen, set so the
  * composer rests 8px above the keyboard. On web the page is as tall as what shows above
@@ -53,6 +56,10 @@ export function ChatScreen() {
       ? theme.space[2]
       : composerBottom;
 
+  const [closedHeight, setClosedHeight] = useState(0);
+  useToastFloor(closed ? closedHeight : 0);
+  const room = useRoomUnderThread(bottomClearance, closed ? closedHeight : 0, composerBottom - theme.space[2]);
+
   let body: ReactNode;
   if (m.status === 'ready') {
     body = (
@@ -70,6 +77,7 @@ export function ChatScreen() {
         loadingOlder={m.loadingOlder}
         starters={m.starters ? <ChatStarters starters={m.starters} /> : null}
         bottomClearance={bottomClearance}
+        room={room}
       />
     );
   } else if (m.status === 'loading') {
@@ -103,7 +111,10 @@ export function ChatScreen() {
         ) : null}
         {body}
         {closed ? (
-          <View style={{ paddingHorizontal: theme.space[4], paddingTop: theme.space[2], paddingBottom: composerBottom - theme.space[2] }}>
+          <View
+            onLayout={(e) => setClosedHeight(e.nativeEvent.layout.height)}
+            style={{ paddingHorizontal: theme.space[4], paddingTop: theme.space[2], paddingBottom: composerBottom - theme.space[2] }}
+          >
             <SystemLine text={closed} />
           </View>
         ) : null}
@@ -124,6 +135,16 @@ export function ChatScreen() {
       </Screen>
     </KeyboardAvoidingView>
   );
+}
+
+/**
+ * What the thread leaves free under its newest message: `clearance`, or more while a toast shows. A
+ * toast counts from the bottom of the window, the thread from its own: `below` it stands the line in
+ * place of the composer, and on iOS and Android the keyboard, less the `rest` that it takes back.
+ */
+function useRoomUnderThread(clearance: number, below: number, rest: number): number {
+  const under = below + Math.max(0, useKeyboardHeight() - rest);
+  return useClearOfToast(clearance + under) - under;
 }
 
 const styles = StyleSheet.create({

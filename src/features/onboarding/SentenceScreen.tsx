@@ -15,7 +15,7 @@ import { useOnlyWhileDue, useSentenceStep } from './useSentenceStep';
  *
  * Tap first, type second: a few topics write the sentence in the person's own bubble, and the
  * words can be changed, typed or said (the mic hides where there is none). "Later" in the corner
- * leaves for good; Continue with nothing chosen says what to do.
+ * leaves, and the line under it says where it waits; Continue with nothing chosen says what to do.
  */
 export function SentenceScreen() {
   const theme = useTheme();
@@ -32,7 +32,10 @@ export function SentenceScreen() {
       error={m.error}
       foot={<Button block label={m.continueLabel} loading={m.speech.busy} onPress={m.next} />}
     >
-      <StepHead steps={m.steps} end={<Button variant="text" size="sm" label={m.laterLabel} onPress={m.later} style={{ marginRight: -theme.space[4] }} />} />
+      <StepHead steps={m.steps} end={<Button variant="text" size="sm" label={m.laterLabel} onPress={m.later} />} />
+      <Text variant="caption" color="onSurfaceVariant" align="right">
+        {m.waits}
+      </Text>
       <Text variant="display" accessibilityRole="header" style={{ marginTop: theme.space[4] }} {...title}>
         {m.title}
       </Text>

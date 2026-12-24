@@ -18,6 +18,7 @@ const mutual = {
   requester: agrim,
   sending: null,
   queued: null,
+  onMore: noop,
   onIntroduce: noop,
   onHelp: noop,
   onPass: noop,
@@ -33,6 +34,7 @@ const target = {
   note: 'Agrim is sharp and easy to work with. Worth twenty minutes.',
   sending: null,
   queued: null,
+  onMore: noop,
   onMeet: noop,
   onNotNow: noop,
 };

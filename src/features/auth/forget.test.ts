@@ -90,6 +90,27 @@ describe('everything goes, the name of its owner last', () => {
   });
 });
 
+describe('was somebody signed in here before? (what the email form opens on)', () => {
+  it('no, on a phone that nobody signed in on, also with a scanned code waiting', async () => {
+    phone.disk.set('meshfolk-local:pending-connect', '"code"');
+    expect((await start(null)).someoneWasHere()).toBe(false);
+  });
+  it('yes after a sign-out, and when the session ended while the app was closed', async () => {
+    const { belongsTo, someoneWasHere } = await start('agrim');
+    await belongsTo(null);
+    expect(someoneWasHere()).toBe(true);
+    phone.disk.set(OWNER, 'agrim');
+    expect((await start(null)).someoneWasHere()).toBe(true);
+  });
+  it('and the sign-out leaves nothing on the phone that says so', async () => {
+    const { belongsTo } = await start('agrim');
+    await belongsTo(null);
+    await settled();
+    expect(keys()).toEqual([]);
+    expect((await start(null)).someoneWasHere()).toBe(false);
+  });
+});
+
 describe('nothing goes', () => {
   it('for the person whose it is, at every start', async () => {
     leftBehind();

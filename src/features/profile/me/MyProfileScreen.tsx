@@ -16,6 +16,7 @@ import {
   StatusText,
   TagChip,
   Text,
+  useChipFocus,
   useFrameInsets,
   usePopupSwitch,
 } from '@/components';
@@ -41,7 +42,8 @@ const TEAR_AT = 0.69;
  * avatar (xl) in a 5px ring of the page colour, "Change avatar", the serif name 12px under it (so
  * the name never lies on the button's target), "What people can come to you for" and the sentence
  * card, "Your tags" with removable chips and the dashed Add (gone at 12 tags), the line of a failed
- * removal, and at the foot the Settings row. When it all fits the foot rests at the bottom; on a
+ * removal, and at the foot the Settings row. A chip that goes is said, and leaves the keyboard's
+ * focus on the next one. When it all fits the foot rests at the bottom; on a
  * small phone everything scrolls.
  *
  * Every edit shows at once (the hooks write the cache first). The three edits are popups,
@@ -52,6 +54,7 @@ export function MyProfileScreen() {
   const m = useMyProfileScreen();
   const popup = usePopupSwitch(m.popup);
   const { space } = theme;
+  const { ref: chips, next: focusNext } = useChipFocus();
   const frame = useFrameInsets();
   // The top bar is 48 tall; the avatar's ring starts 16 under it.
   const tearY = frame.top(56) + space[12] + space[4] + RING + avatarSizes.xl * TEAR_AT;
@@ -77,12 +80,23 @@ export function MyProfileScreen() {
         <EditCard text={m.sentence.text} onPress={m.openSentence} />
 
         <SectionTitle text={m.tagsLabel} />
-        <ChipRow>
-          {m.tags.map((t) => (
-            <TagChip key={t.tag} tag={t.tag} tone="outline" onRemove={t.remove} />
-          ))}
-          {m.canAddTag ? <AddChip onPress={m.openAddTag} /> : null}
-        </ChipRow>
+        <View ref={chips}>
+          <ChipRow>
+            {m.tags.map((t, i) => (
+              <TagChip
+                key={t.tag}
+                tag={t.tag}
+                tone="outline"
+                onRemove={() => {
+                  focusNext(i);
+                  t.remove();
+                }}
+              />
+            ))}
+            {m.canAddTag ? <AddChip onPress={m.openAddTag} /> : null}
+          </ChipRow>
+          <StatusText spokenOnly>{m.said}</StatusText>
+        </View>
         <StatusText tone="danger" style={{ marginTop: space[2] }}>
           {m.error}
         </StatusText>
@@ -102,11 +116,11 @@ export function MyProfileScreen() {
   );
 }
 
-/** "What people can come to you for", "Your tags": body-strong, 24px above, 8px below. */
+/** "What people can come to you for", "Your tags": as "Come to Sam for" on somebody's page. */
 function SectionTitle({ text }: { text: string }) {
   const { space } = useTheme();
   return (
-    <Text variant="bodyStrong" {...heading(2)} style={{ marginTop: space[6], marginBottom: space[2] }}>
+    <Text variant="sectionHead" {...heading(2)} style={{ marginTop: space[8], marginBottom: space[2] }}>
       {text}
     </Text>
   );

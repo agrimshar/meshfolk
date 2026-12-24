@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 
 import {
   Avatar,
@@ -22,6 +22,7 @@ import {
   Timeline,
   useFrameInsets,
   usePopupSwitch,
+  useTitleFocus,
 } from '@/components';
 import { RequestPopup } from '@/features/inbox/popups/RequestPopup';
 import { IntroduceEntry } from '@/features/introduce/IntroduceEntry';
@@ -36,13 +37,15 @@ import { ProfileMenuPopup } from './popups/ProfileMenuPopup';
 import { ProfileScroll } from './ProfileScroll';
 import { useKeyboardUp } from './useKeyboardUp';
 import { useMoreBelow } from './useMoreBelow';
-import type { PageAction, PersonPageModel } from './usePerson';
+import type { PersonPageModel } from './usePerson';
 
 /** The face sits in a 5px ring of the page colour; the torn edge crosses it at 69% of its height. */
 const RING = 5;
 const TEAR_AT = 0.69;
 /** Under this window height (a phone on its side, Android's keyboard on the web) pinned buttons would cover the page. */
 const SHORT_WINDOW = 480;
+/** "Message" and "Ask for help" are equally wide. A longer label ("Asked, waiting", "Open group chat") takes the room it needs. */
+const EVEN_LABEL = 12;
 
 /**
  * The page of someone in my network, for both kinds (PersonScreen, IntroducedContactScreen).
@@ -50,9 +53,10 @@ const SHORT_WINDOW = 480;
  * One sheet that scrolls as a whole: their face on the torn band, their name, what they can help
  * with, then my side of it: the line only I see, and the days we share on a thread. For somebody I
  * have not met the thread comes first, because it says how to connect fully. Everything starts at
- * one left edge; only the face is centred.
+ * one left edge, 24px in, with the words of the slip and of the thread at theirs; only the face is
+ * centred.
  *
- * The two buttons stay at the foot in reach of a thumb, under a hairline while the sheet goes on
+ * The buttons stay at the foot in reach of a thumb, under a hairline while the sheet goes on
  * below them (as a popup's do). They stand at the end of the sheet instead at large text and in a
  * short window, where they would cover it, and make room while the keyboard is up.
  *
@@ -103,7 +107,7 @@ export function PersonPage({ m }: { m: PersonPageModel }) {
 function Header({ m }: { m: PersonPageModel }) {
   return (
     <View style={styles.head}>
-      <IconButton icon={icons.backChevron} accessibilityLabel={m.copy.back} onPress={m.back} />
+      <IconButton icon={icons.back} accessibilityLabel={m.copy.back} onPress={m.back} />
       {m.person ? <IconButton icon={icons.more} accessibilityLabel={m.copy.more} onPress={m.openMenu} /> : null}
     </View>
   );
@@ -127,7 +131,10 @@ function Sheet({ m, person, tearY, header }: { m: PersonPageModel; person: Perso
     return () => cancelAnimationFrame(frame);
   }, [typing, space]);
 
-  const foot = m.primary ? (
+  // On the web <Screen> sees to it.
+  const title = useTitleFocus('', Platform.OS !== 'web');
+
+  const foot = m.actions.length > 0 ? (
     <View
       style={[
         { paddingTop: inSheet ? space[8] : space[3], paddingBottom: space[8] },
@@ -139,9 +146,22 @@ function Sheet({ m, person, tearY, header }: { m: PersonPageModel; person: Perso
       <StatusText tone="danger" style={{ marginBottom: space[2] }}>
         {m.actionError}
       </StatusText>
-      <ButtonRow fit>
-        <Action action={m.primary} variant="primary" />
-        {m.secondary ? <Action action={m.secondary} variant="tonal" /> : null}
+      {m.askAgain ? (
+        <Text variant="caption" color="onSurfaceVariant" align="center" accessibilityLabel={m.askAgain.label} style={{ marginBottom: space[3] }}>
+          {m.askAgain.text}
+        </Text>
+      ) : null}
+      <ButtonRow fit={m.actions.some((action) => action.label.length > EVEN_LABEL)}>
+        {m.actions.map(({ look, ...action }, i) => (
+          <Button
+            key={i}
+            {...action}
+            variant={look === 'filled' ? 'primary' : look === 'done' ? 'text' : 'tonal'}
+            icon={look === 'done' ? icons.accepted : undefined}
+            block
+            style={[styles.action, { paddingHorizontal: space[2] }]}
+          />
+        ))}
       </ButtonRow>
     </View>
   ) : null;
@@ -167,7 +187,7 @@ function Sheet({ m, person, tearY, header }: { m: PersonPageModel; person: Perso
         </View>
 
         <View style={{ marginTop: space[5], marginHorizontal: space[2] }}>
-          <Text variant="hero" accessibilityRole="header">
+          <Text variant="hero" accessibilityRole="header" {...title}>
             {person.firstName}
           </Text>
           {person.introducedLine ? (
@@ -202,11 +222,8 @@ function Sheet({ m, person, tearY, header }: { m: PersonPageModel; person: Perso
         </View>
 
         {person.weakTie ? story : null}
-        <View style={{ marginTop: space[8] }} onLayout={(e) => (noteY.current = e.nativeEvent.layout.y)}>
-          <InlineNote value={m.note.value} onSave={m.note.save} prompt={m.note.prompt} suggestion={m.note.suggestion} />
-          <StatusText tone="info" style={{ marginTop: space[1] }}>
-            {m.note.line}
-          </StatusText>
+        <View style={{ marginTop: space[8], marginHorizontal: space[2] }} onLayout={(e) => (noteY.current = e.nativeEvent.layout.y)}>
+          <InlineNote value={m.note.value} onSave={m.note.save} line={m.note.line} prompt={m.note.prompt} suggestion={m.note.suggestion} />
         </View>
         {person.weakTie ? null : story}
         {person.weakTie ? null : <IntroduceEntry id={person.id} firstName={person.firstName} />}
@@ -215,12 +232,6 @@ function Sheet({ m, person, tearY, header }: { m: PersonPageModel; person: Perso
       {inSheet || typing ? null : foot}
     </>
   );
-}
-
-function Action({ action, variant }: { action: PageAction; variant: 'primary' | 'tonal' }) {
-  const { space } = useTheme();
-  // The least room at its ends: what is left over goes to both.
-  return <Button {...action} variant={variant} block style={[styles.action, { paddingHorizontal: space[variant === 'primary' ? 3 : 2] }]} />;
 }
 
 const styles = StyleSheet.create({

@@ -6,10 +6,12 @@
 //   changeAvatarLabel, openAvatar(), sentenceLabel, sentence ({ text, empty }: <EditCard
 //   text onPress={openSentence}>), tagsLabel, tags (EditableTagVM & { remove() }: TagChip
 //   tone "outline" onRemove), canAddTag (false at 12 tags: hide the AddChip), openAddTag(),
-//   error (a failed tag removal, or null: StatusText), settings ({ label, caption, open() }: the
+//   said (what a screen reader hears after a tag went), error (a failed tag removal, or null:
+//   StatusText), settings ({ label, caption, open() }: the
 //   row at the foot), popup ('avatar' | 'sentence' | 'addTag' | null), closePopup() }.
-// useAvatarPicker({ onClose })      Pick your monster (43). { title, body, value, select(face)
-//   (AvatarGrid value/onChange), saveLabel, canSave, saving, error, save(), closeLabel }.
+// useAvatarPicker({ onClose })      Pick your monster (43). { title, body, value, select(look)
+//   (AvatarGrid and WearGrid value/onChange), monstersLabel, wearLabel, saveLabel, canSave,
+//   saving, error, save(), closeLabel }.
 // useEditSentence({ onClose })      Edit your sentence (45). { title, fieldLabel, value,
 //   setValue, hint, counter ("68 / 120": Field showCount uses maxLength), maxLength,
 //   saveLabel, canSave, saving, error, save(), closeLabel, speech (voice input: <Field
@@ -24,6 +26,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 
 import { useSession } from '@/features/auth/session';
+import { useNotificationAccess } from '@/features/push/hooks';
 import type { MyProfile, UpdateProfileInput } from '@/lib/api.types';
 import { api } from '@/lib/backend';
 import { errorText } from '@/lib/errors';
@@ -36,7 +39,6 @@ import { suggestTagsFromText } from '@/lib/tagSuggest';
 import { MAX_TAGS, formatTag } from '@/lib/tags';
 
 import {
-  FACES,
   MAX_SENTENCE,
   addTagCopy,
   avatarCopy,
@@ -123,6 +125,8 @@ export type MyProfileModel = {
   tags: (EditableTagVM & { remove: () => void })[];
   canAddTag: boolean;
   openAddTag: () => void;
+  /** "Hiring removed", for a screen reader. */
+  said: string | null;
   error: string | null;
   /** The row at the foot that opens Settings: everything here that is not about you. */
   settings: { label: string; caption: string; open: () => void };
@@ -134,6 +138,8 @@ export function useMyProfileScreen(): MyProfileModel {
   const { profile } = useSession();
   const save = useSaveProfile();
   const [popup, setPopup] = useState<ProfilePopup>(null);
+  const [said, setSaid] = useState<string | null>(null);
+  const { access } = useNotificationAccess();
   const tags = profile?.tags ?? [];
 
   return {
@@ -151,14 +157,19 @@ export function useMyProfileScreen(): MyProfileModel {
     tags: editableTags(tags).map((t) => ({
       ...t,
       // Removes at once, no confirm (TagChip contract).
-      remove: () => save.mutate({ tags: tags.filter((x) => x !== t.tag), base: tags }),
+      remove: () => {
+        setSaid(profileCopy.tagRemoved(t.label));
+        // It is back then, and `error` says so.
+        save.mutate({ tags: tags.filter((x) => x !== t.tag), base: tags }, { onError: () => setSaid(null) });
+      },
     })),
     canAddTag: tags.length < MAX_TAGS,
     openAddTag: () => setPopup('addTag'),
+    said,
     error: save.error ? errorText(save.error, 'profile') : null,
     settings: {
       label: profileCopy.settings,
-      caption: profileCopy.settingsCaption,
+      caption: access === 'none' ? profileCopy.settingsCaptionQuiet : profileCopy.settingsCaption,
       open: () => nav.push(routes.settings),
     },
     popup,
@@ -169,9 +180,13 @@ export function useMyProfileScreen(): MyProfileModel {
 export type AvatarPickerModel = {
   title: string;
   body: string;
-  faces: readonly number[];
+  /** The group of eight, spoken. */
+  monstersLabel: string;
+  /** Over the things, and the name of their group. */
+  wearLabel: string;
+  /** A look, 0 to 79: the monster and what it wears. */
   value: number;
-  select: (face: number) => void;
+  select: (look: number) => void;
   saveLabel: string;
   canSave: boolean;
   saving: boolean;
@@ -188,7 +203,8 @@ export function useAvatarPicker({ onClose }: { onClose: () => void }): AvatarPic
   return {
     title: avatarCopy.title,
     body: avatarCopy.body,
-    faces: FACES,
+    monstersLabel: avatarCopy.monsters,
+    wearLabel: avatarCopy.wear,
     value,
     select: setValue,
     saveLabel: avatarCopy.save,

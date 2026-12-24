@@ -6,7 +6,7 @@ Each picture is one real screen, in light, with one short line above it in the a
 
 | # | Line above the picture | Screen | What must be in it |
 | --- | --- | --- | --- |
-| 1 | Sam: 1 person can help | Network, after typing an ask | "Sam", "1 person can help", the button "Ask Sam" |
+| 1 | Sam may know someone who can help | Network, after typing an ask | "Sam may know someone who can help", the button "Ask Sam" |
 | 2 | Priya said yes. You introduced them. | the moment on Sam's phone | the two faces, and "Open chat" |
 | 3 | Connect when you meet | Meet | the code, with the monster behind it |
 | 4 | Remember where you met | a person's page | one private line, "Only you see this", and the days you met |

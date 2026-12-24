@@ -55,8 +55,8 @@ export async function signUpAndOnboard(p, { sentence, want = [], drop = [] }, R,
 }
 
 /**
- * The guided tour: wait for its card, press "Skip tour" ("Got it" on a part of one step), wait
- * until it is gone. Returns the step it showed ("1 of 2 Your code"), or null when no tour came
+ * The guided tour: wait for its card, press "Skip tour" ("Got it" on a part of one step, "Done" on
+ * the last one), wait until it is gone. Returns the step it showed ("1 of 2 Your code"), or null when no tour came
  * before the timeout or before the person left the tab roots (a kept code goes on to /c/<token>).
  */
 export async function skipTour(p, { timeout = 10000 } = {}) {
@@ -64,7 +64,7 @@ export async function skipTour(p, { timeout = 10000 } = {}) {
   let shown = null;
   await waitFor(async () => !onTabRoot() || Boolean((shown = await p.tourStep())), { timeout });
   if (!shown || !onTabRoot()) return shown;
-  await p.page.locator('[data-testid="tour-card"]').getByRole('button', { name: /^(Skip tour|Got it)$/ }).click();
+  await p.page.locator('[data-testid="tour-card"]').getByRole('button', { name: /^(Skip tour|Got it|Done)$/ }).click();
   if (!(await waitFor(async () => !(await p.tourStep()), { timeout: 5000 }))) throw new Error('the tour did not close');
   // The profile cache reaches storage at most 1 s later; a reload before that shows onboarding.
   await sleep(1500);
@@ -135,11 +135,23 @@ export async function about(p, { sentence, want = [], drop = [] }, R, { end }) {
   return have;
 }
 
+/**
+ * The email form, on "Sign in with email". On a phone that nobody signed in on yet it opens on
+ * "Create your account".
+ */
+export async function emailSignInForm(p) {
+  if (!(await waitFor(async () => (await p.seen('Create your account')) || (await p.seen('Sign in with email'))))) {
+    throw new Error(`no email form: at ${p.path()}`);
+  }
+  if (await p.seen('Create your account')) await p.tap(p.button('Have an account? Sign in'), 'Have an account? Sign in');
+  await p.waitSeen('Sign in with email');
+}
+
 /** Sign in through the email screen (a returning person). */
 export async function signIn(p) {
   await p.goto('/', { ready: () => p.seen('Continue with email') });
   await p.tap(p.button('Continue with email'), 'Continue with email');
-  await p.waitSeen('Sign in with email');
+  await emailSignInForm(p);
   await p.fill('Email', p.email);
   await p.fill('Password', p.password);
   await p.tap(p.button('Sign in'), 'Sign in');

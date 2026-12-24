@@ -1,43 +1,62 @@
-// The messages of one chat: what the server has, page by page, and mine that it does not have yet.
-import { useInfiniteQuery, useMutationState } from '@tanstack/react-query';
-import { useMemo } from 'react';
+// The messages of one chat: what the server has, and mine that it does not have yet.
+//
+// Every read asks for the newest page alone and joins it to what is here (src/lib/cache.ts), whatever
+// asked for it: opening the chat again, a catch-up, the poll while live updates are down. Older pages
+// are read once each, as somebody scrolls to them, and let go when the chat is left.
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo } from 'react';
 
 import type { Message } from '@/lib/api.types';
 import { api } from '@/lib/backend';
+import { addOlderMessages, keepNewestMessages, loadMessages, MESSAGES_PAGE } from '@/lib/cache';
 import { errorCode } from '@/lib/errors';
 import { offlineKeys } from '@/lib/offlineQueue';
+import { retryIfRetryable } from '@/lib/query';
 import { queryKeys } from '@/lib/queryKeys';
 import { useRealtimeState } from '@/lib/realtime';
 
 import type { UnsentMessage } from './chatList';
 import type { SendMessageVariables } from './offline';
 
-const PAGE = 50;
+const NONE: Message[] = [];
 
 export function useMessages(conversationId: string, enabled: boolean) {
+  const client = useQueryClient();
   const realtime = useRealtimeState();
-  const query = useInfiniteQuery({
+  const read = (before?: number) => api.getMessages(conversationId, { before_id: before, limit: MESSAGES_PAGE });
+  const query = useQuery({
     queryKey: queryKeys.messages(conversationId),
-    // `?? undefined`: the persisted cache restores the first page's param as null (JSON), and
-    // before_id null would ask the server for id < null (400 22P02).
-    queryFn: ({ pageParam }) => api.listMessages(conversationId, { before_id: pageParam ?? undefined, limit: PAGE }),
-    initialPageParam: undefined as number | undefined,
-    // A page can hold more than PAGE: new messages are put into the first one as they come.
-    getNextPageParam: (last: Message[]) => (last.length >= PAGE ? last[last.length - 1]?.id : undefined),
+    queryFn: () => loadMessages(client, conversationId, read),
     // Without a live message channel, poll so the chat never depends on Realtime alone.
     refetchInterval: realtime.status === 'live' ? false : 10000,
     enabled,
   });
+  const older = useMutation({
+    mutationFn: (before: number) => read(before),
+    retry: retryIfRetryable(2),
+    gcTime: 0,
+    onSuccess: (page, before) => addOlderMessages(client, conversationId, before, page),
+  });
+  // After useQuery: when this runs, its own look at the chat is over.
+  useEffect(() => () => keepNewestMessages(client, conversationId), [client, conversationId]);
 
   const unsent = useUnsentMessages();
   const local = useMemo(() => unsent.filter((m) => m.conversationId === conversationId), [unsent, conversationId]);
+  const stored = query.data?.list ?? NONE;
+  const last = stored.at(-1);
+  const hasOlder = Boolean(query.data?.older && last);
 
   return {
     query,
     /** The server's messages, newest first. */
-    stored: useMemo(() => query.data?.pages.flat() ?? [], [query.data]),
+    stored,
     /** Mine that wait, are on their way or failed. */
     local,
+    hasOlder,
+    loadingOlder: older.isPending,
+    loadOlder: () => {
+      if (hasOlder && last && !older.isPending) older.mutate(last.id);
+    },
   };
 }
 

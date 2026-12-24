@@ -4,8 +4,8 @@ import { PersonPage } from './PersonPage';
 import { usePerson } from './usePerson';
 
 /**
- * Someone I met. Route: app/person/[id].tsx, over the tabs. "Message" is the filled button, with
- * "Ask Sam for help" beside it. An introduced contact's id goes on to /intro/<id>.
+ * Someone I met. Route: app/person/[id].tsx, over the tabs. "Ask for help" is the
+ * filled button, with "Message" on its left. An introduced contact's id goes on to /intro/<id>.
  */
 export function PersonScreen() {
   const { id } = useLocalSearchParams<{ id: string | string[] }>();

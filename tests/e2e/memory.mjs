@@ -7,13 +7,16 @@
 // Priya) and world memempty (nobody has met anybody).
 //
 // people   The months, "Introduced to you", search over names, tags and notes, and the empty list.
-// person   Sam's page: its headings, Message as the filled button, the ask beside it on one line, the
-//          story.
+// person   Sam's page: its headings, one left edge, "Ask for help" as the filled button beside Message
+//          and as wide, the story. Once asked, it says so and Message is the filled one;
+//          after it, one line says when I may ask again.
 // note     A line is saved, is there after a reload, stands under the name in People, and never
-//          reaches Sam: not on his screen and not in anything his browser received.
+//          reaches Sam: not on his screen and not in anything his browser received. Back, another
+//          screen, Escape and a tab that is left save it too; only Cancel throws it away.
 // offline  A line written without a network shows at once, survives closing the app, and is on
 //          the server once the network is back. Written twice, only the last one is sent. The
-//          app opened again without a network still shows it, on the page and in a search.
+//          app opened again without a network still shows it, on the page and in a search. "Saved"
+//          and "Kept on this phone" never show together.
 // trouble  A slow server never holds up "Saved". When the page itself cannot load, the person is
 //          drawn from the list and a line being written stays.
 // again    Sam and Agrim meet again: the open page gets the new line by itself.
@@ -22,6 +25,7 @@
 // first    FirstNote (from the gallery) in a popup at 320x568 and above a keyboard: closed and
 //          without focus until tapped, "Say hello" always in view, the same place for the next
 //          person in one tap, and never the words of the line on the screen afterwards.
+// link     Two people who connected by a link: the story says so, and nothing of having met.
 // look     Screenshots at 390x844 and 320x568, light and dark, and with 200% text; nothing may
 //          stick out sideways, and the two buttons keep one line.
 //
@@ -66,24 +70,45 @@ const saved = async (name) => (await contacts()).find((c) => c.first_name === na
 
 const row = (name) => agrim.role('button', new RegExp(`^${name}\\b`), { exact: false });
 const names = () => page.locator('[aria-label]').filter({ visible: true }).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
-const slip = (p = page) => p.getByRole('button', { name: /^Your private note\./ }).filter({ visible: true });
-const field = (p = page) => p.getByLabel('Your private note', { exact: true }).filter({ visible: true });
+const slip = (p = page) => p.getByRole('button', { name: /^Your private line\./ }).filter({ visible: true });
+const field = (p = page) => p.getByLabel('Your private line', { exact: true }).filter({ visible: true });
 const openPeople = () => agrim.goto('/network/people', { ready: () => agrim.seen('People') });
 const openPerson = (name, route = 'person') => agrim.goto(`/${route}/${id[name]}`, { ready: () => agrim.seen('Your story') });
+/** The buttons at the foot, from the left. `dark`: the filled one, in the light scheme. */
+const foot = () =>
+  page.evaluate(() => {
+    const shown = [...document.querySelectorAll('button')].filter((b) => b.offsetParent);
+    const row = shown.find((b) => b.innerText.trim() === 'Message')?.getBoundingClientRect();
+    const list = shown.filter((b) => row && Math.abs(b.getBoundingClientRect().top - row.top) < 2);
+    return list
+      .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
+      .map((b) => {
+        const fill = getComputedStyle(b).backgroundColor;
+        return { label: b.innerText.trim(), name: b.getAttribute('aria-label') ?? b.innerText.trim(), width: b.getBoundingClientRect().width, fill, dark: fill !== 'rgba(0, 0, 0, 0)' && Number(fill.match(/\d+/)?.[0]) < 100 };
+      });
+  });
 const heading = (name) => page.getByRole('heading', { name, exact: true }).filter({ visible: true }).count();
 const wide = (p) => p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 async function write(words) {
   await agrim.tap(slip(), 'the private line');
   await field().fill(words);
-  await agrim.tap(agrim.button('Save your note'), 'Save');
+  await agrim.tap(agrim.button('Save your private line'), 'Save');
 }
 
 await R.check('person: what Sam can help with, one filled button, our story', async () => {
   await openPerson('Sam');
   expect(await heading('Come to Sam for'), 'no heading "Come to Sam for"');
   expect(await heading('Your story'), 'no heading "Your story"');
-  expect(await agrim.button('Message').count(), 'no Message');
-  expect((await agrim.button('Ask Sam for help').count()) || (await agrim.role('button', /^Ask(ed)? Sam/).count()), 'no way to ask');
+  const [message, ask] = await foot();
+  expect(message.label === 'Message' && ask.label === 'Ask for help' && ask.name === 'Ask Sam for help', JSON.stringify([message, ask]));
+  expect(ask.fill !== message.fill && ask.dark, `the filled one is not the ask: ${message.fill}, ${ask.fill}`);
+  expect(Math.abs(ask.width - message.width) <= 1, `${message.width} and ${ask.width} wide`);
+  const edges = await page.evaluate(() => {
+    const left = (el) => Math.round(el.getBoundingClientRect().left);
+    const heads = [...document.querySelectorAll('h1, h2')].filter((el) => el.offsetParent).map(left);
+    return [...heads, left(document.querySelector('[aria-label^="Your private line."]')), left(document.querySelector('[role=list][aria-label^="Your story"]'))];
+  });
+  expect(new Set(edges).size === 1, `left edges at ${edges}`);
   expect(await page.getByRole('listitem', { name: /^Met in person, / }).count(), 'the story does not say when we met');
   expect(await agrim.seen('Only you see this'), 'the line does not say who sees it');
   await R.shot(page, 'person-sam');
@@ -99,6 +124,44 @@ await R.check('note: saved, there after a reload, and under the name in People',
   await openPeople();
   expect(await agrim.waitSeen(NOTE), 'not in People');
   await R.shot(page, 'people-note');
+});
+
+await R.check('note: whatever ends the writing saves it, and only Cancel throws it away', async () => {
+  const start = async (words) => {
+    await agrim.tap(slip(), 'the private line');
+    await field().fill(words);
+  };
+  const kept = async (words, how) => expect(await waitFor(async () => (await saved('Kai')) === words), `${how}: the server has ${await saved('Kai')}`);
+  await openPeople();
+  await agrim.tap(row('Kai'), 'Kai');
+  await start('  Left   with Back ');
+  await agrim.tap(agrim.button('Back'), 'Back');
+  await kept('Left with Back', 'Back');
+  await agrim.tap(row('Kai'), 'Kai');
+  expect(await agrim.waitSeen('Left with Back'), 'not there on the way back');
+  await start('Thrown away');
+  await agrim.tap(agrim.button('Cancel'), 'Cancel');
+  await start('Closed with Escape');
+  await page.keyboard.press('Escape');
+  await kept('Closed with Escape', 'Escape');
+  await start('Off to the chat');
+  await agrim.tap(agrim.button('Message'), 'Message');
+  await kept('Off to the chat', 'another screen');
+  await page.goBack();
+  expect(await waitFor(async () => (await slip().count()) === 1), 'the field is still open');
+  // The tab is left with the words in the field; Cancel on the way back still takes them back.
+  const hide = (on) => page.evaluate((hidden) => {
+    for (const [key, value] of [['hidden', hidden], ['visibilityState', hidden ? 'hidden' : 'visible']]) Object.defineProperty(document, key, { value, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, on);
+  await start('Looking something up');
+  await hide(true);
+  await kept('Looking something up', 'another tab');
+  await hide(false);
+  expect((await field().inputValue()) === 'Looking something up', 'the field closed');
+  await agrim.tap(agrim.button('Cancel'), 'Cancel');
+  await kept('Off to the chat', 'Cancel');
+  await agrim.rpc('set_note', { p_contact: id.Kai, p_body: '' });
 });
 
 await R.check('note: Sam never receives it', async () => {
@@ -119,7 +182,7 @@ await R.check('people: months, then who I was introduced to', async () => {
 });
 
 await R.check('people: finds names, tags and my own words', async () => {
-  const search = page.getByLabel('Find someone by name, tag or your note about them');
+  const search = page.getByLabel('Find someone by name, tag or your private line about them');
   const found = async (words) => {
     await search.fill(words);
     await sleep(300);
@@ -130,13 +193,23 @@ await R.check('people: finds names, tags and my own words', async () => {
   expect((await found('bees')) === 'Sam', `bees: ${await found('bees')}`);
   await R.shot(page, 'people-search');
   expect((await found('zzz')) === '', 'zzz finds somebody');
-  expect(await agrim.seen('Nothing in names, tags or your notes.'), 'nothing says so');
+  expect(await agrim.seen('Nothing in names, tags or your private lines.'), 'nothing says so');
 });
 
 await R.check('offline: a line shows at once, and only the last one is sent when the network is back', async () => {
   await openPerson('Dev');
   await agrim.ctx.setOffline(true);
   await write('At the harbour');
+  const both = await page.evaluate(async (line) => {
+    const seen = new Set();
+    for (let i = 0; i < 40; i += 1) {
+      const words = document.body.innerText;
+      seen.add(`${/^Saved$/m.test(words) ? 'Saved' : ''}+${words.includes(line) ? 'Kept' : ''}`);
+      await new Promise((done) => setTimeout(done, 80));
+    }
+    return [...seen];
+  }, KEPT);
+  expect(!both.includes('Saved+Kept'), `both lines at once: ${both}`);
   expect(await agrim.waitSeen(KEPT), 'it does not say where the line is');
   await R.shot(page, 'person-dev-offline');
   await write(LATER);
@@ -175,14 +248,14 @@ await R.check('offline: opened again without a network, the line is on the page 
   away = true;
   await slip(p).click();
   await field(p).fill('Sold me a bicycle bell');
-  await p.getByRole('button', { name: 'Save your note' }).click();
+  await p.getByRole('button', { name: 'Save your private line' }).click();
   await p.getByText(KEPT).waitFor({ timeout: 15000 });
   await p.goto('about:blank');
   await open(`/person/${id.Kai}`, 'Sold me a bicycle bell');
   await R.shot(p, 'person-kai-reopened-offline');
   await open('/network/people', 'People');
-  await p.getByLabel('Find someone by name, tag or your note about them').fill('bicycle');
-  await p.getByRole('button', { name: 'Kai. Your note: Sold me a bicycle bell' }).waitFor();
+  await p.getByLabel('Find someone by name, tag or your private line about them').fill('bicycle');
+  await p.getByRole('button', { name: /^Kai\..*Your private line: Sold me a bicycle bell/ }).waitFor();
   expect((await saved('Kai')) === null, 'the server has it already');
   away = false;
   expect(await waitFor(async () => (await saved('Kai')) === 'Sold me a bicycle bell', { timeout: 45000 }), 'never sent');
@@ -249,6 +322,22 @@ await R.check('person: Message opens our chat, the ask opens its popup', async (
   await agrim.tap(agrim.button('Ask Dev for help'), 'Ask');
   expect(await waitFor(async () => (await agrim.dialogs()) === 1), 'no popup');
   await R.shot(page, 'person-ask');
+  await agrim.closePopups();
+  const sent = await agrim.rpc('create_intro_request', { p_mutual: id.Dev, p_message: 'Do you know someone who can look at my database?' });
+  expect(sent.ok, JSON.stringify(sent.body));
+  await openPerson('Dev');
+  expect(await waitFor(async () => (await foot())[1]?.label === 'Asked, waiting'), 'it does not say that he was asked');
+  const [message, asked] = await foot();
+  expect(message.dark && !asked.dark, 'Message is not the filled one now');
+  await R.shot(page, 'person-asked');
+  await agrim.tap(agrim.button('Asked, waiting for Dev'), 'Asked, waiting');
+  expect(await waitFor(async () => (await agrim.dialogs()) === 1), 'no popup with the ask');
+  await agrim.closePopups();
+  expect((await agrim.rpc('cancel_intro_request', { p_request: sent.body })).ok, 'the ask was not stopped');
+  await openPerson('Dev');
+  expect(await waitFor(async () => /^Ask again .*at /m.test(await agrim.bodyText())), 'it does not say when I may ask again');
+  expect((await foot()).map((b) => b.label).join() === 'Message', 'a button that does nothing');
+  await R.shot(page, 'person-ask-again');
 });
 
 await R.check('intro: how to connect fully, and the way to my code', async () => {
@@ -282,7 +371,7 @@ await R.check('look: both sizes, both schemes, 200% text', async () => {
       const shot = `${name}${route.replace(/[0-9a-f-]{36}/, '').replace(/\W+/g, '-').replace(/-$/, '')}`;
       await R.shot(p, shot);
       if (!route.startsWith('/network')) {
-        const foot = route.startsWith('/person') ? ['Message', 'Ask Sam for help'] : ['Open group chat', 'Show my code'];
+        const foot = route.startsWith('/person') ? ['Message', 'Ask Sam for help'] : ['Show my code', 'Open group chat'];
         for (const label of scale === 1 ? foot : []) {
           const box = await p.getByRole('button', { name: label, exact: true }).filter({ visible: true }).boundingBox();
           expect(box?.height <= 57, `${name}: "${label}" takes two lines`);
@@ -299,7 +388,7 @@ await R.check('first: never in the way of "Say hello", and the next person in on
   const ctx = await browser.newContext({ storageState: await agrim.ctx.storageState(), viewport: { width: 320, height: 568 } });
   const p = await ctx.newPage();
   const inView = async (label) => {
-    const box = await p.getByRole('dialog').getByRole('button', { name: label, exact: true }).boundingBox();
+    const box = await p.getByRole('dialog').getByRole('button', { name: label, ...(typeof label === 'string' && { exact: true }) }).boundingBox();
     return box && box.y >= 0 && box.y + box.height <= p.viewportSize().height;
   };
   const open = async (name) => {
@@ -315,7 +404,7 @@ await R.check('first: never in the way of "Say hello", and the next person in on
   await p.getByRole('dialog').getByRole('button', { name: /^Where did you meet/ }).click();
   await p.setViewportSize({ width: 320, height: 300 });
   await sleep(500);
-  expect((await inView('Say hello')) && (await inView('Save your note')), 'a button is under the keyboard');
+  expect((await inView('Say hello')) && (await inView(/^Save your (note|private line)$/)), 'a button is under the keyboard');
   await R.shot(p, 'first-open-keyboard');
   await p.keyboard.type('Harbour market, she sold me a lamp');
   await p.keyboard.press('Enter');
@@ -364,6 +453,22 @@ await R.check('people: with nobody in it, the way to my code', async () => {
   await p.tap(p.button('Show my code'), 'Show my code');
   expect(await waitFor(() => p.path() === '/meet'), `at ${p.path()}`);
   await p.close();
+});
+
+await R.check('link: two people who connected by a link did not "meet in person"', async () => {
+  const [me, she] = [await person('Agrim', 'memempty'), await person('Priya', 'memempty')];
+  const { token } = (await me.rpc('create_qr_token')).body;
+  const claim = await she.rpc('claim_qr_token', { p_token: token });
+  const asked = await she.rpc('ask_to_connect', { p_claim: claim.body.claim });
+  expect(asked.ok, JSON.stringify([claim.body, asked.body]));
+  const [waiting] = (await me.rpc('get_link_asks')).body;
+  expect((await me.rpc('answer_link_ask', { p_id: waiting.id, p_accept: true })).ok, 'the yes was refused');
+  const [priya] = (await me.rpc('get_network')).body;
+  await me.goto(`/person/${priya.id}`, { ready: () => me.seen('Your story') });
+  expect(await waitFor(() => me.page.getByRole('listitem', { name: 'Connected by link, Today' }).count()), 'no "Connected by link, Today"');
+  expect(!(await me.seen('Met in person')), 'it says that they met in person');
+  await R.shot(me.page, 'person-link');
+  await Promise.all([me.close(), she.close()]);
 });
 
 const problems = [agrim, sam].flatMap((p) => p.logs).filter((line) => /pageerror/.test(line));

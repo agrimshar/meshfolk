@@ -1,10 +1,10 @@
 import { memo, useState } from 'react';
-import { Platform, StyleSheet, View, type PointerEvent } from 'react-native';
+import { Platform, StyleSheet, View, type PointerEvent, type ViewStyle } from 'react-native';
 
 import { Bubble, DateDivider, Icon, icons, NotSentNotice, ReadReceipt, SystemLine, Touchable, type BubbleAction } from '@/components';
+import { clockLabel } from '@/lib/clock';
 import { useTheme } from '@/theme';
 
-import { clockLabel } from './clock';
 import { chatCopy } from './model';
 import { messageMenuLabel, spokenAuthor, type BubbleItemVM, type ThreadRowVM } from './thread';
 
@@ -39,6 +39,24 @@ export const MENU_BUTTON_ID = 'message-options';
 
 const web = Platform.OS === 'web';
 
+/** Web: air under a row for what is drawn around a bubble, a focus ring above all. */
+const RING_ROOM = 4;
+
+/**
+ * Web: a row out of view is neither laid out nor painted, and counts as one line high until it was
+ * seen. A row that may be skipped cuts what leaves its box, so its box goes to the edges of the
+ * page and a little under the row.
+ */
+const skippedOutOfView = (padX: number) =>
+  ({
+    contentVisibility: 'auto',
+    containIntrinsicSize: 'auto 60px',
+    marginHorizontal: -padX,
+    paddingHorizontal: padX,
+    marginBottom: -RING_ROOM,
+    paddingBottom: RING_ROOM,
+  }) as unknown as ViewStyle;
+
 /**
  * One row of the thread: the day that starts here, then a system line, or a bubble with its
  * "..." button, its time when it was pressed, its read line and its "Not sent" line.
@@ -54,7 +72,7 @@ export const ThreadMessage = memo(function ThreadMessage({ row, actions, open, t
   const { item, day, position } = row;
   const joins = position === 'middle' || position === 'last';
   return (
-    <View style={{ paddingTop: theme.space[joins ? 1 : 3] }}>
+    <View style={[web ? skippedOutOfView(theme.space[4]) : null, { paddingTop: theme.space[joins ? 1 : 3] }]}>
       {day ? <DateDivider label={day} /> : null}
       {item.type === 'system' ? (
         <SystemLine text={item.text} />

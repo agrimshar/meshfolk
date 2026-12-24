@@ -276,7 +276,7 @@ function SearchPanel() {
       />
       <Row>
         {search.through.map((row) => (
-          <Btn key={row.key} id={`ask-${row.title}`} label={row.askLabel} onPress={() => setTarget(row.askTarget)} />
+          <Btn key={row.key} id={`ask-${row.mutual.firstName}`} label={`Ask ${row.mutual.firstName}`} onPress={() => setTarget(row.askTarget)} />
         ))}
         {search.direct.map((row) => (
           <Btn key={row.id} id={`message-${row.firstName}`} label={`Message ${row.firstName}`} onPress={() => search.message(row.id)} />
@@ -288,7 +288,7 @@ function SearchPanel() {
 }
 
 function AskPanel({ target, onClose }: { target: AskTarget; onClose: () => void }) {
-  const ask = useAskPopup(target, { onClose });
+  const ask = useAskPopup(target, { visible: true, onClose });
   // The speech object holds functions and a copy table: dump only what a test reads of it.
   const { speech, ...rest } = ask;
   return (
@@ -465,7 +465,7 @@ function PersonPanel({ id }: { id: string }) {
       <Dump id="person" value={person} />
       <Dump id="person-block" value={{ pending: block.pending, error: block.error }} />
       <Row>
-        <Btn id="person-message" label="Message" onPress={person.primary?.onPress} />
+        <Btn id="person-message" label="Message" onPress={person.actions.find((a) => a.label === 'Message')?.onPress} />
         <Btn id="person-ask" label="Ask" onPress={person.askTarget ? () => setAsk(person.askTarget) : undefined} />
         <Btn id="person-block-confirm" label="Block" onPress={person.safetyPerson ? block.confirm : undefined} />
         <Btn id="person-retry" label="retry" onPress={person.retry} />
@@ -491,7 +491,7 @@ function IntroPanel({ id }: { id: string }) {
   return (
     <Section title={`Introduced ${id}`}>
       <Dump id="intro" value={contact} />
-      <Btn id="intro-open-chat" label="Open group chat" onPress={contact.primary?.onPress} />
+      <Btn id="intro-open-chat" label="Open group chat" onPress={contact.actions.find((a) => a.look === 'filled')?.onPress} />
     </Section>
   );
 }

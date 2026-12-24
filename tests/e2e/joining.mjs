@@ -6,7 +6,9 @@
 //        scan    Jon opens Olga's code signed out. Only a first name stands before "Connect";
 //                counts his taps, keys and seconds (before: 11 taps, 97 keys, 50 s). The sentence
 //                and the tags come after, then the search hint. Nothing is asked twice.
-//        errors  Every button that cannot go on says why; a wrong password; offline.
+//        errors  Every button that cannot go on says why; a wrong password, with both ways out; a
+//                slip in the address; offline.
+//        account "Use another account" on the name step: a scanned code, the name and the monster stay.
 //        forgot  "Forgot password?" with the code from the email.
 //        confirm The server asks for a confirmed address (as hosted may), with the emails of
 //                supabase/templates: Mia scans a code, types the code from her email, and still
@@ -22,8 +24,9 @@ import path from 'node:path';
 
 import { chromium } from 'playwright';
 
+import { lookOf, lookWords } from '../../src/lib/look.ts';
 import { defaultOutDir, parseArgs, readEnv, repoRoot } from './lib/env.mjs';
-import { createAccount, readLiveCode, signIn, skipTour, tab, tickAdult, tourDoneAt } from './lib/flows.mjs';
+import { createAccount, emailSignInForm, readLiveCode, signIn, skipTour, tab, tickAdult, tourDoneAt } from './lib/flows.mjs';
 import { Person, sleep, waitFor } from './lib/person.mjs';
 import { createReport, expect } from './lib/report.mjs';
 
@@ -69,7 +72,7 @@ async function mailCode(to, after) {
 }
 
 let olga;
-if (part('first') || part('scan') || part('confirm')) {
+if (part('first') || part('scan') || part('account') || part('confirm')) {
   olga = await person('Olga');
   await R.check('Olga joins alone: 18, email, a name and a monster, topics, tags', async () => {
     await olga.goto('/', { ready: () => olga.seen('Continue with email') });
@@ -78,7 +81,7 @@ if (part('first') || part('scan') || part('confirm')) {
     const before = await monster.getAttribute('aria-label');
     await olga.tap(monster, 'another monster');
     expect((await monster.getAttribute('aria-label')) !== before, 'the monster did not change');
-    const face = Number(/(\d) of 8/.exec(await monster.getAttribute('aria-label'))[1]) - 1;
+    const shown = await monster.getAttribute('aria-label');
     expect((await olga.role('checkbox', "I'm 18 or older").count()) === 0, 'asked for 18 twice');
     await olga.fill('First name', '  Olga ');
     await olga.tap(olga.button('Continue'));
@@ -95,9 +98,9 @@ if (part('first') || part('scan') || part('confirm')) {
     await olga.tap(olga.button('Looks right'));
     expect(await at(olga, '/meet'), `at ${olga.path()}`);
     const me = (await olga.rpc('get_my_profile')).body;
-    expect(me.first_name === 'Olga' && me.avatar === face && me.adult_confirmed_at, JSON.stringify(me));
+    expect(me.first_name === 'Olga' && shown === `Another monster. Now: ${lookWords(lookOf(me.avatar, me.wears))}` && me.adult_confirmed_at, JSON.stringify(me));
     expect(me.tags.join() === 'cooking,fixing-things,hiring' && me.ai_enabled === null, JSON.stringify(me));
-    return `${me.bio} ${me.tags.join(', ')}, monster ${face + 1}`;
+    return `${me.bio} ${me.tags.join(', ')}, ${shown.slice(22)}`;
   });
   await R.check('two hints on Meet, once, and never again after a reload', async () => {
     expect(await waitFor(() => card(olga).count()), 'no hint');
@@ -221,13 +224,59 @@ if (part('scan')) {
   });
 }
 
+if (part('account')) {
+  const inputs = async (p) => ({
+    name: await p.page.getByLabel('First name', { exact: true }).inputValue(),
+    face: await p.page.getByRole('button', { name: /^Another monster/ }).getAttribute('aria-label'),
+  });
+  await R.check('"Use another account" after a scan: back to the page of the code, and the code, the name, the monster and the tick stay', async () => {
+    await olga.goto('/meet');
+    await sleep(1500);
+    await olga.closePopups();
+    const { token } = await readLiveCode(olga, { minLeft: 30 });
+    const uli = await person('Uli');
+    await uli.goto(`/c/${token}`, { ready: () => uli.seen('Continue with email') });
+    await createAccount(uli);
+    await uli.fill('First name', 'Uli');
+    await uli.tap(uli.page.getByRole('button', { name: /^Another monster/ }), 'another monster');
+    const typed = await inputs(uli);
+    await uli.tap(uli.button('Use another account'));
+    expect(await waitFor(() => uli.path() === `/c/${token}`), `at ${uli.path()}`);
+    expect(await uli.waitSeen('Continue with email'), await uli.bodyText());
+    expect(!(await uli.page.evaluate(() => Object.keys(localStorage).some((k) => /auth-token/.test(k)))), 'still signed in');
+    await R.shot(uli.page, 'another-account');
+    // The tick is there still (createAccount would tick it again).
+    expect(await uli.role('checkbox', "I'm 18 or older").first().isChecked(), 'the tick is gone');
+    uli.email = `joining-${stamp}.uli2@meshfolk.test`;
+    await createAccount(uli);
+    const kept = await inputs(uli);
+    expect(JSON.stringify(kept) === JSON.stringify(typed), `${JSON.stringify(typed)} became ${JSON.stringify(kept)}`);
+    await uli.tap(uli.button('Continue'));
+    expect(await waitFor(() => uli.path() === `/c/${token}`), `at ${uli.path()}`);
+    expect(await waitFor(() => uli.button('Connect').count()), 'no Connect');
+  });
+  await R.check('without a code it goes to Sign in, and Back does not open the steps', async () => {
+    const ulf = await person('Ulf');
+    await ulf.goto('/', { ready: () => ulf.seen('Continue with email') });
+    await createAccount(ulf);
+    await ulf.fill('First name', 'Ulf');
+    await ulf.tap(ulf.button('Use another account'));
+    expect(await at(ulf, '/sign-in'), `at ${ulf.path()}`);
+    await ulf.page.goBack();
+    await sleep(1000);
+    expect(ulf.path() !== '/name', `Back opens ${ulf.path()}`);
+  });
+}
+
 if (part('errors')) {
   const eve = await person('Eve');
   await R.check('no dead button: each says what is missing, in its own words', async () => {
     await eve.goto('/', { ready: () => eve.seen('Continue with email') });
     await eve.tap(eve.button('Continue with Google'));
-    expect(await eve.waitSeen('Tick this first. meshfolk is for people of 18 and older.'), 'Google without the tick says nothing');
+    expect(await eve.waitSeen('Tick this first. meshfolk is for people who are 18 or older.'), 'Google without the tick says nothing');
     await eve.tap(eve.button('Continue with email'));
+    expect(await eve.waitSeen('Create your account'), 'a phone that nobody used does not open on making an account');
+    await eve.tap(eve.button('Have an account? Sign in'));
     await eve.waitSeen('Sign in with email');
     await eve.tap(eve.button('Sign in'));
     expect((await eve.waitSeen('Enter your email.')) && (await eve.seen('Enter your password.')), 'empty form');
@@ -235,7 +284,7 @@ if (part('errors')) {
     await eve.fill('Email', eve.email);
     await eve.fill('Password', 'short');
     await eve.tap(eve.button('Create account'));
-    expect((await eve.waitSeen('Use at least 8 characters.')) && (await eve.seen('Tick this first. meshfolk is for people of 18 and older.')), 'short password and no tick');
+    expect((await eve.waitSeen('Use at least 8 characters.')) && (await eve.seen('Tick this first. meshfolk is for people who are 18 or older.')), 'short password and no tick');
     const password = eve.page.getByLabel('Password', { exact: true });
     await eve.tap(eve.button('Show password'));
     expect((await password.getAttribute('type')) !== 'password' && (await password.getAttribute('autocomplete')) === 'new-password', 'show password');
@@ -256,23 +305,60 @@ if (part('errors')) {
     expect(await at(eve, '/sentence'), `at ${eve.path()}`);
     await eve.tap(eve.button('Continue'));
     expect(await eve.waitSeen('Tap one or two, or write a sentence.'), 'nothing to go on');
+    expect(await eve.seen('It waits in Your profile.'), 'Later does not say where it waits');
     await eve.tap(eve.button('Later'));
     expect(await at(eve, '/meet'), `Later goes to ${eve.path()}`);
+    // Kept for useAboutAgain: asked once more, another day.
+    const later = await eve.page.evaluate(() => JSON.parse(localStorage.getItem('meshfolk-local:about-later') ?? 'null'));
+    expect(later?.at > 0 && later.shown === null && !later.over, JSON.stringify(later));
   });
-  await R.check('a new sign-in goes to the steps no more; a wrong password reads the same as an unknown address', async () => {
+  await R.check('a new sign-in goes to the steps no more; a wrong password reads the same as an unknown address, with both ways out under it', async () => {
     await eve.goto('/meet', { ready: () => eve.seen('Scan') });
     await sleep(1500);
     expect(eve.path() === '/meet', `at ${eve.path()}`);
     const other = await person('Eve2');
     await other.goto('/', { ready: () => other.seen('Continue with email') });
     await other.tap(other.button('Continue with email'));
+    await emailSignInForm(other);
     for (const email of [eve.email, `nobody-${stamp}@meshfolk.test`]) {
       await other.fill('Email', email);
       await other.fill('Password', 'not this one');
       await other.tap(other.button('Sign in'));
       expect(await other.waitSeen("That email and password don't match."), email);
+      expect((await other.button('New here? Create an account').count()) === 1 && (await other.seen('Forgot password?')), 'the two ways out');
+      expect(await waitFor(async () => (await focused(other)) === 'Password'), `focus on ${await focused(other)}`);
       await other.fill('Password', 'x');
     }
+    await R.shot(other.page, 'mismatch');
+    await other.tap(other.button('New here? Create an account'));
+    const kept = await other.page.getByLabel('Password', { exact: true }).inputValue();
+    expect((await other.waitSeen('Create your account')) && kept === 'x', `the password is gone: "${kept}"`);
+  });
+  await R.check('a slip in the address is asked about once, and never stands in the way', async () => {
+    const sam = await person('Slip');
+    await sam.goto('/', { ready: () => sam.seen('Continue with email') });
+    await tickAdult(sam);
+    await sam.tap(sam.button('Continue with email'));
+    await sam.fill('Email', `slip-${stamp}@gmial.com`);
+    await sam.fill('Password', 'short');
+    await sam.tap(sam.button('Create account'));
+    expect(await sam.waitSeen('Did you mean gmail.com?'), 'not asked');
+    await R.shot(sam.page, 'slip');
+    await sam.tap(sam.button('Did you mean gmail.com?'));
+    const email = await sam.page.getByLabel('Email', { exact: true }).inputValue();
+    expect(email === `slip-${stamp}@gmail.com` && (await sam.waitGone('Did you mean gmail.com?')), email);
+    // The same slip again: the second press sends it as it is (to nobody: the answer is ours).
+    let sent = null;
+    await sam.ctx.route('**/auth/v1/signup**', (route) => {
+      sent = route.request().postDataJSON().email;
+      return route.fulfill({ status: 429, headers: { 'access-control-allow-origin': '*' }, json: { code: 429, error_code: 'over_request_rate_limit', msg: 'Too many' } });
+    });
+    await sam.fill('Email', `slip-${stamp}@gmial.com`);
+    await sam.fill('Password', sam.password);
+    await sam.tap(sam.button('Create account'));
+    await sam.waitSeen('Did you mean gmail.com?');
+    if (!sent) await sam.tap(sam.button('Create account'));
+    expect(await waitFor(() => sent === `slip-${stamp}@gmial.com`), `sent ${sent}`);
   });
 }
 
@@ -284,6 +370,7 @@ if (part('forgot')) {
     const again = await person('Ada2');
     await again.goto('/', { ready: () => again.seen('Continue with email') });
     await again.tap(again.button('Continue with email'));
+    await emailSignInForm(again);
     await again.fill('Email', ada.email);
     await again.tap(again.button('Forgot password?'));
     expect((await again.page.getByLabel('Email', { exact: true }).inputValue()) === ada.email, 'the address is asked for again');
@@ -315,7 +402,8 @@ if (part('forgot')) {
     await ned.ctx.route('**/auth/v1/recover**', (route) =>
       route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' }, json: { code: 500, error_code: 'unexpected_failure', msg: 'Error sending recovery email' } }),
     );
-    await ned.goto('/email', { ready: () => ned.seen('Forgot password?') });
+    await ned.goto('/email', { ready: () => ned.seen('Create your account') });
+    await emailSignInForm(ned);
     await ned.tap(ned.button('Forgot password?'));
     await ned.fill('Email', ned.email);
     await ned.tap(ned.button('Email me a code'));
@@ -386,7 +474,8 @@ if (part('confirm')) {
       const mia = await person('Mia2');
       mia.email = `joining-${stamp}.mia@meshfolk.test`;
       await viaAuth(mia);
-      await mia.goto('/email', { ready: () => mia.seen('Forgot password?') });
+      await mia.goto('/email', { ready: () => mia.seen('Create your account') });
+      await emailSignInForm(mia);
       await mia.tap(mia.button('Forgot password?'));
       await mia.fill('Email', mia.email);
       const asked = Date.now() - 1000;
@@ -486,9 +575,6 @@ if (part('keys')) {
     await keyboard.press('Space');
     await tabTo('Continue with email');
     await keyboard.press('Enter');
-    await kim.waitSeen('Sign in with email');
-    await tabTo('New here? Create an account');
-    await keyboard.press('Enter');
     await kim.waitSeen('Create your account');
     expect(await waitFor(async () => (await focused(kim)) === 'Email'), `focus on ${await focused(kim)}`);
     await keyboard.type(kim.email);
@@ -546,7 +632,7 @@ if (part('shots')) {
       await shot('sign-in');
       await tickAdult(p);
       await p.tap(p.button('Continue with email'));
-      await p.waitSeen('Sign in with email');
+      await emailSignInForm(p);
       await shot('email-sign-in');
       await p.tap(p.button('Forgot password?'));
       await p.waitSeen('Set a new password');

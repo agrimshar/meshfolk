@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 
-import { Button, heading, icons, IconButton, ListRow, ListSection, Screen, StatusText, Text } from '@/components';
+import { Button, heading, ListRow, ListSection, Screen, ScreenHeader, StatusText, Text } from '@/components';
 import { nav, routes } from '@/lib/nav';
 import { useTheme } from '@/theme';
 
@@ -12,22 +12,17 @@ import { aiCopy } from './model';
  * AI helper. Route: app/settings/ai.tsx (/settings/ai), from Settings. One switch, and under it what
  * is sent, what never is and who gets it, so the choice can be made on this page.
  *
- * Built like the pages of words (LegalPageView): <Screen top 56, padX 24>, glass Back that stays,
- * the title in `display`, headings in `heading`, 32px between parts. The switch is the one box.
+ * <Screen top 56, padX 16, bottom 0>: glass Back and the serif title where Settings has them, then
+ * everything 24px in, headings in `heading`, 32px between parts. The switch is the one box.
  */
 export function AiHelperScreen() {
   const { space } = useTheme();
   const m = useAiHelper();
   return (
-    <Screen top={56} bottom={0} padX={24}>
-      <View style={{ flexDirection: 'row' }}>
-        <IconButton icon={icons.back} accessibilityLabel={aiCopy.back} onPress={() => nav.back(routes.settings)} />
-      </View>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: space[10] }} showsVerticalScrollIndicator={false}>
-        <Text variant="display" accessibilityRole="header" style={{ marginTop: space[6] }}>
-          {aiCopy.title}
-        </Text>
-        <Text variant="body" style={{ marginTop: space[3], marginBottom: space[5] }}>
+    <Screen top={56} bottom={0} padX={16}>
+      <ScreenHeader kind="back-title" title={aiCopy.title} titleVariant="screenTitle" backLabel={aiCopy.back} onBack={() => nav.back(routes.settings)} />
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: space[2], paddingBottom: space[10] }} showsVerticalScrollIndicator={false}>
+        <Text variant="body" style={{ marginTop: space[4], marginBottom: space[5] }}>
           {aiCopy.lead}
         </Text>
         <ListSection footer={aiCopy.without}>

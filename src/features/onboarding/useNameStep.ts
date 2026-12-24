@@ -7,25 +7,27 @@ import { adultStore, useAdultMissing } from '@/features/auth/adult';
 import { firstNameFrom, signInCopy } from '@/features/auth/model';
 import { applePrefillStore } from '@/features/auth/prefill';
 import { useSession } from '@/features/auth/session';
-import { signOut } from '@/features/auth/signIn';
 import { useClaimWaiting } from '@/features/auth/waitingClaim';
 import { nameProblem } from '@/features/profile/model';
 import { api } from '@/lib/backend';
 import { errorText } from '@/lib/errors';
 import { tidy } from '@/lib/format';
 import { useIsOnline } from '@/lib/online';
+import { lookFromId, lookWords, nextLook } from '@/lib/look';
 import { queryKeys } from '@/lib/queryKeys';
 import { useStore } from '@/lib/store';
 
 import { aboutStore, onboardingDraft } from './about';
-import { FACES, MAX_FIRST_NAME, capFirstName, faceOf, onboardingCopy } from './model';
+import { leaveForAnotherAccount } from './anotherAccount';
+import { MAX_FIRST_NAME, capFirstName, onboardingCopy } from './model';
 
 /**
  * `face` and `nextFace()`; the field (`value`, `setValue`, `fieldError` in place of `hint`);
  * `adult`, the tick, only when Sign in did not have it; `next()`, which says what is missing
  * instead of doing nothing; `lead` and no `steps` when a scanned code waits, and `startInField`:
  * with one thing to type and someone standing there, the keyboard is up at once. `error` goes when
- * the name is changed or the phone is online again; `back()` signs out.
+ * the name is changed or the phone is online again. `another()` leaves for the ways in, with the
+ * scanned code and what was typed here (anotherAccount.ts).
  */
 export function useNameStep() {
   const { session, userId } = useSession();
@@ -38,7 +40,7 @@ export function useNameStep() {
   const [pressed, setPressed] = useState(false);
   const copy = onboardingCopy.name;
   const value = draft.firstName ?? firstNameFrom(apple, session?.user);
-  const face = draft.face ?? faceOf(userId);
+  const face = draft.face ?? lookFromId(userId);
 
   const save = useMutation({
     mutationFn: () => api.updateProfile({ first_name: tidy(value), avatar: face, adult: true }),
@@ -62,8 +64,8 @@ export function useNameStep() {
     steps: claim ? null : { step: 1, of: 3 },
     face,
     faceLabel: copy.changeFace,
-    faceSpoken: copy.face(face + 1),
-    nextFace: () => onboardingDraft.set((d) => ({ ...d, face: (face + 1) % FACES })),
+    faceSpoken: copy.face(lookWords(face)),
+    nextFace: () => onboardingDraft.set((d) => ({ ...d, face: nextLook(face) })),
     fieldLabel: copy.fieldLabel,
     value,
     setValue: (text: string) => {
@@ -91,7 +93,7 @@ export function useNameStep() {
     },
     saving: save.isPending,
     error: save.error ? errorText(save.error, 'profile') : null,
-    backLabel: onboardingCopy.back,
-    back: () => void signOut(),
+    anotherLabel: copy.another,
+    another: () => void leaveForAnotherAccount(),
   };
 }

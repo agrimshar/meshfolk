@@ -23,21 +23,24 @@ import type { LegalPageModel } from './hooks';
 import { ContentsPopup } from './popups/ContentsPopup';
 
 const web = Platform.OS === 'web';
+/** The words, under the Back that stands where it does on every screen (16px in). */
 const PAD = 24;
+const SIDES = 16;
 
 /**
  * The one layout of Terms, Privacy Policy and the help pages (not drawn in the frames; built like
- * the email screen). <Screen top 56, padX 24>: the glass Back button stays at the top, and on a
+ * the email screen). <Screen top 56, padX 16>: the glass Back button stays at the top, and on a
  * long page "On this page" (glass, small) at the other end of its row, which opens the list of
- * sections (ContentsPopup). 8px under it the page scrolls, from edge to edge: the title in
+ * sections (ContentsPopup). 8px under it the page scrolls, from edge to edge, 24px in: the title in
  * `display` (serif 34/40), "Last updated" in caption onSurfaceVariant, then the intro and each
  * section 32px apart. A page with a `scene` has that monster (112 tall) at the end of the title's
  * row, both on one ground line; from `layout.largeText` on the title needs the whole width and the
  * monster stays away. Section headings are `heading` (sans 18/26), paragraphs `body` (16/24) in
  * onSurface, 12px apart. A list is one row per item with a 6px onSurfaceVariant dot centred on the
  * first line; steps have their number there. The page's one filled button stands where the copy
- * puts it. At the foot, 40px down, a ListSection leads to the related pages. The scroll runs to
- * the bottom edge with 32px under the last row.
+ * puts it. At the foot, 40px down, a ListSection leads to the related pages; on Help another one
+ * over it copies the details for support. The scroll runs to the bottom edge with 32px under the
+ * last row.
  *
  * - The text can be selected, so that an address can be copied.
  * - Focus starts at the title, and after a pick at the heading of that section. Web: the text is a
@@ -55,14 +58,14 @@ export function LegalPageView({ m, scene }: { m: LegalPageModel; scene?: Monster
   const [picked, setPicked] = useState<string | null>(null);
 
   return (
-    <Screen top={56} bottom={0} padX={PAD}>
+    <Screen top={56} bottom={0} padX={SIDES}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[3] }}>
         <IconButton icon={icons.back} accessibilityLabel={m.backLabel} onPress={m.back} />
         {contents ? <Button variant="glass" size="sm" label={contents.label} onPress={() => setOpen(true)} style={{ flexShrink: 1 }} /> : null}
       </View>
       <ScrollView
         ref={scroll}
-        style={{ flex: 1, marginTop: space[2], marginHorizontal: -PAD, outlineColor: theme.colors.accent, outlineOffset: -2 }}
+        style={{ flex: 1, marginTop: space[2], marginHorizontal: -SIDES, outlineColor: theme.colors.accent, outlineOffset: -2 }}
         contentContainerStyle={{ paddingHorizontal: PAD, paddingBottom: space[8] }}
         showsVerticalScrollIndicator={false}
         {...(web ? { tabIndex: 0 as const, role: 'group' as const, 'aria-label': m.page.title } : null)}
@@ -94,7 +97,20 @@ export function LegalPageView({ m, scene }: { m: LegalPageModel; scene?: Monster
             onArrived={() => setPicked(null)}
           />
         ))}
-        <View style={{ marginTop: space[10] }}>
+        <View style={{ marginTop: space[10], gap: space[6] }}>
+          {m.support ? (
+            <View>
+              <ListSection footer={m.support.about}>
+                <ListRow label={m.support.label} onPress={m.support.press} />
+              </ListSection>
+              {/* No clipboard (a page without https): to select by hand. */}
+              {m.support.details ? (
+                <Text variant="caption" color="onSurfaceVariant" selectable accessibilityLiveRegion="polite" style={{ marginTop: space[3], marginHorizontal: space[4] }}>
+                  {m.support.details}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
           <ListSection>
             {m.further.map((page) => (
               <ListRow key={page.label} label={page.label} chevron onPress={page.open} />

@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
 import { joinNames } from '@/lib/format';
+import { lookOf, lookWords } from '@/lib/look';
 import { cleanTags } from '@/lib/tags';
 
 import {
   aboutMayOpen,
+  askAboutAgain,
   draftSentence,
   draftTags,
   EMPTY_DRAFT,
-  faceOf,
-  FACES,
+  laterAgain,
   MAX_SENTENCE,
   moreTags,
   onboardingCopy,
@@ -62,12 +63,11 @@ describe('the tags', () => {
 });
 
 describe('the monster', () => {
-  it('stays the same for one account and is one of the eight', () => {
-    expect(faceOf('8c1f')).toBe(faceOf('8c1f'));
-    for (const id of ['a', 'b', '8c1f-22', undefined]) expect(faceOf(id)).toBeLessThan(FACES);
-    expect(onboardingCopy.name.face(3)).toBe('Another monster. This is 3 of 8');
+  it('is spoken as what it looks like, after the words on its button', () => {
+    const spoken = onboardingCopy.name.face(lookWords(lookOf(3, 2)));
+    expect(spoken).toBe('Another monster. Now: Green, three eyes, two little fangs, in a beanie');
     // Someone who says the words on the button must hit it.
-    expect(onboardingCopy.name.face(3).startsWith(onboardingCopy.name.changeFace)).toBe(true);
+    expect(spoken.startsWith(onboardingCopy.name.changeFace)).toBe(true);
   });
 });
 
@@ -81,5 +81,38 @@ describe('when the steps after the name come up', () => {
     expect(aboutMayOpen('/meet', { askedAt: null }, now)).toBe(false);
     expect(aboutMayOpen('/meet', { askedAt: now - 60_000 }, now)).toBe(false);
     expect(aboutMayOpen('/meet', { askedAt: now - 11 * 60_000 }, now)).toBe(true);
+  });
+});
+
+describe('someone who joined to connect', () => {
+  it('is asked only once they have: a tab never opens a form in place of my code', () => {
+    for (const path of ['/network', '/meet', '/inbox']) expect(aboutMayOpen(path, null, 10_000_000, false)).toBe(false);
+    expect(aboutMayOpen('/meet', null, 10_000_000, true)).toBe(true);
+  });
+});
+
+describe('after "Later" it is asked once more, another day', () => {
+  const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
+  const later = laterAgain(null, at(1, 18));
+
+  it('not that evening, not after midnight the same night, but the next day, and on a later first visit too', () => {
+    expect(askAboutAgain(null, at(2, 9))).toBe(false);
+    expect(askAboutAgain(later, at(1, 23))).toBe(false);
+    expect(askAboutAgain(laterAgain(null, at(1, 23, 50)), at(2, 0, 10))).toBe(false);
+    expect(askAboutAgain(later, at(2, 9))).toBe(true);
+    expect(askAboutAgain(later, at(9, 9))).toBe(true);
+  });
+  it('stays for the day it showed on, and never comes back', () => {
+    const shown = { ...later, shown: at(2, 9) };
+    expect(askAboutAgain(shown, at(2, 21))).toBe(true);
+    expect(askAboutAgain(shown, at(3, 9))).toBe(false);
+  });
+  it('a second "Later" ends it, on the same day as well', () => {
+    const again = laterAgain({ ...later, shown: at(2, 9) }, at(2, 9, 5));
+    expect(askAboutAgain(again, at(2, 9, 6))).toBe(false);
+  });
+  it('names the one person met; with more it names nobody', () => {
+    expect(onboardingCopy.again.text(['Sam'])).toBe("Sam can't see what you're good at yet.");
+    expect(onboardingCopy.again.text(['Sam', 'Priya'])).toBe("The people you've met can't see what you're good at yet.");
   });
 });

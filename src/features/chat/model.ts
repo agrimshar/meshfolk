@@ -68,6 +68,17 @@ export const chatCopy = {
   },
 } as const;
 
+/**
+ * In place of a chat that was here and is gone: its other person, or everybody else in it, deleted
+ * their account. It says what that means for this chat and not why.
+ */
+export function goneLine(detail: Pick<ChatDetail, 'kind' | 'members'>): string {
+  const [other] = detail.members;
+  return detail.kind === 'direct' && other
+    ? `Your chat with ${other.first_name} is gone. New messages can't be sent there.`
+    : 'This chat is gone. Nobody else is in it any more.';
+}
+
 /** Delete chat confirm (F14), word for word from the handoff. */
 export function deleteChatCopy(name: string) {
   return {
@@ -275,12 +286,12 @@ export function personMenu(person: Pick<ChatMember, 'first_name' | 'kind'>, bloc
 
 /** The Block confirm for somebody who is not in my network: there is nothing to leave. */
 export function blockApartBody(name: string): string {
-  return `${name} can't message you or ask you for introductions, and won't see you in search. ${name} isn't told. You can unblock in Settings.`;
+  return `${name} can't message you or ask you for help, and won't see you in search. ${name} isn't told. You can unblock in Settings.`;
 }
 
 /** The Block confirm in a group chat: we may never have been connected, and the chat goes on. */
 export function blockHereBody(name: string): string {
-  return `This chat goes on, but you and ${name} won't see each other's messages. ${name} can't ask you for introductions, and won't see you in search. ${name} isn't told. You can unblock in Settings.`;
+  return `This chat goes on, but you and ${name} won't see each other's messages. ${name} can't ask you for help, and won't see you in search. ${name} isn't told. You can unblock in Settings.`;
 }
 
 /** After a block in a group chat: the chat goes on, and this is what changed in it. */

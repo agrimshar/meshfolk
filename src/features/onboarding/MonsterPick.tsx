@@ -13,8 +13,8 @@ const BLOB = { width: 248, height: 168 };
 const SHORT_BLOB = { width: 152, height: 88 };
 
 /**
- * The monster a person gets, large on its hatched blob, and one tap shows another: the eight faces
- * in turn. A new one hops in; with Reduce Motion it is just there. Everything is one button. On a
+ * The monster a person gets, large on its hatched blob, and one tap shows another: the next face
+ * with another thing on, 80 looks before one comes back. A new one hops in; with Reduce Motion it is just there. Everything is one button. On a
  * short window with large text it stands small beside its label, so the field is in sight.
  */
 export function MonsterPick({ face, label, spoken, onNext }: { face: number; label: string; spoken: string; onNext: () => void }) {

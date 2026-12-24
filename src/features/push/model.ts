@@ -4,7 +4,7 @@ import { isSignedInPath, routes } from '@/lib/routes';
 /** Our card, before the system asks. Once per phone, after the first connection or the first ask. */
 export const askCopy = {
   title: 'Hear when you are needed',
-  body: 'We tell you when someone asks for an introduction, says yes or writes to you. A lock screen never shows a name or a message.',
+  body: 'We tell you when someone asks for your help, says yes or writes to you. A lock screen never shows a name or a message.',
   yes: 'Turn on notifications',
   no: 'Not now',
 } as const;

@@ -14,8 +14,8 @@
 //        connections and auth.users rows are gone.
 //   F19  Sam's page: Message is the filled button and "Ask Sam for help" stands beside it, while
 //        Sam can introduce Agrim. The seed's
-//        accepted ask to Sam is dated "11:41", so from 12:46 to 23:41 Sam's button is F24's
-//        disabled "Ask again at" pill: the check follows get_ask_status(). Dev's profile
+//        accepted ask to Sam is dated "11:41", so from 12:46 to 23:41 F24's line
+//        "Ask again at" stands in its place: the check follows get_ask_status(). Dev's profile
 //        (never asked) offers the ask at any hour.
 //   F14  The direct header opens Sam's profile; the direct menu in the handoff's order;
 //        Mute, then Unmute; View profile; the group header and the first item of the group menu
@@ -143,7 +143,12 @@ async function call(token, method, route, body) {
 const rpc = (who, fn, a = {}) => call(who.token, 'POST', `/rest/v1/rpc/${fn}`, a);
 const messagesOf = (who, conversation) =>
   call(who.token, 'GET', `/rest/v1/messages?conversation_id=eq.${conversation}&select=id,body&order=id`);
-const send = (who, conversation, body) => call(who.token, 'POST', '/rest/v1/messages', { conversation_id: conversation, body });
+// The columns are named: call() asks for the row back, and not every column of it may be read.
+async function send(who, conversation, body) {
+  const sent = await call(who.token, 'POST', '/rest/v1/messages?select=id,body', { conversation_id: conversation, body });
+  if (!sent.ok) throw new Error(`send: ${sent.status} ${JSON.stringify(sent.body).slice(0, 200)}`);
+  return sent;
+}
 
 async function sql(text, params = []) {
   const client = new pg.Client({ connectionString: dbUrl });
@@ -169,6 +174,8 @@ async function open(browser, email, viewport, scheme) {
   const root = () => page.waitForFunction(() => document.querySelector('#root')?.childElementCount > 0, null, { timeout: 180000 });
   await page.goto(`${base}/email`, { waitUntil: 'domcontentloaded', timeout: 180000 });
   await root();
+  // On a phone that nobody signed in on yet the form opens on a new account.
+  await page.getByRole('button', { name: 'Have an account? Sign in', exact: true }).click();
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.keyboard.press('Enter');
@@ -382,15 +389,13 @@ async function flow(engine, viewport, scheme) {
     ok('F19: Message is on the page', (await A.button('Message').count()) === 1);
     // Sam's button. The seed dates Agrim's accepted ask to Sam 60 minutes before "the last 12:41"
     // (seed-dev.ts, at(-60)), so from 12:46 to 23:41 that ask is under 12 hours old and the button
-    // is F24's cooldown pill. The server's ask status says which of the two is right at this hour.
+    // is F24's cooldown line. The server's ask status says which of the two is right at this hour.
     const samAsk = ((await rpc(acc.agrim, 'get_ask_status')).body?.mutuals ?? []).find((m) => m.mutual_id === acc.sam.id);
     const cooling = Boolean(samAsk?.cooldown_until) && Date.parse(samAsk.cooldown_until) > Date.now();
     if (cooling) {
-      const pill = A.button(/^Ask Sam again at /);
-      const off = (await pill.count()) === 1
-        && (await pill.first().evaluate((el) => el.getAttribute('aria-disabled') === 'true' || el.disabled === true));
-      ok('F19/F24: Sam\'s button is the disabled "Ask again at" pill (Agrim asked Sam under 12 hours ago)',
-        off && (await A.button('Ask Sam for help').count()) === 0, JSON.stringify(samAsk));
+      const line = await A.page.getByLabel(/^Ask Sam again /).filter({ visible: true }).count();
+      ok('F19/F24: "Ask again at" stands in the place of Sam\'s button (Agrim asked Sam under 12 hours ago)',
+        line === 1 && (await A.button('Ask Sam for help').count()) === 0, JSON.stringify(samAsk));
     } else {
       ok('F19: "Ask Sam for help" shows while Sam can introduce', (await A.button('Ask Sam for help').count()) === 1);
     }

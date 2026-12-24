@@ -183,14 +183,14 @@ try {
   await check('search: keyword results at once, AI refine ends quietly (AI unavailable locally)', async () => {
     const typedAt = Date.now();
     await A.getByTestId('search-input').fill('fundraising');
-    const first = await until(A, 'search', (s) => s.through.some((r) => r.title === 'Sam'), 'through Sam');
+    const first = await until(A, 'search', (s) => s.through.some((r) => r.mutual.firstName === 'Sam'), 'through Sam');
     const settled = await until(A, 'search', (s) => !s.refining, 'refining ends', 15000);
     return {
       keywordRowsAfterMs: first.ms,
       refiningWhileFirstShown: first.value.refining,
       refiningEndedAfterMs: Date.now() - typedAt,
       chips: settled.value.chips.map((c) => c.label),
-      through: settled.value.through.map((r) => `${r.title}: ${r.subtitle}`),
+      through: settled.value.through.map((r) => r.title),
       direct: settled.value.direct.map((r) => r.firstName),
     };
   });
@@ -235,11 +235,14 @@ try {
     };
   });
 
-  await check('yes: Priya says yes and lands in the group chat; Agrim and Sam see it live', async () => {
+  await check('yes: Priya says yes and the group chat is there; Agrim and Sam see it live', async () => {
     const at = Date.now();
     await P.getByTestId('card-meet').click();
-    const nav = await until(P, 'nav-log', (l) => l.some((x) => x.startsWith('push /chat/')), 'nav to chat');
-    conversationId = nav.value.find((x) => x.startsWith('push /chat/')).slice('push /chat/'.length);
+    // In the app the moment leads there (features/inbox/moment); the harness has none.
+    const hers = await until(P, 'inbox', (i) => i.chats.rows.length > 0, 'the chat in her list');
+    conversationId = hers.value.chats.rows[0].id;
+    await P.getByTestId('open-href').fill(`/chat/${conversationId}`);
+    await P.getByTestId('open-href-go').click();
     const chat = await until(P, 'chat', (c) => c.status === 'ready', 'Priya chat ready');
     const agrim = await until(
       A,
@@ -452,20 +455,20 @@ try {
   });
 
   await check('chat: after a reload the cached chat loads its messages again with no 400 and no console error', async () => {
-    // The persisted cache restores the first page's param as null; it must not reach the server.
+    // JSON turns "no message before this one" into null; it must not reach the server.
     const mark = Date.now();
     const consoleBefore = consoleErrors.length;
     await A.reload({ waitUntil: 'domcontentloaded' });
     await until(A, 'session', (s) => s.status === 'ready', 'Agrim ready after reload');
-    // What storage gave back: the messages queries' page params (the first one is null).
-    const storedParams = await A.evaluate(() => {
+    // What storage gave back: how many messages, and the newest one that the server told of.
+    const stored = await A.evaluate(() => {
       const raw = window.localStorage.getItem('meshfolk-query-cache');
       const queries = raw ? JSON.parse(raw).clientState?.queries ?? [] : [];
-      return queries.filter((q) => q.queryKey?.[0] === 'messages').map((q) => q.state?.data?.pageParams);
+      return queries.filter((q) => q.queryKey?.[0] === 'messages').map((q) => ({ messages: q.state?.data?.list?.length, upTo: q.state?.data?.upTo }));
     });
     await A.getByTestId('chat-open-0').click();
     const chat = await until(A, 'chat', (c) => c.status === 'ready' && c.items.length > 0, 'chat ready after reload');
-    const fetched = () => apiCalls.filter((c) => c.who === 'agrim' && c.at >= mark && c.url.includes('/rest/v1/messages') && c.method === 'GET');
+    const fetched = () => apiCalls.filter((c) => c.who === 'agrim' && c.at >= mark && c.url.includes('/rest/v1/rpc/get_messages') && c.method === 'POST');
     // The restored messages are stale (staleTime 30 s, last loaded minutes ago): a refetch must run.
     const start = Date.now();
     while (!fetched().some((c) => c.status !== null) && Date.now() - start < 20000) await A.waitForTimeout(250);
@@ -477,8 +480,8 @@ try {
       throw new Error(`after reload: ${bad.map((c) => `${c.status} ${c.url.slice(0, 160)}`).join('; ')} console: ${newConsole.join('; ')}`);
     }
     return {
-      storedPageParams: storedParams,
-      messageRequests: calls.map((c) => `${c.status} id filter: ${/[?&]id=lt\.[^&]*/.exec(c.url)?.[0] ?? 'none'}`),
+      stored,
+      messageRequests: calls.map((c) => c.status),
       items: chat.value.items.length,
       consoleErrors: 0,
     };
@@ -520,7 +523,7 @@ try {
     const leftIn = [];
     if (lists[0].bloom.petals.some((p) => p.firstName === 'Sam')) leftIn.push('bloom');
     if (lists[1].rows.some((r) => r.firstName === 'Sam' || r.name === 'Sam')) leftIn.push('people');
-    if (lists[2].through.some((r) => r.title === 'Sam') || lists[2].direct.some((r) => r.firstName === 'Sam')) leftIn.push('search');
+    if (lists[2].through.some((r) => r.mutual.firstName === 'Sam') || lists[2].direct.some((r) => r.firstName === 'Sam')) leftIn.push('search');
     if (leftIn.length) throw new Error(`Sam still shows in: ${leftIn.join(', ')}`);
     // Reload: nothing about Sam comes back from storage.
     await A.waitForTimeout(1500); // the persister writes at most once a second

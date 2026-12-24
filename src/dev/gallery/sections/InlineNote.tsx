@@ -34,6 +34,9 @@ function InlineNoteSection() {
           }}
         />
       </Sample>
+      <Sample label="Kept on this phone: the line stands in for Saved">
+        <InlineNote value="The Tuesday run along the canal" line="Kept on this phone. We'll save it online as soon as we can." onSave={wait} />
+      </Sample>
       <Sample label="Saving fails: the words stay">
         <InlineNote value="At the market" onSave={() => wait().then(() => Promise.reject(new Error('offline')))} />
       </Sample>

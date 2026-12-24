@@ -134,6 +134,9 @@ async function journey(engineName, width, height, scheme) {
     // 1. Sign in: the email field has focus; Tab to Password; Enter submits.
     await page.goto(`${base}/email`, { waitUntil: 'networkidle', timeout: 120000 });
     await sleep(1500);
+    // On a phone that nobody signed in on yet the form opens on a new account.
+    await page.getByRole('button', { name: 'Have an account? Sign in', exact: true }).click();
+    await page.getByText('Sign in with email').first().waitFor();
     await page.keyboard.type(`${world}.agrim@meshfolk.test`);
     await page.keyboard.press('Tab');
     await page.keyboard.type(PASSWORD);
@@ -430,7 +433,6 @@ async function layout() {
     await page.goto(`${base}/email`, { waitUntil: 'networkidle' });
     await sleep(1500);
     await everySize(page, 'email');
-    await page.getByRole('button', { name: 'New here? Create an account', exact: true }).click();
     await page.getByText('Create your account').first().waitFor();
     await page.getByLabel('Email', { exact: true }).fill(`kb${stamp}.new@meshfolk.test`);
     await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
@@ -515,6 +517,9 @@ async function safari(engineName, scheme) {
     // pinch zoom fit nothing.
     await page.goto(`${base}/email`, { waitUntil: 'networkidle', timeout: 120000 });
     await sleep(1500);
+    // On a phone that nobody signed in on yet the form opens on a new account.
+    await page.getByRole('button', { name: 'Have an account? Sign in', exact: true }).click();
+    await page.getByText('Sign in with email').first().waitFor();
     const email = page.getByLabel('Email', { exact: true });
     await email.focus();
     await setKeyboard(keyboard);

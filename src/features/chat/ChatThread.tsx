@@ -13,7 +13,7 @@ import { chatCopy } from './model';
 import { NewestButton } from './NewestButton';
 import { MessageMenuPopup } from './popups/MessageMenuPopup';
 import { OpenLinkPopup } from './popups/OpenLinkPopup';
-import { messageMenu, newestFromOthers, threadNews, threadRows, type BubbleItemVM, type ChatItemVM, type ThreadRowVM } from './thread';
+import { messageMenu, newestFromOthers, steadyRows, threadNews, type BubbleItemVM, type ChatItemVM, type ThreadRowVM } from './thread';
 import { ThreadMessage, type ThreadActions } from './ThreadMessage';
 
 /**
@@ -53,8 +53,10 @@ export type ChatThreadProps = {
   loadingOlder: boolean;
   /** Under the newest message. */
   starters?: ReactNode;
-  /** Space under the newest message: the composer's height + its distance from the bottom + 16. */
+  /** The composer's height + its distance from the bottom + 16. The thread fades out under this. */
   bottomClearance: number;
+  /** Space under the newest message: bottomClearance, or more while a toast shows. */
+  room: number;
   ref?: Ref<MessageListHandle>;
 };
 
@@ -74,6 +76,7 @@ export function ChatThread({
   loadingOlder,
   starters,
   bottomClearance,
+  room,
   ref,
 }: ChatThreadProps) {
   const theme = useTheme();
@@ -81,8 +84,9 @@ export function ChatThread({
   const news = useThreadNews(items);
   // "Today" becomes "Yesterday" with the first render after midnight.
   const today = new Date().toDateString();
+  const [rowsOf] = useState(steadyRows);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const rows = useMemo(() => threadRows(items), [items, today]);
+  const rows = useMemo(() => rowsOf(items), [rowsOf, items, today]);
 
   const [timeOf, setTimeOf] = useState<string | null>(null);
   const [lastMenu, setLastMenu] = useState<string | null>(null);
@@ -112,7 +116,9 @@ export function ChatThread({
       },
       copy: (text) => {
         setOpen(null);
-        void copyText(text).then((done) => toast.show(done ? chatCopy.message.copied : chatCopy.message.copyFailed));
+        void copyText(text).then((done) =>
+          done ? toast.show(chatCopy.message.copied) : toast.show(chatCopy.message.copyFailed, { problem: true }),
+        );
       },
       ...(canReport ? { report } : null),
       retry: (key) => latest.current.retry(key),
@@ -131,7 +137,7 @@ export function ChatThread({
 
   const visitLink = (url: string) => {
     close();
-    Linking.openURL(url).catch(() => toast.show(chatCopy.link.failed));
+    Linking.openURL(url).catch(() => toast.show(chatCopy.link.failed, { problem: true }));
   };
 
   const newest = rows.find((row) => row.item.type === 'bubble')?.item.key;
@@ -186,11 +192,12 @@ export function ChatThread({
         onNearTop={loadOlder}
         onAway={onAway}
         bottomClearance={bottomClearance}
+        room={room}
       />
       {awaySince === null ? null : (
         <NewestButton
           fresh={fresh}
-          bottom={bottomClearance}
+          bottom={room}
           onPress={() => list.current?.scrollToOffset({ offset: 0, animated: true })}
           onWheel={(by) => list.current?.scrollBy?.(by)}
         />

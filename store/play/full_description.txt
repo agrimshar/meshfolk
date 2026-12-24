@@ -1,6 +1,6 @@
 meshfolk is the private app for the people you have actually met, and who they can introduce you to.
 
-You meet someone at a dinner, a conference or the school gate. You scan each other's code and you are connected. Weeks later you need help with fundraising, a visa or a good carpenter, and meshfolk tells you: "Sam: 1 person can help". You ask Sam. Sam introduces you.
+You meet someone at a dinner, a conference or the school gate. You scan each other's code and you are connected. Weeks later you need help with fundraising, a visa or a good carpenter, and meshfolk tells you: "Sam may know someone who can help". You ask Sam. Sam introduces you.
 
 How it works
 

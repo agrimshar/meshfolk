@@ -28,8 +28,3 @@ export const reportCopyDays = 180;
 export function isFilledIn(value: string): boolean {
   return value.trim() !== '' && !/[[\]]/.test(value);
 }
-
-/** The facts still missing, by name. */
-export function missingFacts(facts: Record<string, string> = owner): string[] {
-  return Object.keys(facts).filter((key) => !isFilledIn(facts[key] ?? ''));
-}

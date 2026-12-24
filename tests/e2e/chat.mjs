@@ -10,18 +10,24 @@
 // list       A new message: stronger words, a dot and "New" first, gone once read. Muting: words
 //            that are true, a bell in the row, "Muted" last.
 // loading    A chat that is not here yet already says whose it is.
+// gone       The other person has just deleted their account and I write to them: calm words, one way
+//            back, and nothing that acts on somebody who is not there.
 // help       "I can help" puts the ask into our chat: both read where it comes from, in the chat and
 //            in the list, and have something to say next.
 // starters   An introduction chat offers two openers built from the ask; a tap fills the composer
 //            and sends nothing. A wave is one tap and one message; the other person can wave back,
-//            then nothing is offered.
+//            then nothing is offered. The introducer's line says for whom it was written.
 // writing    Line breaks stay. A link asks before it opens. A draft waits in its chat.
 // refused    Words the filter refuses: a kind line, Edit puts them back into the composer.
 // failed     The server does not answer: "Not sent." with "Try again" and "Discard", and in the list.
 // offline    The banner; the message says that it waits, and goes when the phone is back.
 // newest     Scrolled up in a long thread, a button leads to the newest and says when there is more;
-//            what I read stays where it is; the days stand between.
-// report     One message, from its own menu, with its words in the report.
+//            what I read stays where it is; the days stand between. One new message changes itself
+//            and the one before it, however many are above.
+// held       A message that comes, or goes, while the chat is being read again is never taken off the
+//            screen by the older answer. Opening a long chat again reads its newest page only.
+// missed     A message that came while the app was closed, seconds after I had looked, is there.
+// report     One message, from its own menu, with its words in the report. The toast lies on no message.
 // block      Somebody in the chat I am not connected to: the chat goes on without their messages.
 // leave      It asks first; then the chat stays readable, and a line stands where the composer was.
 // keyboard   Tab reaches a message, its menu and the composer.
@@ -50,7 +56,7 @@ execSync('npm --prefix tests/backend run seed -- --world=chat --connected --four
 
 const browser = await chromium.launch();
 const api = {};
-for (const name of ['agrim', 'sam', 'priya']) api[name] = await session(env, `chat.${name}@meshfolk.test`, 'meshfolk-dev');
+for (const name of ['agrim', 'sam', 'priya', 'ravi']) api[name] = await session(env, `chat.${name}@meshfolk.test`, 'meshfolk-dev');
 const noaEmail = `chat.noa${Date.now().toString(36)}@meshfolk.test`;
 await signUp(env, noaEmail, 'meshfolk-dev', { first_name: 'Noa' });
 
@@ -92,6 +98,8 @@ const texts = (conversation) =>
 const focused = (p) => p.page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '');
 const wide = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 const settle = () => sleep(500);
+/** Everything this page has loaded is older by so many ms, so opening a screen reads it again. */
+const later = (p, ms) => p.page.evaluate((more) => void (Date.now = ((now) => () => now() + more)(Date.now.bind(Date))), ms);
 
 let direct;
 let group;
@@ -184,6 +192,7 @@ await R.check('starters: openers fill the composer, a wave is one message, then 
   await openChat(agrim, group);
   const opener = 'Hi Priya, could I ask you about fundraising?';
   await sees(agrim, opener);
+  await sees(agrim, 'Sam to Priya');
   await settle();
   await R.shot(agrim.page, 'starters');
   await press(agrim, opener);
@@ -198,6 +207,7 @@ await R.check('starters: openers fill the composer, a wave is one message, then 
 
   await openChat(priya, group);
   await sees(priya, 'Wave to Agrim');
+  await sees(priya, 'Sam to you');
   await gone(priya, priya.button(/^Hi Agrim, what would/), 'openers after a wave');
   await settle();
   await R.shot(priya.page, 'wave-back');
@@ -205,6 +215,9 @@ await R.check('starters: openers fill the composer, a wave is one message, then 
   await inThread(agrim, '👋 Hi Agrim').waitFor();
   await openChat(sam, group);
   await gone(sam, sam.button(/^Wave to/), 'a wave for the introducer');
+  await sees(sam, 'To Priya');
+  await settle();
+  await R.shot(sam.page, 'introducer');
 });
 
 await R.check('list: a group chat says who introduced whom', async () => {
@@ -332,6 +345,76 @@ await R.check('newest: a way down, what is new, days between, my place kept', as
   }, { timeout: 40000, step: 300 });
   expect(await inThread(agrim, 'Older message number 1').count(), 'the oldest page never loads');
   expect(await inThread(agrim, 'Yesterday').count(), 'no day between the messages');
+
+  // The rows that one more message changes, of all of them.
+  await agrim.page.evaluate(() => {
+    // The rows stand side by side in the one box that holds the most.
+    const rows = [...document.querySelectorAll('[role=log] *')].reduce((most, e) => (e.children.length > most.children.length ? e : most));
+    window.changed = new Set();
+    window.rowCount = rows.children.length;
+    new MutationObserver((all) => all.forEach(({ target, addedNodes }) => {
+      for (const node of target === rows ? addedNodes : [target]) window.changed.add([...rows.children].find((row) => row.contains(node)) ?? node);
+    })).observe(rows, { subtree: true, childList: true, attributes: true, characterData: true });
+  });
+  await write(api.sam, direct, 'One more');
+  await inThread(agrim, 'One more').waitFor();
+  await sleep(1500);
+  const [changed, all] = await agrim.page.evaluate(() => [window.changed.size, window.rowCount]);
+  expect(all > 130 && changed <= 2, `one new message changed ${changed} of ${all} rows`);
+});
+
+await R.check('held: an answer that is older than a message never takes it away', async () => {
+  const row = agrim.button(/^(New\. )?Sam\./, { exact: false });
+  for (const [who, say] of [
+    ['Sam', (text) => write(api.sam, direct, text)],
+    ['me', (text) => send(agrim, text)],
+  ]) {
+    await press(agrim, 'Back');
+    await row.waitFor();
+    // Every page was loaded in the check before. Now the chat is due for a read.
+    await later(agrim, 40_000);
+    const before = [];
+    let answer;
+    const held = new Promise((done) => (answer = done));
+    const hold = async (route) => {
+      const response = await route.fetch();
+      before.push(route.request().postDataJSON().p_before ?? null);
+      await held;
+      await route.fulfill({ response }).catch(() => undefined);
+    };
+    await agrim.page.route('**/rpc/get_messages', hold);
+    await agrim.tap(row, 'the row');
+    expect(await waitFor(() => before.length > 0), 'opening the chat again read nothing: this checks nothing');
+    const text = `Written meanwhile by ${who}`;
+    await say(text);
+    await inThread(agrim, text).waitFor();
+    // Every frame from here on.
+    await agrim.page.evaluate((words) => {
+      window.missing = 0;
+      const look = () => {
+        if (!document.querySelector('[role=log]')?.textContent.includes(words)) window.missing += 1;
+        requestAnimationFrame(look);
+      };
+      look();
+    }, text);
+    answer();
+    await sleep(2500);
+    const missing = await agrim.page.evaluate(() => window.missing);
+    expect(missing === 0, `the message written by ${who} was off the screen for ${missing} frames`);
+    expect(before.every((id) => id === null), `opening the chat again read ${before.length} pages`);
+    await agrim.page.unroute('**/rpc/get_messages', hold);
+  }
+});
+
+await R.check('missed: what came while the app was closed is there when the chat opens', async () => {
+  // Priya has not opened her Chats list in this browser, so no list tells of the news either.
+  await openChat(priya, group);
+  await inThread(priya, 'Written in a tunnel').waitFor();
+  await sleep(1500);
+  await priya.page.goto('about:blank');
+  await write(api.sam, group, 'While you were away');
+  await openChat(priya, group);
+  await inThread(priya, 'While you were away').waitFor();
 });
 
 await R.check('report: one message, with its words', async () => {
@@ -343,6 +426,15 @@ await R.check('report: one message, with its words', async () => {
   await sees(agrim, 'Report message');
   await settle();
   await R.shot(agrim.page, 'message-menu');
+  await agrim.tap(inDialog(agrim, 'Copy'), 'Copy');
+  const slip = agrim.page.getByText(/^(Copied\.|That didn't copy\.)/).filter({ visible: true }).first();
+  await slip.waitFor();
+  await settle();
+  const [words, over] = [await inThread(agrim, 'Buy my coins now').boundingBox(), await slip.boundingBox()];
+  expect(words.y + words.height < over.y, 'the toast lies on the newest message');
+  await R.shot(agrim.page, 'copied');
+  await inThread(agrim, 'Buy my coins now').hover();
+  await agrim.tap(agrim.button("Options for Priya's message").last(), 'the message menu');
   await agrim.tap(inDialog(agrim, /^Report message/), 'Report message');
   await sees(agrim, 'Report this message');
   expect(await dialog(agrim).getByText('Buy my coins now').count(), 'its words are not in the report');
@@ -415,6 +507,34 @@ await R.check('loading: whose chat it is, before the chat is here', async () => 
   await R.shot(sam.page, 'loading');
   await composer(sam).waitFor({ timeout: 20000 });
   await sam.page.unroute('**/rpc/get_chat', slow);
+});
+
+await R.check('gone: the other person has just deleted their account', async () => {
+  const withRavi = await call(env, api.sam, 'open_direct_chat', { p_contact: api.ravi.userId });
+  await write(api.ravi, withRavi, 'See you soon');
+  await openChat(sam, withRavi);
+  await inThread(sam, 'See you soon').waitFor();
+  // The phone has not heard of it yet as I press Send.
+  let hear;
+  const heard = new Promise((done) => (hear = done));
+  const late = async (route) => {
+    await heard;
+    await route.continue().catch(() => undefined);
+  };
+  await sam.page.route('**/rpc/get_chat', late);
+  await call(env, api.ravi, 'delete_account');
+  const answer = sam.page.waitForResponse((res) => res.request().method() === 'POST' && res.url().includes('/rest/v1/messages'));
+  await send(sam, 'Are you still coming?');
+  expect((await answer).status() === 403, 'the message was taken: this checks nothing');
+  hear();
+  await sees(sam, "Your chat with Ravi is gone. New messages can't be sent there.");
+  await sam.page.unroute('**/rpc/get_chat', late);
+  await gone(sam, sam.button('More'), 'a menu about somebody who is gone');
+  await settle();
+  await R.shot(sam.page, 'gone');
+  await press(sam, 'Go back');
+  expect(await waitFor(() => sam.path() === '/inbox'), `it leads to ${sam.path()}`);
+  await gone(sam, sam.button(/Ravi/, { exact: false }), 'the chat in the list');
 });
 
 await R.check('keyboard: a message, its menu, the composer', async () => {

@@ -10,11 +10,11 @@
 //           requests: what is over for him, newest first, under the month; the rest stays under
 //           "You introduced". Two closed asks moved 15 days back: Agrim's Past requests.
 // stop      (world r08c..., --connected --limits: the real limits) Agrim asks Sam from search; the
-//           pill turns into "Asked" (search and person page) and opens the ask; the server refuses a
+//           button turns into "Asked, waiting" (search and person page) and opens the ask; the server refuses a
 //           second open ask, and a stop from Sam or Priya. Agrim stops waiting from Inbox (taps
-//           counted, focus stays in the popup); Sam's card goes with no sign; the pill reads "Ask
-//           again at H:MM", disabled, with the full time as its label; the server says ask_cooldown.
-//           Then he asks from Sam's page, Sam introduces Priya, Agrim stops from "Asked", and
+//           counted, focus stays in the popup); Sam's card goes with no sign; in its place stands
+//           "Ask again at H:MM PM", a line; the server says ask_cooldown.
+//           Then he asks from Sam's page, Sam introduces Priya, Agrim stops from "Asked, waiting", and
 //           Priya's card and dot go with no sign.
 // introduce (world r08v..., --connected --four) An ask spoken into the field (the browser's speech
 //           recognizer is a stand-in: no microphone opens). Sam introduces Priya and Ravi, a note
@@ -27,8 +27,8 @@
 //           waiting and at the daily limit: the line, and Send disabled; the daily line goes by
 //           itself when daily_free_at passes.
 // layout    (world r08m..., --connected --four) Chromium, and WebKit where it is installed, at
-//           320x568, 375x667 and 390x844, light and dark: the Asked pill, the opened ask and its
-//           confirm, "Ask again at 12:40", the Ask popup, the rows, the card, the people to pick
+//           320x568, 375x667 and 390x844, light and dark: "Asked, waiting", the opened ask and its
+//           confirm, "Ask again at 12:40 PM", the Ask popup, the rows, the card, the people to pick
 //           from and the two-note confirm. Nothing leaves the window, no word breaks inside itself,
 //           "Introduce someone" is the one filled button, and the popup's chain never touches its
 //           close button.
@@ -119,6 +119,8 @@ async function person(b, world, key, name, extra = {}) {
   return p;
 }
 
+/** What the way to ask Sam reads while my ask is with him, and what it says. */
+const ASKED = 'Asked, waiting for Sam';
 const dialog = (p) => p.page.getByRole('dialog').filter({ visible: true });
 const inDialog = (p, name) => dialog(p).getByRole('button', { name, exact: true });
 
@@ -157,7 +159,7 @@ function expectedCloses(p, isoList) {
   }, isoList);
 }
 
-/** "Ask again at H:MM" and its label for a cooldown end, rounded up to the minute. */
+/** "Ask again at H:MM PM" and what a screen reader says, for a cooldown end, rounded up to the minute. */
 function expectedCooldown(p, iso, name) {
   return p.page.evaluate(
     ([iso, name]) => {
@@ -166,8 +168,8 @@ function expectedCooldown(p, iso, name) {
       const dayOf = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
       const t = `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')}`;
       const ahead = Math.round((dayOf(d) - dayOf(now)) / 86400000);
-      const when = ahead <= 0 ? 'today' : ahead === 1 ? 'tomorrow' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-      return { visible: `Ask again at ${t}`, label: `Ask ${name} again at ${t} ${d.getHours() < 12 ? 'AM' : 'PM'} ${when}` };
+      const when = `${ahead === 1 ? 'tomorrow ' : ''}at ${t} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
+      return { visible: `Ask again ${when}`, label: `Ask ${name} again ${when}` };
     },
     [iso, name],
   );
@@ -205,7 +207,7 @@ async function openSamProfile(p, samId, ready) {
 async function searchFundraising(p, ready) {
   await p.goto('/network', { ready: () => p.role('textbox', 'Search your network').count() });
   await search(p, 'fundraising');
-  return waitFor(ready ?? (() => p.seen('1 person can help')), { timeout: 12000 });
+  return waitFor(ready ?? (() => p.seen('Sam may know someone who can help')), { timeout: 12000 });
 }
 
 /** Words broken inside themselves ("Fundraising" / ", Venture") in what the page shows. [] when none. */
@@ -412,7 +414,7 @@ try {
       const sam = await person(browser, W, 'sam', 'Sam');
       const priya = await person(browser, W, 'priya', 'Priya');
       await step('stop: Agrim asks Sam from search; Inbox shows the ask, waiting, with the day it closes', { who: [agrim], key: 'c-ask' }, async () => {
-        expect(await searchFundraising(agrim), 'no "1 person can help"');
+        expect(await searchFundraising(agrim), 'nothing says that Sam may know someone');
         await agrim.tap(agrim.button('Ask Sam'), 'Ask Sam');
         await dialog(agrim).first().waitFor({ timeout: 8000 });
         const send = inDialog(agrim, 'Send to Sam');
@@ -429,9 +431,9 @@ try {
         const [want] = await expectedCloses(agrim, [mine.closes_at]);
         expect(rows[0].text.includes(want), `row "${rows[0].text}" does not say "${want}"`);
         await R.shot(agrim.page, 'stop-agrim-waiting');
-        // Back on Network with no reload: the search is still open and its pill already reads Asked.
+        // Back on Network with no reload: the search is still open and its button already reads "Asked, waiting".
         await agrim.tap(tab(agrim, 'Network'), 'Network tab');
-        expect(await waitFor(async () => (await agrim.button('Asked Sam').count()) > 0, { timeout: 8000 }), 'the open search still offers "Ask Sam" after the send');
+        expect(await waitFor(async () => (await agrim.button(ASKED).count()) > 0, { timeout: 8000 }), 'the open search still offers "Ask Sam" after the send');
         return rows[0].label;
       });
       await step('F24: while it is open the server refuses a second ask to Sam (ask_open); Sam and Priya cannot stop it', { needs: ['c-ask'] }, async () => {
@@ -441,11 +443,13 @@ try {
         expect(again === 'ask_open', `second ask: ${again}`);
         expect(bySam === 'not_allowed' && byPriya === 'not_allowed', `Sam ${bySam}, Priya ${byPriya}`);
       });
-      await step('F24: the search pill reads "Asked" (label "Asked Sam"), outlined, and opens the ask', { needs: ['c-ask'], who: [agrim], key: 'c-asked' }, async () => {
-        expect(await searchFundraising(agrim, () => agrim.button('Asked Sam').count()), 'no "Asked Sam" pill');
+      await step('F24: the result reads "Asked, waiting", without a fill or an outline, and opens the ask', { needs: ['c-ask'], who: [agrim], key: 'c-asked' }, async () => {
+        expect(await searchFundraising(agrim, () => agrim.button(ASKED).count()), `no "${ASKED}"`);
         expect((await agrim.button('Ask Sam').count()) === 0, '"Ask Sam" still offered');
-        const pill = agrim.button('Asked Sam').first();
-        expect((await pill.innerText()).trim() === 'Asked', `pill text "${await pill.innerText()}"`);
+        const pill = agrim.button(ASKED).first();
+        expect((await pill.innerText()).trim() === 'Asked, waiting', `it reads "${await pill.innerText()}"`);
+        const drawn = await pill.evaluate((el) => ({ fill: getComputedStyle(el).backgroundColor, line: getComputedStyle(el).borderTopWidth }));
+        expect(/^(rgba\(0, 0, 0, 0\)|transparent)$/.test(drawn.fill) && drawn.line === '0px', JSON.stringify(drawn));
         await R.shot(agrim.page, 'stop-agrim-search-asked');
         await agrim.tap(pill, 'Asked');
         await dialog(agrim).first().waitFor({ timeout: 8000 });
@@ -456,11 +460,11 @@ try {
         await agrim.tap(inDialog(agrim, 'Close'), 'Close');
         expect(await waitFor(async () => (await agrim.dialogs()) === 0, { timeout: 5000 }), 'popup did not close');
       });
-      await step('F24: Sam\'s page shows "Asked" in place of "Ask Sam for help", and it opens the same popup', { needs: ['c-ask'], who: [agrim] }, async () => {
-        await openSamProfile(agrim, S.userId, () => agrim.button('Asked Sam').count());
+      await step('F24: Sam\'s page shows "Asked, waiting" in place of "Ask Sam for help", and it opens the same popup', { needs: ['c-ask'], who: [agrim] }, async () => {
+        await openSamProfile(agrim, S.userId, () => agrim.button(ASKED).count());
         expect((await agrim.button('Ask Sam for help').count()) === 0, '"Ask Sam for help" still offered');
         await R.shot(agrim.page, 'stop-agrim-profile-asked');
-        await agrim.tap(agrim.button('Asked Sam'), 'Asked');
+        await agrim.tap(agrim.button(ASKED), 'Asked');
         expect(await waitFor(async () => (await dialog(agrim).allInnerTexts()).join(' ').includes('You asked Sam'), { timeout: 8000 }), 'no request popup');
         await agrim.tap(inDialog(agrim, 'Close'), 'Close');
       });
@@ -505,20 +509,18 @@ try {
         await R.shot(sam.page, 'stop-sam-after');
         expect(found.length === 0, found.join(', '));
       });
-      await step('F24: the pill reads "Ask again at H:MM", disabled, labelled with the full time of get_ask_status; the server says ask_cooldown', { needs: ['c-cancel'], who: [agrim], key: 'c-cool' }, async () => {
+      await step('F24: a line reads "Ask again at H:MM PM" by the time of get_ask_status, with nothing to press; the server says ask_cooldown', { needs: ['c-cancel'], who: [agrim], key: 'c-cool' }, async () => {
         const status = await call(env, A, 'get_ask_status');
         const entry = status.mutuals.find((m) => m.mutual_id === S.userId);
         expect(entry && !entry.open_request_id && entry.cooldown_until, `status ${JSON.stringify(status)}`);
         const want = await expectedCooldown(agrim, entry.cooldown_until, 'Sam');
-        expect(await searchFundraising(agrim, () => agrim.button(want.label).count()), `no "${want.label}" (buttons: ${await agrim.page.getByRole('button', { name: /Sam/ }).evaluateAll((e) => e.map((x) => x.getAttribute('aria-label')))})`);
-        const pill = agrim.button(want.label).first();
-        expect((await pill.innerText()).trim() === want.visible, `pill "${await pill.innerText()}", want "${want.visible}"`);
-        expect((await pill.getAttribute('aria-disabled')) === 'true', 'the pill is not disabled');
-        await pill.click({ force: true }).catch(() => {});
-        await sleep(600);
-        expect((await agrim.dialogs()) === 0, 'a disabled pill opened a popup');
+        const line = () => agrim.page.getByLabel(want.label, { exact: true }).filter({ visible: true });
+        expect(await searchFundraising(agrim, () => line().count()), `no "${want.label}": ${(await agrim.bodyText()).slice(0, 300)}`);
+        expect((await line().first().innerText()).trim() === want.visible, `it reads "${await line().first().innerText()}", want "${want.visible}"`);
+        expect((await agrim.button(/^Ask/).count()) === 0, 'a button still asks');
         await R.shot(agrim.page, 'stop-agrim-search-cooldown');
-        await openSamProfile(agrim, S.userId, () => agrim.button(want.label).count());
+        await openSamProfile(agrim, S.userId, () => line().count());
+        expect((await agrim.button(/^Ask/).count()) === 0, 'a button on his page still asks');
         await R.shot(agrim.page, 'stop-agrim-profile-cooldown');
         const code = await refusal(env, A, 'create_intro_request', { p_mutual: S.userId, p_message: 'Hi Sam, again', p_tags: ['angel-investing'] });
         expect(code === 'ask_cooldown', `server: ${code}`);
@@ -555,13 +557,13 @@ try {
       await step('F25: Agrim stops waiting from Sam\'s page; Priya\'s card goes with no sign and her dot goes; Sam is not told', { needs: ['c-vouch'], who: [agrim, priya] }, async () => {
         await priya.goto('/inbox?segment=requests', { ready: () => priya.seen('Sam wants you to meet Agrim') });
         await R.shot(priya.page, 'stop-priya-card');
-        await openSamProfile(agrim, S.userId, () => agrim.button('Asked Sam').count());
-        await agrim.tap(agrim.button('Asked Sam'), 'Asked');
+        await openSamProfile(agrim, S.userId, () => agrim.button(ASKED).count());
+        await agrim.tap(agrim.button(ASKED), 'Asked');
         await agrim.tap(inDialog(agrim, 'Stop waiting'), 'Stop waiting');
         await agrim.waitSeen('Stop waiting for Sam?', 5000);
         await agrim.tap(inDialog(agrim, 'Stop waiting'), 'confirm');
         expect(await waitFor(async () => (await agrim.dialogs()) === 0, { timeout: 10000 }), 'the popup did not close');
-        expect(await agrim.waitSeen('Ask again at', 10000, { exact: false }), 'the button is not "Ask again at" after it');
+        expect(await agrim.waitSeen('Ask again', 10000, { exact: false }), 'no "Ask again" after it');
         expect(await priya.waitGone('Sam wants you to meet Agrim', 15000), 'Priya\'s card stays');
         await sleep(2000);
         const found = await noSign(priya);
@@ -670,7 +672,7 @@ try {
       expect(await waitFor(async () => (await sam.dialogs()) === 0, { timeout: 5000 }), 'the confirm stays over the list');
       await sam.tap(candidate(sam, 'Ravi'), 'Ravi');
       expect(await sam.waitSeen('Introduce Agrim to Priya and Ravi?', 8000), 'no confirm title');
-      expect(await sam.seen('Each sees only your note to them and what Agrim wrote. Every yes opens its own chat for three. If not, nobody is told.'), 'it does not say what they see');
+      expect(await sam.seen("Each sees Agrim's name and picture, what Agrim wrote and only their own note. Every yes opens a chat for three with that note in it, so Agrim reads it too. If not, nobody is told."), 'it does not say what they see');
       const np = dialog(sam).getByRole('textbox', { name: 'Your note to Priya, drafted for you. Edit it freely.', exact: true });
       const nr = dialog(sam).getByRole('textbox', { name: 'Your note to Ravi, drafted for you. Edit it freely.', exact: true });
       expect(await waitFor(async () => (await np.inputValue()).length > 0 && (await nr.inputValue()).length > 0, { timeout: 8000 }), 'notes empty');
@@ -700,10 +702,11 @@ try {
     });
     await step('F26: Priya says yes (chat opens), Ravi says "Not now" (confirm)', { needs: ['v-cards'], who: [priya, ravi], key: 'v-answer' }, async () => {
       await priya.tap(priya.button('Meet Agrim'), 'Meet Agrim');
+      await priya.tap(inDialog(priya, 'Say hello to Agrim'), 'Say hello');
       expect(await waitFor(async () => priya.path().startsWith('/chat/'), { timeout: 15000 }), `no chat: ${priya.path()}`);
       await ravi.tap(ravi.button('Not now'), 'Not now');
       await dialog(ravi).first().waitFor({ timeout: 8000 });
-      await ravi.tap(inDialog(ravi, 'Skip'), 'confirm Skip');
+      await ravi.tap(inDialog(ravi, 'Not now'), 'confirm Not now');
       expect(await ravi.waitGone('Sam wants you to meet Agrim', 10000), 'Ravi\'s card stays');
     });
     await step('F26: Agrim sees who he met and one group chat, and nothing of Ravi anywhere', { needs: ['v-answer'], who: [agrim] }, async () => {
@@ -850,8 +853,8 @@ try {
       return null;
     })();
     /**
-     * The open popup's chain (its three discs and two links): drawn at full size (links 28px,
-     * not squeezed), inside the card's 24px padding, and its gap to the close button when the
+     * The open popup's chain (its three discs, the last of its children: the threads lie under them):
+     * drawn at full size (28px between two discs, not squeezed), inside the card's 24px padding, and its gap to the close button when the
      * two are level (gap null: no close button).
      */
     const chainFit = (page) =>
@@ -860,13 +863,13 @@ try {
         if (!chain) return { ok: false, why: 'no chain' };
         const dialog = chain.closest('[role="dialog"]');
         const card = dialog.getBoundingClientRect();
-        const parts = [...chain.children].map((k) => k.getBoundingClientRect());
+        const parts = [...chain.children].slice(-3).map((k) => k.getBoundingClientRect());
         const left = Math.min(...parts.map((k) => k.left));
         const right = Math.max(...parts.map((k) => k.right));
         const top = Math.min(...parts.map((k) => k.top));
         const bottom = Math.max(...parts.map((k) => k.bottom));
-        const links = parts.filter((_, i) => i % 2 === 1).map((k) => Math.round(k.width * 10) / 10);
-        const close = [...dialog.querySelectorAll('[aria-label="Close"]')].find((e) => Math.round(e.getBoundingClientRect().width) === 40);
+        const links = parts.slice(1).map((k, i) => Math.round((k.left - parts[i].right) * 10) / 10);
+        const close = [...dialog.querySelectorAll('[aria-label="Close"]')].find((e) => e.getClientRects().length > 0 && e.getBoundingClientRect().width <= 56);
         const x = close?.getBoundingClientRect();
         const level = x ? x.top < bottom && x.bottom > top : false;
         const gap = x ? Math.round((x.left - right) * 10) / 10 : null;
@@ -893,11 +896,11 @@ try {
           const agrim = await person(b, W, 'agrim', 'Agrim', { storageState: saved[`${engine}-agrim`], viewport: { width: w, height: h }, dark });
           const sam = await person(b, W, 'sam', 'Sam', { storageState: saved[`${engine}-sam`], viewport: { width: w, height: h }, dark });
           await step(`layout ${where}: Asked pill, the opened ask and its confirm`, { who: [agrim] }, async () => {
-            expect(await searchFundraising(agrim, () => agrim.button('Asked Sam').count()), 'no "Asked Sam"');
-            const fit = await fits(agrim.button('Asked Sam'));
+            expect(await searchFundraising(agrim, () => agrim.button(ASKED).count()), `no "${ASKED}"`);
+            const fit = await fits(agrim.button(ASKED));
             await R.shot(agrim.page, shotName('search-asked'));
             expect(fit.ok, `pill ${JSON.stringify(fit)}`);
-            await agrim.tap(agrim.button('Asked Sam'), 'Asked');
+            await agrim.tap(agrim.button(ASKED), 'Asked');
             await dialog(agrim).first().waitFor({ timeout: 8000 });
             await sleep(600);
             const requestChain = await chainFit(agrim.page);
@@ -915,17 +918,10 @@ try {
             await fakeStatus(agrim, { mutuals: [{ mutual_id: S.userId, open_request_id: null, cooldown_until: next1240 }] });
             await freshLoad(agrim, '/network', () => agrim.role('textbox', 'Search your network').count());
             await search(agrim, 'fundraising');
-            const pill = agrim.page.getByRole('button', { name: /^Ask Sam again at 12:40/ }).filter({ visible: true });
+            const pill = agrim.page.getByLabel(/^Ask Sam again .*12:40/).filter({ visible: true });
             await pill.first().waitFor({ timeout: 10000 });
             const a = await fits(pill);
-            // The name keeps one line: the pill never squeezes the text column (it moves under it instead).
-            const nameHeight = await agrim.page
-              .getByText('Sam', { exact: true })
-              .filter({ visible: true })
-              .first()
-              .evaluate((el) => el.getBoundingClientRect().height);
             await R.shot(agrim.page, shotName('search-cooldown'));
-            expect(nameHeight < 32, `the name "Sam" takes ${nameHeight}px: squeezed by the pill`);
             await openSamProfile(agrim, S.userId, () => pill.count());
             const b2 = await fits(pill);
             await R.shot(agrim.page, shotName('profile-cooldown'));

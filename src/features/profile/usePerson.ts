@@ -5,10 +5,13 @@
 // status          'unavailable' for a person I may not see (also right after a block, whatever is
 //                 cached) and for an id that is not a uuid (no request). 'error' only for somebody this
 //                 phone knows nothing about: a person from my network list is drawn from that list.
-// note            my private line: InlineNote's value, save, prompt, suggestion, and `line` under it while
-//                 only this phone has it.
+// note            my private line: InlineNote's value, save, prompt, suggestion, and `line` while only
+//                 this phone has it.
 // story           the Timeline's entries; showAll() while some are folded, else null.
-// primary         the one filled button. `secondary` beside it, or null.
+// actions         one or two buttons, the way they stand, from the left; one is filled. To ask is what the
+//                 page of somebody I met is for, so that is the filled one, on the right. While an ask is
+//                 open that place says so, and Message is filled.
+// askAgain        for some hours after an ask that is over: when I may ask again, over Message alone.
 // popup, menu     the menu and what it opens. After a block or a removal the page closes.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
@@ -40,7 +43,8 @@ export type PageAction = {
   accessibilityLabel?: string;
   onPress: () => void;
   loading?: boolean;
-  disabled?: boolean;
+  /** `filled`: the one filled button of the page. `done`: a check and no fill, it is done and waits. Else tonal. */
+  look?: 'filled' | 'done';
 };
 
 export type PersonPageModel = {
@@ -53,8 +57,9 @@ export type PersonPageModel = {
   person: PersonVM | null;
   note: { value: string | null; save: (text: string) => Promise<void>; line: string | null; prompt?: string; suggestion: { label: string; text: string } | null };
   story: { title: string; label: string; entries: TimelineEntry[]; moreLabel: string; showAll: (() => void) | null };
-  primary: PageAction | null;
-  secondary: PageAction | null;
+  actions: PageAction[];
+  /** In the place of the ask, while I may not ask them again yet: "Ask again at 9:40 PM". `label`: said aloud, with their name. */
+  askAgain: { text: string; label: string } | null;
   /** Why the chat did not open, or why there is no way to it yet. */
   actionError: string | null;
   popup: PersonPopup;
@@ -156,18 +161,21 @@ export function usePerson(id: string): PersonPageModel {
   const { state } = ask;
   // Only while they can introduce me (they removed me: no Ask at all, and nothing says why).
   const canAsk = data?.can_introduce ?? false;
+  const again = canAsk && state.kind === 'cooldown';
 
   return {
     ...page,
-    primary: message,
-    secondary: canAsk
-      ? {
-          label: ask.label,
-          accessibilityLabel: ask.accessibilityLabel,
-          disabled: ask.disabled,
-          onPress: () => setPopup(state.kind === 'asked' ? 'request' : 'ask'),
-        }
-      : null,
+    actions:
+      !canAsk || again
+        ? [{ ...message, look: 'filled' }]
+        : state.kind === 'asked'
+          ? [
+              { ...message, look: 'filled' },
+              { label: ask.label, accessibilityLabel: ask.accessibilityLabel, look: 'done', onPress: () => setPopup('request') },
+            ]
+          : // The name stands above in the largest type: a long one would break the button.
+            [message, { label: personCopy.ask, accessibilityLabel: ask.accessibilityLabel, look: 'filled', onPress: () => setPopup('ask') }],
+    askAgain: again ? { text: ask.label, label: ask.accessibilityLabel } : null,
     askTarget: data && canAsk ? { mutual: { id, firstName: name, face: data.avatar }, count: null, ask: '', tags: [] } : null,
     requestId: state.kind === 'asked' ? state.requestId : null,
   };
@@ -178,15 +186,15 @@ export function useIntroducedContact(id: string): PersonPageModel {
   const group = data?.intro_conversation_id;
 
   // The network list does not say which chat we share, so there is no way to it until the page has loaded.
-  let primary: PageAction | null = retry;
+  let main: PageAction | null = retry;
   if (data && loaded) {
     // I left the group: just the two of us.
-    primary = group ? { label: personCopy.openGroupChat, onPress: () => nav.push(routes.chat(group)) } : message;
+    main = group ? { label: personCopy.openGroupChat, onPress: () => nav.push(routes.chat(group)) } : message;
   }
   return {
     ...page,
-    primary,
-    secondary: data && primary ? { label: personCopy.showCode, onPress: () => nav.dismissTo(routes.meet) } : null,
+    actions: data && main ? [{ label: personCopy.showCode, onPress: () => nav.dismissTo(routes.meet) }, { ...main, look: 'filled' }] : [],
+    askAgain: null,
     askTarget: null,
     requestId: null,
   };

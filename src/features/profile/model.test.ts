@@ -18,7 +18,6 @@ import {
   checkNewTag,
   editableTags,
   mergeTagEdit,
-  monsterLabel,
   nameProblem,
   nameProblemCopy,
   sentenceCard,
@@ -27,12 +26,10 @@ import {
 } from './model';
 
 describe('Your profile', () => {
-  it('labels tags and monsters as the frames do (14, 43)', () => {
+  it('labels tags as the frame does (14)', () => {
     expect(editableTags(['data-engineering'])).toEqual([
       { tag: 'data-engineering', label: 'Data engineering', removeLabel: 'Remove Data engineering' },
     ]);
-    expect(monsterLabel(0)).toBe('Monster 1');
-    expect(monsterLabel(7)).toBe('Monster 8');
   });
   it('counts the sentence (frame 45)', () => {
     expect(sentenceCounter('Help with data pipelines, and honest feedback on hackathon projects.')).toBe('68 / 120');
@@ -92,7 +89,7 @@ describe('safety words (frames 38 to 40)', () => {
     expect(profileMenuCopy('Sam').block.sub).toBe("Sam leaves your network and can't reach you.");
     expect(reportCopy('Sam').alsoBlock).toBe('Block Sam as well');
     expect(blockCopy('Sam').body).toBe(
-      "Sam leaves your network, can't message you or ask you for introductions, and won't see you in search. Sam isn't told. You can unblock in Settings.",
+      "Sam leaves your network, can't message you or ask you for help, and won't see you in search. Sam isn't told. You can unblock in Settings.",
     );
   });
 });

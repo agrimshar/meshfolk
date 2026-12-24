@@ -3,7 +3,7 @@ import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { isFilledIn, missingFacts, reportCopyDays } from './owner';
+import { isFilledIn, reportCopyDays } from './owner';
 
 const migrations = path.resolve(__dirname, '../../../supabase/migrations');
 
@@ -12,7 +12,6 @@ describe('the facts only the owner knows', () => {
     expect(isFilledIn('[Postal address]')).toBe(false);
     expect(isFilledIn(' ')).toBe(false);
     expect(isFilledIn('help@example.com')).toBe(true);
-    expect(missingFacts({ operator: '[Name]', helpEmail: 'help@example.com', law: '' })).toEqual(['operator', 'law']);
   });
 
   it('say how long a copy of a report is kept as the newest migration does', () => {

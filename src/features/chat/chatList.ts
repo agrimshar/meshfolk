@@ -1,8 +1,8 @@
 // The Chats list: one row, its words, and its pages. Pure.
 import type { ChatListItem, Message } from '@/lib/api.types';
+import { chatTime, chatTimeSpoken } from '@/lib/clock';
 import { routes } from '@/lib/routes';
 
-import { chatTime, chatTimeSpoken } from './clock';
 import { chatTitle, introSubtitle, orderedOthers, type ChatHeaderVM } from './model';
 import { systemText, type LocalMessage } from './thread';
 

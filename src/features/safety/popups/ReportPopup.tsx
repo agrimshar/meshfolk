@@ -14,14 +14,19 @@ export type ReportPopupProps = {
   person: { id: string; firstName: string } | null;
   /** One message of theirs, when the report is about it: the team gets a copy. */
   message?: ReportedMessage | null;
+  /** `person.id` is the id of a link ask ("Nora scanned your code"), which names nobody: the server finds them. */
+  linkAsk?: boolean;
   onClose: () => void;
+  /** The report is stored; the popup is still open, and says so. */
+  onReported?: () => void;
   /** Called after Done when "Block Sam as well" was ticked and the block went through. */
   onBlocked?: () => void;
 };
 
 /**
  * Report (39-ReportSheet). Opens from "Report Sam" in the profile menu (38), the group chat
- * menu (41, 42) and the direct chat menu (fixes F14), and from one message in a chat (`message`).
+ * menu (41, 42) and the direct chat menu (fixes F14), and from one message in a chat (`message`)
+ * and "Nora scanned your code" (`linkAsk`).
  *
  * Form: "Report Sam" (or "Report this message", with its words in a NoteBlock), who reads it and that
  * Sam is not told, "What is wrong?" with the reasons (none is picked for the person; two of them
@@ -40,13 +45,13 @@ export type ReportPopupProps = {
  * forgotten when it closes. While a send is in flight, a tap on the scrim or Android back
  * does not close it.
  */
-export function ReportPopup({ visible, person, message = null, onClose, onBlocked }: ReportPopupProps) {
+export function ReportPopup({ visible, person, message = null, linkAsk = false, onClose, onReported, onBlocked }: ReportPopupProps) {
   const theme = useTheme();
   const { space } = theme;
   const shown = useKeptPerson(person);
   // Kept from the moment it opened: a new message in the chat must not change what is reported.
   const [about] = useState(message);
-  const m = useReport(shown, { onClose, onBlocked, message: about });
+  const m = useReport(shown, { onClose, onReported, onBlocked, message: about, linkAsk });
 
   if (m.sent) {
     return (

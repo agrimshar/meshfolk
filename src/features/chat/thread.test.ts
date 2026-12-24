@@ -9,8 +9,10 @@ import {
   newestFromOthers,
   newestToRead,
   notSent,
+  openingReaders,
   readReceipt,
   spokenAuthor,
+  steadyRows,
   threadItems,
   threadNews,
   threadRows,
@@ -20,8 +22,8 @@ import {
 } from './thread';
 
 // A device with a 12-hour clock, whatever the machine that runs this has.
-vi.mock('./clock', async (original) => {
-  const real = await original<typeof import('./clock')>();
+vi.mock('@/lib/clock', async (original) => {
+  const real = await original<typeof import('@/lib/clock')>();
   return { ...real, clockLabel: (v: string) => real.clockLabel(v, true) };
 });
 
@@ -268,6 +270,50 @@ describe('the thread: authors, days, runs, news, one message', () => {
     expect(list.find((i) => i.failed)).toMatchObject({ authorId: null, messageId: null, sentAt: failed.sentAt });
   });
 
+  describe('whom an opening line was written for', () => {
+    const agrim = member({ id: 'a', first_name: 'Agrim', role: 'requester' });
+    const chat = (role: 'requester' | 'target' | 'introducer', members: ChatMember[]) =>
+      ({ kind: 'intro' as const, me: { role, read_at: null, muted: false, left_at: null }, members });
+    const says = (id: number, body: string, sender = 's') => msg(id, { kind: 'intro', sender_id: sender, body });
+    /** What stands over each line and what is said before it, oldest first. */
+    const over = (detail: ReturnType<typeof chat>, messages: Message[], more: { whole?: boolean; asked?: boolean } = {}) => {
+      const newestFirst = [...messages].reverse();
+      const readers = openingReaders({ messages: newestFirst, detail, whole: true, asked: false, ...more });
+      const list = bubbles(threadItems({ kind: 'intro', messages: newestFirst, local: [], myId: ME, members: detail.members, readers, now: NOW }));
+      return list.reverse().map((i) => [i.senderName, spokenAuthor(i)]);
+    };
+    const two = [msg(1, { sender_id: null, kind: 'system' }), says(2, 'Agrim builds things.'), says(3, 'Priya knows seed rounds.'), msg(4, { sender_id: 'p' })];
+
+    it('two lines: the first for who comes first, the second for the other', () => {
+      expect(over(chat('requester', [priya, sam]), two)).toEqual([['Sam to you', 'Sam to you'], ['Sam to Priya', 'Sam to Priya'], ['Priya', 'Priya']]);
+      expect(over(chat('target', [agrim, sam]), two.slice(0, 3))).toEqual([['Sam to Agrim', 'Sam to Agrim'], ['Sam to you', 'Sam to you']]);
+      const mine = [says(2, 'Agrim builds things.', ME), says(3, 'Priya knows seed rounds.', ME)];
+      expect(over(chat('introducer', [agrim, priya]), mine)).toEqual([['To Agrim', 'You to Agrim'], ['To Priya', 'You to Priya']]);
+      // Each line keeps its own words over it.
+      const items = threadItems({ kind: 'intro', messages: [...mine].reverse(), local: [], myId: ME, members: [agrim, priya], readers: new Map([[2, 'Agrim'], [3, 'Priya']]), now: NOW });
+      expect(threadRows(items, NOW).map((r) => r.position)).toEqual(['single', 'single']);
+    });
+
+    it('one line: known after an ask, and always to the one it was for', () => {
+      const one = [two[0], two[2]];
+      expect(over(chat('requester', [priya, sam]), one, { asked: true })).toEqual([['Sam to Priya', 'Sam to Priya']]);
+      expect(over(chat('introducer', [agrim, priya]), [says(3, 'Priya knows seed rounds.', ME)], { asked: true })).toEqual([['To Priya', 'You to Priya']]);
+      expect(over(chat('target', [agrim, sam]), one)).toEqual([['Sam to you', 'Sam to you']]);
+      // The same words to both, or an ask that this phone does not have any more.
+      expect(over(chat('requester', [priya, sam]), one)).toEqual([['Sam', 'Sam']]);
+      expect(over(chat('introducer', [agrim, priya]), [says(3, 'Meet each other.', ME)])).toEqual([[undefined, 'You']]);
+    });
+
+    it('waits for the rest of the chat before one line counts as the only one', () => {
+      expect(over(chat('target', [agrim, sam]), two.slice(2, 3), { whole: false })).toEqual([['Sam', 'Sam']]);
+    });
+
+    it('names nobody who has deleted their account, and nothing in a direct chat', () => {
+      expect(over(chat('requester', [sam]), two.slice(0, 3))).toEqual([['Sam to you', 'Sam to you'], ['Sam', 'Sam']]);
+      expect(openingReaders({ messages: two, detail: { ...chat('requester', [sam]), kind: 'direct' }, whole: true, asked: true }).size).toBe(0);
+    });
+  });
+
   it('starts a day above its first message only', () => {
     const rows = threadRows(
       items([
@@ -297,6 +343,27 @@ describe('the thread: authors, days, runs, news, one message', () => {
     const twins = [sam, member({ id: 's2', first_name: 'Sam', role: 'target' })];
     const list = threadItems({ kind: 'intro', messages: [msg(1, samAt('12:00')), msg(2, at('12:01', { sender_id: 's2' }))], local: [], myId: ME, members: twins, now: NOW });
     expect(threadRows(list, NOW).map((r) => r.position)).toEqual(['single', 'single']);
+  });
+
+  it('keeps every row that did not change, so one new message draws itself and the one before it', () => {
+    const rowsOf = steadyRows();
+    const drawn = (before: ReturnType<typeof rowsOf>, now: typeof before) => now.filter((row) => !before.includes(row)).map((r) => r.item.key);
+    const old = [msg(1, { sender_id: null, kind: 'system', body: 'Sam introduced you.' }), msg(2, { kind: 'intro', sender_id: 's' }), msg(3, { sender_id: 'p' }), msg(4), msg(5)];
+    // The server's answer is a copy: the words count, not the objects.
+    const copy = () => old.map((m) => ({ ...m }));
+    const one = rowsOf(items(old, [failed]), NOW);
+    const same = rowsOf(items(copy(), [{ ...failed }]), NOW);
+    expect(same.every((row, i) => row === one[i])).toBe(true);
+    const plain = rowsOf(items(copy()), NOW);
+    expect(drawn(plain, rowsOf(items([...copy(), msg(6, { sender_id: 's' })]), NOW))).toEqual(['m:6', 'm:5']);
+    // An older page above, and the day that it takes over.
+    const today = rowsOf(items(copy()), NOW);
+    expect(drawn(today, rowsOf(items([msg(0, { created_at: '2026-12-05T11:00:00Z' }), ...copy()]), NOW))).toEqual(['m:1', 'm:0']);
+    // Midnight.
+    expect(drawn(rowsOf(items(copy()), NOW), rowsOf(items(copy()), new Date('2026-12-06T15:00:00Z')))).toEqual(['m:1']);
+    // Another name: only her messages.
+    const renamed = threadItems({ kind: 'intro', messages: copy(), local: [], myId: ME, members: [sam, { ...priya, first_name: 'Pri' }], now: NOW });
+    expect(drawn(rowsOf(items(copy()), NOW), rowsOf(renamed, NOW))).toEqual(['m:3']);
   });
 
   it('speaks what others wrote since, oldest first, and nothing else', () => {

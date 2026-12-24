@@ -31,7 +31,7 @@ export function BlockedScreen() {
   } else if (m.status === 'error') {
     body = <ScreenState state="error" message={m.error} onRetry={m.retry} foot="none" />;
   } else if (m.empty) {
-    body = <EmptyState scene="peek" title={m.empty.title} body={m.empty.body} bottomPadding={space[14]} />;
+    body = <EmptyState scene="sleepy" title={m.empty.title} body={m.empty.body} bottomPadding={space[14]} />;
   } else {
     body = (
       <ScrollView

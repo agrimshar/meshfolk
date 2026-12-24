@@ -18,10 +18,10 @@ const ANSWER = { yes: 'You said yes', no: 'You said not now' } as const;
 /** The cards of getNextStep(), by kind. */
 const CARD: Partial<Record<string, string>> = {
   link_ask: 'Someone scanned your code',
-  answer_ask: 'Someone asked you for an introduction',
+  answer_ask: 'Someone asked you for help',
   answer_offer: 'Someone would like to introduce you',
   opened: 'You were introduced to someone',
-  ask_found: 'Someone may help with an ask you keep',
+  ask_found: 'Someone may help with what you are looking for',
   met: 'People you met the day before',
   thanks: 'Say how an introduction went',
   ask_closed: 'Your ask has closed',
@@ -106,7 +106,7 @@ export function exportPage(data: MyData, locale: string): string {
       'Nothing yet.',
     ),
     section(
-      'Asks you keep',
+      'Still looking for',
       data.kept_asks.map((k) => ({
         head: k.message,
         when: `Kept ${day(k.kept_at)}, until ${day(k.closes_at)}`,

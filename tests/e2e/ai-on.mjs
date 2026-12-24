@@ -385,7 +385,7 @@ async function searchView(p) {
       // What a screen reader is told: the chips' container is busy while AI refines.
       chipsBusy: chips.some((c) => c.closest('[aria-busy="true"]')),
       asks: [...document.querySelectorAll('[role="button"]')].filter(visible).map((b) => b.textContent.trim()).filter((t) => /^Ask \S+$/.test(t)),
-      counts: text.match(/\d+ (person|people) can help/g) ?? [],
+      counts: text.match(/\S+ may know (someone|\d+ people) who can help/g) ?? [],
       noResults: text.includes('No one matches yet'),
       loading: !!document.querySelector('[aria-label="Loading"]'),
     };
@@ -747,12 +747,12 @@ try {
     expect(v.chipOpacity === null || v.chipOpacity === 1, `chips still dimmed (opacity ${v.chipOpacity})`);
   };
 
-  await step('search, good answer: an ask with no keyword match is refined to Sam, "2 people can help"', { needs: ['agrim'], who: [agrim] }, async () => {
+  await step('search, good answer: an ask with no keyword match is refined to Sam, who "may know 2 people who can help"', { needs: ['agrim'], who: [agrim] }, async () => {
     const r = await searchCase('someone who can help me pitch investors', 'good');
     expect(r.before.asks.length === 0 && !r.before.noResults, `before the AI answered: ${JSON.stringify(r.before)} (want no rows and no "No one matches yet" while refining)`);
     expect(JSON.stringify(r.call.response) === '{"status":"ok","tags":["fundraising","angel-investing"]}', `function answered ${JSON.stringify(r.call.response)}`);
     expect(JSON.stringify(r.after.chips) === JSON.stringify(['Angel investing', 'Fundraising']), `chips ${JSON.stringify(r.after.chips)}`);
-    expect(JSON.stringify(r.after.asks) === '["Ask Sam"]' && JSON.stringify(r.after.counts) === '["2 people can help"]', `rows ${JSON.stringify(r.after)}`);
+    expect(JSON.stringify(r.after.asks) === '["Ask Sam"]' && JSON.stringify(r.after.counts) === '["Sam may know 2 people who can help"]', `rows ${JSON.stringify(r.after)}`);
     notStuck(r.after);
     await R.shot(agrim.page, 'search-ai-refined');
     return `before ${settledView(r.before)}; after ${settledView(r.after)}`;
@@ -770,7 +770,7 @@ try {
   await step('search: a tag that one person behind Sam holds alone is counted and never named', { needs: ['agrim'], who: [agrim] }, async () => {
     const r = await searchCase('someone who knows startups', 'invented');
     for (const v of [r.before, r.after]) {
-      expect(JSON.stringify(v.asks) === '["Ask Sam"]' && JSON.stringify(v.counts) === '["1 person can help"]', `rows ${JSON.stringify(v)}`);
+      expect(JSON.stringify(v.asks) === '["Ask Sam"]' && JSON.stringify(v.counts) === '["Sam may know someone who can help"]', `rows ${JSON.stringify(v)}`);
       expect(v.chips.length === 0, `chips ${JSON.stringify(v.chips)}`);
     }
     notStuck(r.after);
@@ -851,7 +851,7 @@ try {
   async function askCase(text, mode, { holdAi = true, wait = 900, askMode = 'good', whileHeld } = {}) {
     modes.tags_from_ask = askMode;
     modes.draft_intro = mode;
-    // Brief 08 (F24): after a send, Sam's pill reads "Asked", then "Ask again at". Cancel
+    // Brief 08 (F24): after a send, Sam's button reads "Asked, waiting", then "Ask again at". Cancel
     // Agrim's open ask to Sam and move his asks past the 12-hour cooldown, then load with no
     // cached ask status, so the pill reads "Ask Sam" again.
     const s = await agrim.session();
@@ -1168,7 +1168,7 @@ try {
   });
   await step('rate limit (UI): search shows the keyword results, not dimmed, and the model is not called', { needs: ['limited'], who: [agrim] }, async () => {
     modes.tags_from_ask = 'good';
-    // Brief 08 (F24): Agrim's request from "ask-sent" makes Sam's pill read "Asked". Free him to
+    // Brief 08 (F24): Agrim's request from "ask-sent" makes Sam's button read "Asked, waiting". Free him to
     // ask again and load with no cached ask status, as askCase does.
     const s = await agrim.session();
     await freeToAsk(env, { token: s.accessToken, userId: s.userId, email: agrim.email }, state.ids.sam);

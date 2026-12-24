@@ -41,6 +41,13 @@ export const helpPage: LegalPage = {
   ],
 };
 
+/** On Help: what the app wrote down when something failed (src/lib/report.ts), for a message to us. */
+export const supportCopy = {
+  label: 'Copy details for support',
+  about: 'Something keeps failing? Put these in your message. They are the last errors of the app: a code, the screen and the time. No names and no words.',
+  copied: 'Copied.',
+} as const;
+
 export const rulesPage: LegalPage = {
   title: 'Community rules',
   lastUpdated: 'December 24, 2026',

@@ -24,9 +24,17 @@ const slot = createSlot(Platform.OS === 'web' && typeof window === 'undefined' ?
 /** undefined: nobody has said yet, and the device has not been read. */
 let owner: string | null | undefined;
 
+let wasHere = false;
+/**
+ * Has somebody been signed in here, as far as this run of the app knows? In memory only: a
+ * sign-out leaves nothing behind that says so.
+ */
+export const someoneWasHere = (): boolean => wasHere;
+
 /** Once, at the start, before anything shows. */
 export async function readOwner(): Promise<void> {
   const saved = await slot.read().catch(() => null);
+  if (saved !== null) wasHere = true;
   if (owner === undefined) owner = saved;
   // The session was faster.
   else await settle(saved);
@@ -39,6 +47,7 @@ export async function readOwner(): Promise<void> {
 export async function belongsTo(person: string | null): Promise<void> {
   const before = owner;
   owner = person;
+  if (person !== null) wasHere = true;
   await settle(before);
 }
 
@@ -52,8 +61,25 @@ async function settle(before: string | null | undefined): Promise<void> {
   await slot.write(() => owner ?? null).catch(() => undefined);
 }
 
+let putBack: (() => void) | null = null;
+/**
+ * For one sign-out: `put` runs the moment everything is gone, so what it sets again was never seen
+ * to be missing. Only for what is the person's and not the account's, on the way to another account
+ * (src/features/onboarding/anotherAccount.ts). Call what it returns when the sign-out is over.
+ */
+export function carryThroughSignOut(put: () => void): () => void {
+  putBack = put;
+  return () => {
+    if (putBack === put) putBack = null;
+  };
+}
+
 async function forget() {
+  const put = putBack;
+  putBack = null;
   forgetTourDoneHere();
   clearSharedFiles();
-  await Promise.allSettled([clearQueryCache(), clearLocalStores(), forgetLastNotification()]);
+  const gone = Promise.allSettled([clearQueryCache(), clearLocalStores(), forgetLastNotification()]);
+  put?.();
+  await gone;
 }

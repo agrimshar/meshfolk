@@ -22,8 +22,10 @@ export type MessageListProps = {
   bottom: ReactNode;
   /** The end of the loaded messages is near. Called more often than there is something to load. */
   onNearTop: () => void;
-  /** Space under the newest message. */
+  /** Where the composer's own space begins (web: the thread fades out under it). */
   bottomClearance: number;
+  /** Space under the newest message: as much, or more while a toast shows. */
+  room: number;
   /** I scrolled away from the newest message (true), or came back to it. */
   onAway: (away: boolean) => void;
   ref?: Ref<MessageListHandle>;
@@ -36,7 +38,7 @@ export type MessageListProps = {
  * read stays where it is when a new message comes, unless I am at the newest one already.
  * The web has its own (MessageList.web.tsx).
  */
-export function MessageList({ rows, renderRow, top, bottom, onNearTop, bottomClearance, onAway, ref }: MessageListProps) {
+export function MessageList({ rows, renderRow, top, bottom, onNearTop, room, onAway, ref }: MessageListProps) {
   const theme = useTheme();
   const list = useRef<FlatList<ThreadRowVM>>(null);
   useImperativeHandle(ref, () => ({ scrollToOffset: (to) => list.current?.scrollToOffset(to) }), []);
@@ -59,7 +61,7 @@ export function MessageList({ rows, renderRow, top, bottom, onNearTop, bottomCle
       scrollEventThrottle={100}
       contentContainerStyle={{
         paddingHorizontal: theme.space[4],
-        paddingTop: bottomClearance,
+        paddingTop: room,
         paddingBottom: theme.space[1],
       }}
       style={{ flex: 1 }}

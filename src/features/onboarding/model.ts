@@ -3,12 +3,10 @@
 // The name makes the account's profile, alone. What people can come to you for (the sentence and
 // the tags) follows right after, or, for someone who joined by scanning a code, once they have met.
 import { MAX_FIRST_NAME, MAX_SENTENCE } from '@/features/profile/model';
-import { joinNames, tidy } from '@/lib/format';
+import { calendarDaysAgo, joinNames, tidy } from '@/lib/format';
 import { cleanTags } from '@/lib/tags';
 
 export { MAX_FIRST_NAME, MAX_SENTENCE };
-/** The faces of "Pick your monster". */
-export const FACES = 8;
 
 export const onboardingCopy = {
   back: 'Back',
@@ -21,8 +19,10 @@ export const onboardingCopy = {
     /** Someone's code was scanned: what comes next. */
     next: 'Then you can connect.',
     changeFace: 'Another monster',
+    /** The way out: for who made the wrong account, or has one already. */
+    another: 'Use another account',
     /** Spoken: it starts with the words on the button, for someone who says them to press it. */
-    face: (n: number) => `Another monster. This is ${n} of ${FACES}`,
+    face: (words: string) => `Another monster. Now: ${words}`,
   },
   sentence: {
     title: 'What can people come to you for?',
@@ -31,11 +31,18 @@ export const onboardingCopy = {
     placeholder: 'Or say it in your own words.',
     hint: 'One sentence is enough.',
     missing: 'Tap one or two, or write a sentence.',
+    /** Under "Later". */
+    waits: 'It waits in Your profile.',
+  },
+  /** The next day, once, on Network (useAboutAgain.ts). `met`: the first names of the people met. */
+  again: {
+    text: (met: readonly string[]) => `${met.length === 1 ? met[0] : "The people you've met"} can't see what you're good at yet.`,
+    action: 'Add a line',
   },
   tags: {
     title: 'This is how people will find you.',
     suggested: 'Tap to add',
-    missing: 'Add one tag, so people can find you.',
+    missing: 'Add one tag, so people know what to ask you.',
     finish: 'Looks right',
     /** The yes counts for the whole app (search, asks, notes), so the question says so. */
     askAiTitle: 'Turn on the AI helper?',
@@ -62,7 +69,7 @@ export const TOPICS = ['hiring', 'design', 'coding', 'writing', 'cooking', 'trav
 export type OnboardingDraft = {
   /** null: not typed yet (the field shows the Apple or Google first name). */
   firstName: string | null;
-  /** null: the face that came with the account (faceOf). */
+  /** A look, 0 to 79. null: the one that came with the account (lookFromId). */
   face: number | null;
   /** The person's own words. Empty while the sentence is the one the topics make. */
   sentence: string;
@@ -85,13 +92,6 @@ export const EMPTY_DRAFT: OnboardingDraft = {
   tagsFrom: null,
   tagsEdited: false,
 };
-
-/** The monster a new person gets: the same one each time they open the app before they are done. */
-export function faceOf(userId: string | undefined): number {
-  let sum = 0;
-  for (const char of userId ?? '') sum += char.charCodeAt(0);
-  return sum % FACES;
-}
 
 /** A first name as typed: no line breaks, at most 40 characters. */
 export function capFirstName(text: string): string {
@@ -170,8 +170,31 @@ const TABS = ['/network', '/meet', '/inbox'];
 /** This long after "Connect" the owner's yes is what the person waits for. */
 const WAITS_MS = 10 * 60_000;
 
-/** `kept`: the scanned code this device still holds (src/features/meet), asked for or not. */
-export function aboutMayOpen(pathname: string, kept: { askedAt: number | null } | null, now: number): boolean {
-  if (!TABS.includes(pathname)) return false;
+/**
+ * `kept`: the scanned code this device still holds (src/features/meet), asked for or not. `met` false:
+ * they joined to connect and have not yet, so the other person may still stand there, waiting for a code.
+ */
+export function aboutMayOpen(pathname: string, kept: { askedAt: number | null } | null, now: number, met = true): boolean {
+  if (!met || !TABS.includes(pathname)) return false;
   return kept === null || (kept.askedAt !== null && now - kept.askedAt > WAITS_MS);
+}
+
+/**
+ * "Later" was pressed `at` that time, while the two still stood together. It is asked once more, on
+ * the first visit another day (`shown`: when that was) and until that day ends. `over`: the person
+ * went there from that line, or pressed "Later" a second time.
+ */
+export type AboutLater = { at: number; shown: number | null; over: boolean };
+
+/** A visit after midnight on the same evening is not the next day yet. */
+const A_NIGHT_MS = 8 * 60 * 60_000;
+
+export function laterAgain(before: AboutLater | null, now: number): AboutLater {
+  return before ? { ...before, over: true } : { at: now, shown: null, over: false };
+}
+
+export function askAboutAgain(later: AboutLater | null, now: number): boolean {
+  if (!later || later.over) return false;
+  if (later.shown !== null) return calendarDaysAgo(later.shown, now) === 0;
+  return calendarDaysAgo(later.at, now) > 0 && now - later.at >= A_NIGHT_MS;
 }

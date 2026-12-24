@@ -290,7 +290,7 @@ try {
       await sleep(1500);
       const by = count(without.take());
       await without.ctx.close();
-      expect(!/\bAI\b/.test(words) && words.includes('First the people you know, then how many more they can introduce you to.'), words.replace(/\s+/g, ' '));
+      expect(!/\bAI\b/.test(words) && words.includes('First the people you know, then who of them may know someone.'), words.replace(/\s+/g, ' '));
       expect(!by['ai:tags_from_ask'], say(by));
     } finally {
       await call(env, agrim, 'set_ai_enabled', { p_on: true });

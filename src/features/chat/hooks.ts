@@ -20,9 +20,9 @@ import { queryKeys } from '@/lib/queryKeys';
 import { isRouteId } from '@/lib/routes';
 
 import { headerFromList } from './chatList';
-import { chatCopy, chatHeader, firstHelloLine, focusMember } from './model';
+import { chatCopy, chatHeader, firstHelloLine, focusMember, goneLine } from './model';
 import { firstHello, helpStarters, introStarters, type Starters } from './starters';
-import { newestToRead, threadItems, typingName, type ChatItemVM } from './thread';
+import { newestToRead, openingReaders, threadItems, typingName, type ChatItemVM } from './thread';
 import { useChatMenus, type ChatMenusModel } from './useChatMenus';
 import { useMarkRead } from './useMarkRead';
 import { useMessages } from './useMessages';
@@ -74,7 +74,7 @@ export function useChat(conversationId: string): ChatModel {
     queryFn: () => api.getChat(conversationId),
     enabled: validId,
   });
-  const { query, stored, local } = useMessages(conversationId, validId);
+  const { query, stored, local, hasOlder, loadingOlder, loadOlder } = useMessages(conversationId, validId);
 
   const d = detail.data;
   const loaded = query.data !== undefined;
@@ -91,9 +91,11 @@ export function useChat(conversationId: string): ChatModel {
 
   const mayOffer = canSend && loaded && local.length === 0;
   const offered = (ask: Parameters<typeof introStarters>[0]['ask']) =>
-    d?.kind === 'intro' && mayOffer && !query.hasNextPage ? introStarters({ detail: d, messages: stored, myId: userId, ask }) : null;
+    d?.kind === 'intro' && mayOffer && !hasOlder ? introStarters({ detail: d, messages: stored, myId: userId, ask }) : null;
   const wantsAsk = Boolean(offered(null)?.openers.length);
-  const { ask, ready } = useAskBehind(conversationId, wantsAsk);
+  // One opening line, and it was not written for me: the ask says for whom.
+  const oneLine = d?.kind === 'intro' && d.me.role !== 'target' && loaded && !hasOlder && stored.filter((m) => m.kind === 'intro').length === 1;
+  const { ask, ready } = useAskBehind(conversationId, { openers: wantsAsk, line: oneLine });
   const firstWords = (): Starters | null => {
     if (hello) return canSend && hello.wave ? { openers: [], wave: hello.wave } : null;
     if (d?.kind === 'direct') return mayOffer ? helpStarters(stored, userId) : null;
@@ -103,6 +105,11 @@ export function useChat(conversationId: string): ChatModel {
   const starters = firstWords();
 
   // ── The thread ─────────────────────────────────────────────────────────────────────────
+  const asked = ask !== null;
+  const readers = useMemo(
+    () => (d ? openingReaders({ messages: stored, detail: d, whole: !hasOlder, asked }) : undefined),
+    [d, stored, hasOlder, asked],
+  );
   const items = useMemo(
     () =>
       threadItems({
@@ -112,9 +119,10 @@ export function useChat(conversationId: string): ChatModel {
         myId: userId,
         members: d?.members ?? [],
         introducer: d?.me.role === 'introducer',
+        readers,
         online,
       }),
-    [d, stored, local, userId, online],
+    [d, stored, local, userId, readers, online],
   );
   useMarkRead(conversationId, isMember, newestToRead(stored, userId));
   const typer = d ? typingName(typing.ids, d.members) : null;
@@ -130,13 +138,12 @@ export function useChat(conversationId: string): ChatModel {
   else if (d && loaded) status = 'ready';
   else if (failure) status = errorCode(failure) === 'not_allowed' ? 'unavailable' : 'error';
 
-  // Until the chat is here its row in the Chats list says whose it is.
+  // Until the chat is here its row in the Chats list says whose it is. One that is gone has no header:
+  // there is no person to open and nothing to do about it.
+  const gone = status === 'unavailable';
   const row = d ? undefined : client.getQueryData<ChatListItem[]>(queryKeys.chats)?.find((c) => c.id === conversationId);
-  const header = d
-    ? chatHeader(d, { empty, contact })
-    : row && status !== 'unavailable'
-      ? headerFromList(row)
-      : { title: '', subtitle: undefined, faces: [] };
+  const shown = !gone && (d ? chatHeader(d, { empty, contact }) : row && headerFromList(row));
+  const header = shown || { title: '', subtitle: undefined, faces: [] };
 
   return {
     ...menus,
@@ -144,7 +151,7 @@ export function useChat(conversationId: string): ChatModel {
     edit: sending.edit,
     discard: sending.discard,
     status,
-    error: status === 'error' || status === 'unavailable' ? errorText(failure, 'chat') : null,
+    error: gone && d ? goneLine(d) : gone || status === 'error' ? errorText(failure, 'chat') : null,
     reload: () => {
       if (!validId) return;
       void detail.refetch();
@@ -153,10 +160,10 @@ export function useChat(conversationId: string): ChatModel {
     headerProps: {
       ...header,
       onBack: () => nav.back(routes.inboxChats),
-      ...((d ?? row)?.kind === 'intro' ? { group: true, onPressTitle: d && menus.openPeople } : {}),
+      ...(!gone && (d ?? row)?.kind === 'intro' ? { group: true, onPressTitle: d && menus.openPeople } : {}),
       // Only while they are in my network: else there is no profile to open (F14, F20).
-      ...(contact && menus.directMenu ? { onPressTitle: menus.directMenu.viewProfile } : {}),
-      ...(menus.menu || menus.directMenu ? { onMore: menus.openMenu } : {}),
+      ...(!gone && contact && menus.directMenu ? { onPressTitle: menus.directMenu.viewProfile } : {}),
+      ...(!gone && (menus.menu || menus.directMenu) ? { onMore: menus.openMenu } : {}),
     },
     topLine: d?.kind === 'direct' && empty && other ? firstHelloLine(other.first_name, contact) : null,
     items,
@@ -185,11 +192,9 @@ export function useChat(conversationId: string): ChatModel {
             },
           }
         : null,
-    hasOlder: Boolean(query.hasNextPage),
-    loadingOlder: query.isFetchingNextPage,
-    loadOlder: () => {
-      if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
-    },
+    hasOlder,
+    loadingOlder,
+    loadOlder,
     offline: online ? null : chatCopy.offline,
   };
 }

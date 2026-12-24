@@ -10,7 +10,7 @@ export const signInCopy = {
   email: 'Continue with email',
   adult: "I'm 18 or older",
   /** Apple or Google pressed, or an account asked for, before the tick. */
-  adultMissing: 'Tick this first. meshfolk is for people of 18 and older.',
+  adultMissing: 'Tick this first. meshfolk is for people who are 18 or older.',
   /** The links at the foot (LegalLine): the titles of the pages they open. */
   legal: { terms: 'Terms', rules: 'Community rules', privacy: 'Privacy Policy' },
 } as const;
@@ -35,6 +35,8 @@ export const emailCopy = {
   submitReset: 'Save and sign in',
   switchMode: { signIn: 'New here? Create an account', signUp: 'Have an account? Sign in' },
   forgot: 'Forgot password?',
+  /** A button under the address: pressing it puts the address right (mailTypo.ts). */
+  didYouMean: (domain: string) => `Did you mean ${domain}?`,
   resend: 'Send a new code',
   back: 'Back',
   resetLead: "We'll email you a code.",
@@ -44,6 +46,17 @@ export const emailCopy = {
   /** After "Send a new code". */
   sentAgain: 'A new code is on its way.',
 } as const;
+
+/**
+ * What the form opens on. A phone that nobody signed in on belongs to a new person, and "Create
+ * your account" lets in who has an account as well; the other way round "Sign in" would only tell a
+ * new person that their password is wrong. Signing in comes first for who was signed in here in this
+ * run of the app, and for a link into the app (`returning`): that person has an account.
+ * `claim`: a scanned code waits.
+ */
+export function openingMode(i: { claim: boolean; someoneWasHere: boolean; returning: boolean }): 'signIn' | 'signUp' {
+  return i.claim || (!i.someoneWasHere && !i.returning) ? 'signUp' : 'signIn';
+}
 
 export const MIN_PASSWORD = 8;
 
@@ -152,6 +165,16 @@ export function authErrorToFields(error: AuthErrorLike): FieldErrors {
     return { ...NO_ERRORS, form: authErrors.offline };
   }
   return { ...NO_ERRORS, form: authErrors.generic };
+}
+
+/** "That email and password don't match.": the two ways out stand right under it. */
+export function isMismatch(errors: FieldErrors): boolean {
+  return errors.password === authErrors.mismatch;
+}
+
+/** The field to go to after a try that failed: the first with an error, from the top. */
+export function firstWrong(errors: FieldErrors): 'email' | 'code' | 'password' | null {
+  return errors.email ? 'email' : errors.code ? 'code' : errors.password ? 'password' : null;
 }
 
 /** signUp() with an email that already has an account: the caller tries signing in instead. */

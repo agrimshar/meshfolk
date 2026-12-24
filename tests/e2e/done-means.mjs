@@ -35,6 +35,7 @@ import path from 'node:path';
 
 import { chromium } from 'playwright';
 
+import { monsterWords } from '../../src/lib/look.ts';
 import { ageRequests, freeToAsk } from './lib/asks.mjs';
 import { fakeCameraArgs, writeY4m } from './lib/camera.mjs';
 import { defaultOutDir, localDbUrl, parseArgs, readEnv, repoRoot } from './lib/env.mjs';
@@ -155,8 +156,8 @@ async function freeAgrimToAsk() {
   await agrim.page.evaluate(() => localStorage.removeItem('meshfolk-query-cache'));
 }
 
-/** Any state of the way to ask Sam: "Ask Sam", "Asked", "Ask again at 9:40" (F24). */
-const anyAskSam = (p) => p.page.getByRole('button', { name: /^(Ask Sam|Asked Sam$)/ }).filter({ visible: true });
+/** Any state of the way to ask Sam: "Ask Sam", "Asked, waiting", "Ask again at 9:40 PM" (F24). */
+const anyAskSam = (p) => p.page.getByRole('button', { name: /^(Ask Sam|Asked, waiting for Sam$)/ }).filter({ visible: true });
 
 const asText = (v) => (typeof v === 'string' ? v : JSON.stringify(v));
 
@@ -183,24 +184,19 @@ async function priyaLeaks(sinceIndex = 0) {
   return found;
 }
 
-/** Path data of one monster face, from the avatar picker on Your profile. */
+/** One of the eight monsters in the avatar picker on Your profile. */
+const monster = (p, index) => p.page.getByRole('radio', { name: `${monsterWords(index)}. ${index + 1} of 8`, exact: true }).filter({ visible: true });
+
+/** Path data of one monster face, without what it wears (a second drawing over it: anybody may wear the same). */
 async function faceSignature(p, index) {
-  return p.page
-    .getByRole('button', { name: `Monster ${index + 1}`, exact: true })
-    .filter({ visible: true })
+  return monster(p, index)
     .first()
-    .evaluate((btn) => [...btn.querySelectorAll('path')].map((x) => x.getAttribute('d')).filter((d) => d && d.length > 60).sort((a, b) => b.length - a.length).slice(0, 4));
+    .evaluate((radio) => [...radio.querySelector('svg').querySelectorAll('path')].map((x) => x.getAttribute('d')).filter((d) => d && d.length > 60).sort((a, b) => b.length - a.length).slice(0, 4));
 }
 
 /** The selected monster in the avatar picker (0-based), or null. */
 async function selectedFace(p) {
-  const btns = p.page.getByRole('button', { name: /^Monster \d$/ }).filter({ visible: true });
-  const n = await btns.count();
-  for (let i = 0; i < n; i++) {
-    const b = btns.nth(i);
-    const sel = (await b.getAttribute('aria-selected')) ?? (await b.getAttribute('aria-pressed'));
-    if (sel === 'true') return Number((await b.getAttribute('aria-label')).split(' ')[1]) - 1;
-  }
+  for (let i = 0; i < 8; i++) if (await monster(p, i).isChecked()) return i;
   return null;
 }
 
@@ -278,12 +274,12 @@ try {
     faces.priya = await profileFace(priya);
     await priya.goto('/profile', { ready: () => priya.seen('Change avatar') });
     await priya.tap(priya.button('Change avatar'), 'Change avatar');
-    await priya.page.getByRole('button', { name: 'Monster 1', exact: true }).first().waitFor({ timeout: 10000 });
+    await monster(priya, 0).first().waitFor({ timeout: 10000 });
     const before = await selectedFace(priya);
     let changed = '';
     if (faces.priya === faces.agrim || faces.priya === faces.sam) {
       const pick = [0, 1, 2, 3, 4, 5, 6, 7].find((i) => i !== faces.agrim && i !== faces.sam);
-      await priya.tap(priya.button(`Monster ${pick + 1}`), 'monster');
+      await priya.tap(monster(priya, pick), 'monster');
       const save = priya.page.getByRole('dialog').getByRole('button').filter({ hasText: /^Save/ });
       await priya.tap(save, 'Save');
       await waitFor(async () => (await priya.dialogs()) === 0, { timeout: 8000 });
@@ -291,7 +287,7 @@ try {
       expect(faces.priya === pick, `avatar not saved: ${faces.priya} (wanted ${pick})`);
       changed = ` (changed to monster ${pick + 1})`;
       await priya.tap(priya.button('Change avatar'), 'Change avatar');
-      await priya.page.getByRole('button', { name: 'Monster 1', exact: true }).first().waitFor({ timeout: 10000 });
+      await monster(priya, 0).first().waitFor({ timeout: 10000 });
     }
     faces.priyaSig = await faceSignature(priya, faces.priya);
     faces.samSig = await faceSignature(priya, faces.sam);
@@ -336,15 +332,15 @@ try {
   await sam.closePopups();
   if (stopAfter <= 2) throw new Error('stop');
 
-  // ── 3. Agrim searches for fundraising and sees Sam with "1 person can help". ────────────
-  await step('3. Agrim searches "fundraising": Sam under "Through your connections" with "1 person can help"', { needs: ['s2'], who: [agrim], key: 's3' }, async () => {
+  // ── 3. Agrim searches for fundraising and sees Sam who "may know someone who can help". ─
+  await step('3. Agrim searches "fundraising": Sam under "Through your connections" who "may know someone who can help"', { needs: ['s2'], who: [agrim], key: 's3' }, async () => {
     await openTab(agrim, 'Network');
     await sleep(1500);
     await R.shot(agrim.page, 'step3-agrim-network-bloom');
     state.s3SearchAt = Date.now();
     const taps = await agrim.measure('Search my network', async () => {
       await search(agrim, 'fundraising');
-      expect(await agrim.waitSeen('1 person can help', 10000), 'no "1 person can help"');
+      expect(await agrim.waitSeen('Sam may know someone who can help', 10000), 'nothing says that Sam may know someone');
     });
     state.askTaps = [...taps];
     addBudget('Search my network', 1, taps, 'Agrim', 'Network: search bar, then type');
@@ -435,7 +431,7 @@ try {
   if (stopAfter <= 5) throw new Error('stop');
 
   // ── 6. Priya receives the introduction and accepts. ────────────────────────────────────
-  await step('6. Priya: Inbox, "Meet Agrim" on "Sam wants you to meet Agrim"; no confirm; the group chat opens', { needs: ['s5'], who: [priya], key: 's6' }, async () => {
+  await step('6. Priya: Inbox, "Meet Agrim" on "Sam wants you to meet Agrim"; no confirm; the moment, and the group chat from its button', { needs: ['s5'], who: [priya], key: 's6' }, async () => {
     await openTab(priya, 'Network');
     expect(await waitFor(() => inboxDot(priya), { timeout: 20000 }), 'no dot on Priya\'s Inbox tab');
     const taps = await priya.measure('Meet Agrim', async () => {
@@ -446,9 +442,11 @@ try {
       await priya.tap(priya.button('Meet Agrim'), 'Meet Agrim');
     });
     addBudget('Say yes as the target', 2, taps, 'Priya', 'from Network: Inbox, Meet Agrim');
-    const extra = await dialogsWithin(priya, 1200);
-    expect(extra.length === 0, `a dialog after Meet Agrim: ${extra}`);
-    expect(await waitFor(async () => priya.path().startsWith('/chat/'), { timeout: 15000 }), `no chat after Meet Agrim: ${priya.path()}`);
+    expect(await priya.waitSeen('Sam introduced you to Agrim', 15000), 'no moment after Meet Agrim');
+    await sleep(1800);
+    await R.shot(priya.page, 'step6-priya-introduced');
+    await priya.tap(priya.button('Say hello to Agrim'), 'Say hello to Agrim');
+    expect(await waitFor(async () => priya.path().startsWith('/chat/'), { timeout: 15000 }), `no chat after Say hello: ${priya.path()}`);
     state.groupId = priya.path().split('/')[2];
     return `group chat ${state.groupId}`;
   });
@@ -463,7 +461,7 @@ try {
   });
   await step('7. Agrim and Sam each hear of the yes, once, wherever they are in the app', { needs: ['s6'], who: [agrim, sam], key: 's7n' }, async () => {
     expect(await agrim.waitSeen('Sam introduced you to Priya', 20000), 'Agrim is not told');
-    expect(await sam.waitSeen('Priya said yes. You introduced them.', 20000), 'Sam is not told');
+    expect((await sam.waitSeen('Priya said yes', 20000)) && (await sam.seen('You introduced them.')), 'Sam is not told');
     await sleep(900);
     await R.shot(agrim.page, 'step7-agrim-introduced');
     await R.shot(sam.page, 'step7-sam-introduced-them');
@@ -595,7 +593,7 @@ try {
     const stale = (await anyAskSam(agrim).count()) > 0;
     const priyaRow = (await agrim.page.getByRole('button', { name: 'Message Priya', exact: true }).count()) > 0;
     await R.shot(agrim.page, 'step8-agrim-search-fundraising-repeat');
-    expect(!stale && priyaRow, `shows the result from step 3 (${since}s earlier): "Ask Sam, 1 person can help", no Priya; the server already returns Priya under direct and no through rows`);
+    expect(!stale && priyaRow, `shows the result from step 3 (${since}s earlier): "Ask Sam", no Priya; the server already returns Priya under direct and no through rows`);
   });
   await step('8. cannot vouch onward (UI): a new "fundraising" search shows Priya under "Already connected" with no Ask pill', { needs: ['s6'], who: [agrim] }, async () => {
     await agrim.goto('/network', { ready: () => agrim.role('textbox', 'Search your network').count() });
@@ -702,7 +700,7 @@ try {
     addBudget('Find anyone you met', 3, taps, 'Agrim', 'from Meet: Network, All people, person');
     expect(await waitFor(async () => agrim.path() === `/person/${ids.sam}`, { timeout: 10000 }), `at ${agrim.path()}`);
     expect(await agrim.waitSeen('Met in person', 8000), 'the story has no "Met in person"');
-    expect((await anyAskSam(agrim).count()) > 0, 'no "Ask Sam for help" (or "Asked", "Ask again at") on Sam\'s profile');
+    expect((await anyAskSam(agrim).count()) > 0, 'no "Ask Sam for help" (or "Asked, waiting", "Ask again at") on Sam\'s profile');
     await R.shot(agrim.page, 'product-agrim-sam-profile');
   });
   await step('tap budget: Edit my tags (Agrim: your face, then the tag); no dialog; saved after a reload', { needs: ['signup-agrim'], who: [agrim] }, async () => {
@@ -823,7 +821,7 @@ try {
     await freeAgrimToAsk();
     await agrim.goto('/network', { ready: () => agrim.role('textbox', 'Search your network').count() });
     await search(agrim, 'climate');
-    expect(await agrim.waitSeen('1 person can help', 10000), 'no "1 person can help" through Sam');
+    expect(await agrim.waitSeen('Sam may know someone who can help', 10000), 'nobody through Sam');
     expect(await waitFor(async () => (await agrim.button('Ask Sam').count()) > 0, { timeout: 8000 }), 'no "Ask Sam"');
     expect((await agrim.button('Ask Priya').count()) === 0, '"Ask Priya" is offered: a weak tie vouches onward');
     expect(!(await agrim.seen('Dev')), 'Dev\'s name shows: a second hop is named');
@@ -856,7 +854,7 @@ try {
       await agrim.goto('/network', { ready: () => agrim.role('textbox', 'Search your network').count() });
       const t0 = Date.now();
       await search(agrim, 'climate change');
-      expect(await agrim.waitSeen('1 person can help', 5000), 'no results while AI is held');
+      expect(await agrim.waitSeen('Sam may know someone who can help', 5000), 'no results while AI is held');
       const ms = Date.now() - t0;
       await agrim.tap(agrim.button('Ask Sam'), 'Ask Sam');
       const dialog = agrim.page.getByRole('dialog').filter({ visible: true });
@@ -883,7 +881,7 @@ try {
     await freeAgrimToAsk();
     await agrim.goto('/network', { ready: () => agrim.role('textbox', 'Search your network').count() });
     await search(agrim, text);
-    expect(await agrim.waitSeen('1 person can help', 10000), `no "1 person can help" for "${text}"`);
+    expect(await agrim.waitSeen('Sam may know someone who can help', 10000), `nobody through Sam for "${text}"`);
     expect(await waitFor(async () => (await agrim.button('Ask Sam').count()) > 0, { timeout: 8000 }), `no "Ask Sam" for "${text}"`);
     await agrim.tap(agrim.button('Ask Sam'), 'Ask Sam');
     await agrim.page.getByRole('dialog').filter({ visible: true }).first().waitFor({ timeout: 8000 });
@@ -923,14 +921,14 @@ try {
     await dev.tap(dev.button('Not now'), 'Not now');
     const dlg = dev.page.getByRole('dialog').filter({ visible: true });
     await dlg.first().waitFor({ timeout: 8000 });
-    expect(await dev.waitSeen('Skip meeting Agrim?', 5000), 'no "Skip meeting Agrim?" confirm');
+    expect(await dev.waitSeen('Say not now to meeting Agrim?', 5000), 'no "Say not now to meeting Agrim?" confirm');
     const words = await dlg.first().innerText();
     expect(/Nobody is told\. For Agrim and Sam it simply closes/.test(words), `confirm words: ${words.replace(/\s+/g, ' ')}`);
     const still = await dev.rpc('get_inbox');
     expect(still.body.find((r) => r.id === state.notNowId)?.status === 'needs_answer', 'the request closed before the confirm');
     await sleep(700);
     await R.shot(dev.page, 'product-dev-not-now-confirm');
-    await dev.tap(dlg.getByRole('button', { name: 'Skip', exact: true }), 'confirm Skip');
+    await dev.tap(dlg.getByRole('button', { name: 'Not now', exact: true }), 'confirm Not now');
     expect(await dev.waitGone('Sam wants you to meet Agrim', 10000), 'the card stays after "Not now"');
     await sleep(1000);
     state.devNoticeAfterNotNow = await dev.seen('This request has closed.');
@@ -954,7 +952,7 @@ try {
     await sam.tap(sam.button('Pass'), 'Pass');
     const dlg = sam.page.getByRole('dialog').filter({ visible: true });
     await dlg.first().waitFor({ timeout: 8000 });
-    expect(await sam.waitSeen("Pass on Agrim's ask?", 5000), 'no "Pass on Agrim\'s ask?" confirm');
+    expect(await sam.waitSeen('Pass this time?', 5000), 'no "Pass this time?" confirm');
     const still = await sam.rpc('get_inbox');
     expect(still.body.find((r) => r.id === state.passedId)?.status === 'needs_answer', 'the request closed before the confirm');
     await sleep(700);
@@ -1113,14 +1111,14 @@ try {
     const devSees = await dev.bodyText();
     await R.shot(dev.page, 'product-dev-search-after-block');
     expect(!/Priya/.test(devSees), 'Dev\'s search shows Priya');
-    expect(!(await dev.seen('1 person can help')), 'Dev\'s search still counts Priya through Sam');
+    expect(!(await dev.seen('Sam may know someone who can help')), 'Dev\'s search still counts Priya through Sam');
     await priya.goto('/network', { ready: () => priya.role('textbox', 'Search your network').count() });
     await search(priya, 'climate');
     await sleep(2500);
     const priyaSees = await priya.bodyText();
     await R.shot(priya.page, 'product-priya-search-after-block');
     expect(!/\bDev\b/.test(priyaSees), 'Priya\'s search shows Dev');
-    expect(!(await priya.seen('1 person can help')), 'Priya\'s search still counts Dev through Sam');
+    expect(!(await priya.seen('Sam may know someone who can help')), 'Priya\'s search still counts Dev through Sam');
     await priya.goto('/network/people', { ready: () => priya.page.getByRole('textbox').count() });
     await sleep(1000);
     state.priyaListShowsDev = await priya.seen('Dev');
@@ -1335,7 +1333,8 @@ try {
     await sam.tap(confirm.getByRole('button', { name: 'Introduce Agrim', exact: true }), 'Introduce Agrim');
     await freshInbox(mira, 'Sam wants you to meet Agrim');
     await mira.tap(mira.button('Meet Agrim'), 'Meet Agrim');
-    expect(await waitFor(async () => mira.path().startsWith('/chat/'), { timeout: 15000 }), `no chat after Meet Agrim: ${mira.path()}`);
+    await mira.tap(mira.button('Say hello to Agrim'), 'Say hello to Agrim');
+    expect(await waitFor(async () => mira.path().startsWith('/chat/'), { timeout: 15000 }), `no chat after Say hello: ${mira.path()}`);
     state.miraGroup = mira.path().split('/')[2];
     await sendMessage(mira, miraGroupLine);
     await agrim.goto(`/chat/${state.miraGroup}`, { ready: () => agrim.seen(miraGroupLine) });

@@ -6,19 +6,25 @@
 // World nethome (--demo=accepted: Agrim met Sam, Dev, Noor and Kai; Sam introduced him to Priya; Dev
 // knows Jun and Lena, two product designers) and world netempty (nobody has met anybody).
 //
-// empty    One scene, "Show my code", and an ask written down before I have met anyone.
-// first    Sam meets me: he stands on the map at once, with what he can help with.
+// empty    My own face with one loose thread to an empty place, "Show my code", and an ask written
+//          down before I have met anyone.
+// first    Sam meets me: he takes that place in front of me, once, with what he can help with, and a
+//          toast says who it is.
 // step     Sam may be able to help with the ask I kept: one step, that says so without a word of the
 //          ask. It leads to the ask and to asking Sam, words kept. Yesterday's meeting, put away for
 //          good with its X; with the keyboard, the focus goes to "All people".
 // kept     "Stop looking" is asked once, then the ask is gone here and on the server.
-// search   A name finds that person first, from the device. "2 people can help" through Dev, and
+// search   A name finds that person first, from the device. "Dev may know 2 people who can help", and
 //          nothing his browser receives says who they are. One letter is never searched, two are.
 //          One sentence for a screen reader. A slow answer moves none of my own people.
 // nobody   "Ask someone anyway" takes the words along. "Keep looking" keeps them, says until when.
 // offline  My own people are found without a network, and the rest is said in one line.
-// threads  Two people I introduced are joined on the map, and said by the picture. It draws itself
-//          once, and not behind a popup.
+// closed   My ask to Sam closes after a week: one step says so without its words, and leads to asking
+//          somebody else or to keep looking. Then it is gone.
+// threads  Two people I introduced are joined on the map; the thread is a button that says so, and it
+//          draws itself once, not behind a popup.
+// back     On return to the tab everybody stands where they stood in the first frame.
+// rest     The map moves by itself for about five seconds, then nothing on it changes until a touch.
 // look     390x844 and 320x568, light and dark, and 200% text, with a step and without: nobody on the
 //          map is under the bar, the step or "All people", and nobody moves when a step comes.
 //
@@ -91,7 +97,7 @@ function noonZone() {
 }
 
 // ── A new person ─────────────────────────────────────────────────────────────────────────────────
-const SCENE = 'Your people show up here once you meet';
+const SCENE = 'Your first person goes here';
 const WANT = 'Someone who knows product design';
 const ada = await person('Agrim', 'netempty');
 const sam = await session(env, mail('netempty', 'Sam'), PASSWORD);
@@ -112,8 +118,8 @@ await R.check('empty: one scene, my code, and an ask that can already wait', asy
   await sleep(500);
   await R.shot(ada.page, 'empty-write');
   await ada.tap(save, 'Start looking');
-  expect(await ada.waitSeen('Kept. You hear when someone may be able to help.'), 'nothing says that it is kept');
-  expect(await waitFor(() => ada.button('Asks you keep').count()), 'no way back to it');
+  expect(await ada.waitSeen("You'll hear when someone may be able to help."), 'nothing says that it is kept');
+  expect(await waitFor(() => ada.button(/^Still looking for/).count()), 'no way back to it');
   await R.shot(ada.page, 'empty-kept');
   const kept = (await ada.rpc('get_kept_asks')).body;
   expect(kept.length === 1 && kept[0].message === WANT, JSON.stringify(kept));
@@ -121,11 +127,17 @@ await R.check('empty: one scene, my code, and an ask that can already wait', asy
 
 await R.check('first: Sam meets me, and stands on the map with what he can help with', async () => {
   await meet(env, adaSession, sam);
+  await sleep(1500);
+  await ada.closePopups();
   const map = await waitFor(async () => (await ada.page.getByTestId('network-bloom').count()) && ada.button('Sam. Product design, Branding').count(), { timeout: 20000 });
   expect(map, (await ada.bodyText()).slice(0, 200));
-  await ada.closePopups();
+  expect(await ada.waitSeen('Sam, met today'), `nothing says who came: ${(await ada.bodyText()).slice(0, 200)}`);
+  expect(!(await ada.seen(SCENE)), 'the words for an empty map are still there');
   await sleep(900);
   await R.shot(ada.page, 'first-person');
+  // The place is taken once: the next visit finds Sam there.
+  const taken = await ada.page.evaluate(() => localStorage.getItem('meshfolk-local:places-taken'));
+  expect(taken?.includes(sam.userId), `it would play again: ${taken}`);
 });
 
 await R.check('step: Sam may be able to help, without a word of the ask', async () => {
@@ -134,8 +146,8 @@ await R.check('step: Sam may be able to help, without a word of the ask', async 
   const step = await waitFor(async () => (await ada.seen('Sam may be able to help')) && (await ada.seen('See the ask')) && ada.button(found).count(), { timeout: 20000 });
   expect(step, `no step; the server says ${JSON.stringify((await ada.rpc('get_next_step')).body)}`);
   expect(!(await ada.bodyText()).includes(WANT), 'the words of the ask are on the map');
-  // "Kept." stands in the row's place for 8 seconds, on no face; then the step is there.
-  expect(await waitFor(async () => (await ada.page.getByText(/^Kept\./).count()) === 0, { timeout: 15000 }), 'the toast stays');
+  // That it is kept stands in the row's place for 8 seconds, on no face; then the step is there.
+  expect(await waitFor(async () => (await ada.page.getByText(/^You'll hear when/).count()) === 0, { timeout: 15000 }), 'the toast stays');
   await sleep(500);
   await R.shot(ada.page, 'step-found');
   await ada.tap(ada.button(found), 'See the ask');
@@ -177,12 +189,33 @@ await R.check('step: yesterday\'s meeting, put away for good', async () => {
   await ada.page.keyboard.press('Enter');
   expect(await ada.waitGone('You met Sam yesterday'), 'it stays');
   await sleep(800);
-  const focus = await ada.page.evaluate(() => document.activeElement?.textContent);
+  // "All people" is a round button without words while a card stands beside it.
+  const focus = await ada.page.evaluate(() => document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent);
   expect(focus === 'All people', `the focus is on ${focus || 'nothing'}`);
   await ada.goto('/network', { ready: () => ada.button(/^Sam\b/).count() });
   await sleep(2500);
   expect(!(await ada.seen('You met Sam yesterday')), 'it came back');
 });
+await R.check('closed: my ask has closed, and there are two ways on', async () => {
+  const words = 'Who has fixed an old wooden boat?';
+  const made = await call(env, adaSession, 'create_intro_request', { p_mutual: sam.userId, p_message: words, p_tags: [] });
+  const id = made.id ?? made;
+  await asAdmin((db) => db.query(`update public.intro_requests set created_at = created_at - interval '8 days' where id = $1`, [id]));
+  await ada.goto('/network', { ready: () => ada.seen('Your ask has closed') });
+  expect(!(await ada.bodyText()).includes(words), 'the words of the ask are on the map');
+  await sleep(700);
+  await R.shot(ada.page, 'step-closed');
+  await ada.tap(ada.button('Your ask has closed. See the ask'), 'See the ask');
+  const popup = ada.page.getByRole('dialog');
+  expect(await waitFor(() => popup.getByRole('button', { name: 'Ask someone else', exact: true }).count()), 'no way to ask somebody else');
+  await sleep(500);
+  await R.shot(ada.page, 'closed-ask');
+  await popup.getByRole('button', { name: 'Keep looking', exact: true }).click();
+  expect(await waitFor(async () => (await call(env, adaSession, 'get_kept_asks')).some((k) => k.message === words)), 'it is not kept');
+  expect((await call(env, adaSession, 'get_next_step'))?.kind !== 'ask_closed', 'the server would say it again');
+  expect(!(await ada.seen('Your ask has closed')), 'the step is still there');
+});
+
 await ada.close();
 
 // ── A network ────────────────────────────────────────────────────────────────────────────────────
@@ -197,8 +230,11 @@ const answered = (words) => waitFor(async () => (await spoken(page)).some((line)
 
 await R.check('search: a name finds that person first', async () => {
   await agrim.goto('/network', { ready: () => agrim.button(/^Dev\b/).count() });
+  // What came of an introduction may stand over it first.
+  await sleep(1500);
+  await agrim.closePopups();
   await bar(page).click();
-  expect(await agrim.waitSeen('Someone who knows fundraising'), 'no examples');
+  expect(await agrim.waitSeen('Help with product design'), 'no example from a tag of the one he knows best');
   await sleep(500);
   await R.shot(page, 'search-open');
   const before = agrim.received.length;
@@ -209,11 +245,11 @@ await R.check('search: a name finds that person first', async () => {
   await R.shot(page, 'search-name');
 });
 
-await R.check('search: "2 people can help" through Dev, and never who', async () => {
+await R.check('search: Dev may know 2 people who can help, and never who', async () => {
   await type('product design');
-  expect(await agrim.waitSeen('2 people can help'), (await agrim.bodyText()).slice(0, 300));
+  expect(await agrim.waitSeen('Dev may know 2 people who can help'), (await agrim.bodyText()).slice(0, 300));
   expect((await agrim.seen('Already connected')) && (await agrim.seen('Through your connections')), 'a heading is missing');
-  expect(await answered('Dev knows 2 people who can help.'), `said: ${JSON.stringify(await spoken(page))}`);
+  expect(await answered('Dev may know 2 people who can help.'), `said: ${JSON.stringify(await spoken(page))}`);
   await sleep(500);
   await R.shot(page, 'search-through');
   const leak = agrim.received.find((r) => /\b(Jun|Lena)\b/.test(r.body));
@@ -237,7 +273,7 @@ await R.check('search: a slow answer comes under my own people, and moves none o
   await sleep(300);
   const before = await top();
   await R.shot(page, 'search-slow');
-  expect(await agrim.waitSeen('2 people can help'), (await agrim.bodyText()).slice(0, 300));
+  expect(await agrim.waitSeen('Dev may know 2 people who can help'), (await agrim.bodyText()).slice(0, 300));
   await sleep(500);
   await R.shot(page, 'search-slow-answered');
   const after = await top();
@@ -269,15 +305,15 @@ await R.check('nobody: my words go along to somebody I choose, or are kept', asy
   await page.goBack();
   expect(await waitFor(() => agrim.button('Keep looking').count()), 'the search is gone');
   await agrim.tap(agrim.button('Keep looking'), 'Keep looking');
-  expect(await waitFor(async () => /Kept until \w+ \d+/.test(await agrim.bodyText())), 'it does not say until when');
+  expect(await waitFor(async () => /may be able to help, until \w+ \d+/.test(await agrim.bodyText())), 'it does not say until when');
   await sleep(500);
   await R.shot(page, 'nobody-kept');
-  await agrim.tap(agrim.button('Asks you keep'), 'Asks you keep');
+  await agrim.tap(agrim.button('Still looking for'), 'Still looking for');
   expect(await agrim.waitSeen(words), `at ${agrim.path()}`);
   await agrim.tap(agrim.button('Back to Network'), 'Back');
   await agrim.tap(agrim.button('Cancel'), 'Cancel');
   await bar(page).click();
-  expect(await waitFor(() => agrim.button('Asks you keep').count()), 'no way to it from the open bar');
+  expect(await waitFor(() => agrim.button('Still looking for').count()), 'no way to it from the open bar');
   await sleep(500);
   await R.shot(page, 'search-open-kept');
   await agrim.tap(agrim.button('Cancel'), 'Cancel');
@@ -296,20 +332,83 @@ await R.check('offline: my own people are found, and the rest is said', async ()
 });
 
 await R.check('threads: two people I introduced are joined, and it is said', async () => {
+  // Opened again with every list already current: nothing is fetched then, and the news still comes.
+  for (let i = 0; i < 2; i += 1) {
+    await page.reload();
+    expect(await waitFor(() => agrim.button('Your profile').count()), 'the map is not there after a reload');
+    await sleep(2500);
+  }
   const [a, b] = [as.sam.userId, as.dev.userId];
   const offer = await call(env, as.agrim, 'introduce_two', { p_a: a, p_b: b, p_note_a: 'You draw what the other one builds.', p_note_b: 'You build what the other one draws.' });
   const id = offer.id ?? offer;
   for (const who of [as.sam, as.dev]) await call(env, who, 'answer_introduction', { p_id: id, p_yes: true });
-  const art = () => page.getByRole('img', { name: /A thread joins (Sam and Dev|Dev and Sam)\./ });
+  const WORDS = /^You introduced (Sam and Dev|Dev and Sam)$/;
+  const thread = () => agrim.button(WORDS);
   const remembered = () => page.evaluate(() => localStorage.getItem('meshfolk-local:threads-seen'));
   // "Sam and Dev both said yes" comes over the map first.
-  expect(await waitFor(async () => (await agrim.dialogs()) === 1, { timeout: 20000 }), 'nobody tells me');
+  const told = await waitFor(async () => (await agrim.dialogs()) === 1, { timeout: 20000 });
+  if (!told) await R.shot(page, 'thread-not-told');
+  expect(told, `nobody tells me: ${(await agrim.bodyText()).slice(0, 200)}`);
   await sleep(1800);
   expect(!(await remembered()), 'it was drawn behind the popup');
   await agrim.closePopups();
-  expect(await waitFor(() => art().count()), 'no thread');
+  expect(await waitFor(() => thread().count()), 'no thread');
   expect(await waitFor(remembered, { timeout: 5000 }), 'it would draw itself again');
+  const said = page.getByText(WORDS);
+  await sleep(400);
   await R.shot(page, 'thread');
+  expect((await said.count()) === 0, 'the popup has just said it');
+  await agrim.tap(thread(), 'the thread');
+  expect(await waitFor(() => said.count()), 'pressing it says nothing');
+});
+
+const drawn = () => page.evaluate(() => {
+  const map = [...document.querySelectorAll('[data-testid="network-bloom"]')].find((e) => e.getClientRects().length);
+  if (!map) return null;
+  const faces = [...map.querySelectorAll('[role=button], button')].map((e) => [e.getAttribute('aria-label')?.split('.')[0], e.getBoundingClientRect().x, e.getBoundingClientRect().y, e.getBoundingClientRect().width]);
+  let opacity = 1;
+  for (let e = map; e; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity);
+  return { faces, opacity, lines: [...map.querySelectorAll('path')].map((e) => e.getAttribute('d')).join() };
+});
+
+await R.check('back: the map stands there in the first frame', async () => {
+  await agrim.goto('/network', { ready: () => agrim.button(/^Dev\b/).count() });
+  await sleep(6500);
+  const before = await drawn();
+  await page.getByRole('tab', { name: 'Meet' }).click();
+  await sleep(1200);
+  // Every frame from the press on, until the map has been there for a while.
+  const frames = await page.evaluate(() => new Promise((done) => {
+    const seen = [];
+    const look = () => {
+      const map = [...document.querySelectorAll('[data-testid="network-bloom"]')].find((e) => e.getClientRects().length);
+      if (map) {
+        let opacity = 1;
+        for (let e = map; e; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity);
+        const dev = [...map.querySelectorAll('[role=button], button')].find((e) => e.getAttribute('aria-label')?.startsWith('Dev'));
+        const at = dev?.getBoundingClientRect();
+        seen.push({ opacity, x: at?.x ?? null, y: at?.y ?? null, width: at?.width ?? 0 });
+      }
+      if (seen.length < 20) requestAnimationFrame(look);
+      else done(seen);
+    };
+    [...document.querySelectorAll('[role=tab]')].find((e) => e.getAttribute('aria-label')?.startsWith('Network') || e.textContent.startsWith('Network')).click();
+    requestAnimationFrame(look);
+  }));
+  const [, x, y] = before.faces.find(([name]) => name === 'Dev');
+  const bad = frames.findIndex((f) => f.opacity < 0.99 || f.width < 10 || Math.hypot(f.x - x, f.y - y) > 12);
+  expect(bad === -1, `frame ${bad}: ${JSON.stringify(frames[bad])}, before ${Math.round(x)},${Math.round(y)}`);
+});
+
+await R.check('rest: it comes to rest, and a touch wakes it', async () => {
+  await sleep(6500);
+  const still = await drawn();
+  await sleep(1500);
+  expect(JSON.stringify(await drawn()) === JSON.stringify(still), 'it still moves');
+  const { width, height } = page.viewportSize();
+  await page.mouse.click(width / 2, height * 0.78);
+  await sleep(1200);
+  expect((await drawn()).lines !== still.lines, 'a touch does not wake it');
 });
 
 // ── How it looks ─────────────────────────────────────────────────────────────────────────────────
@@ -354,7 +453,7 @@ await R.check('look: nobody under the bar, the step or "All people", and nobody 
         await sleep(700);
         await R.shot(p, `${name}-open`);
         await bar(p).fill('product design');
-        await p.getByText('2 people can help', { exact: true }).waitFor({ timeout: 15000 });
+        await p.getByText('Dev may know 2 people who can help', { exact: true }).waitFor({ timeout: 15000 });
         await sleep(700);
         await R.shot(p, `${name}-results`);
       }

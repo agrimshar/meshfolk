@@ -4,7 +4,7 @@
 // ─── Reference for screen writers ───────────────────────────────────────────────────────
 // useReport(person, { onClose, onBlocked?, message? })   Report popup (39), from the profile menu
 //   (38), the group chat menu (41, 42), the direct chat menu (F14), and with `message` ({ id, text })
-//   from one message in a chat. Form: { title, body, quote ({ by, text } of the message, or null),
+//   from one message in a chat; with `linkAsk` for whoever asks to connect through my code. Form: { title, body, quote ({ by, text } of the message, or null),
 //   question, reasons ({ key, label, sub, selected, select() }[]: an OptionGroup of
 //   rows; none is picked at first, and none is needed), noteLabel, note, setNote, alsoBlockLabel, alsoBlock,
 //   toggleAlsoBlock() (CheckRow), sendLabel ("Send report"; "Try again" after a failure that the
@@ -183,7 +183,7 @@ export type ReportModel = {
 
 export function useReport(
   person: SafetyPerson | null,
-  options: { onClose: () => void; onBlocked?: () => void; message?: ReportedMessage | null },
+  options: { onClose: () => void; onBlocked?: () => void; message?: ReportedMessage | null; linkAsk?: boolean; onReported?: () => void },
 ): ReportModel {
   const client = useQueryClient();
   const name = person?.firstName ?? '';
@@ -211,6 +211,11 @@ export function useReport(
 
   const mutation = useMutation({
     mutationFn: async (input: { id: string; reason: ReportReason; note: string; block: boolean }) => {
+      if (options.linkAsk) {
+        // The server finds the person behind the ask, and reports and blocks in one step.
+        await api.reportLinkAsk({ id: input.id, reason: input.reason, note: input.note || undefined, block: input.block });
+        return input;
+      }
       const steps = reportSteps({ reported: reported.current === input.id, alsoBlock: input.block });
       if (steps.report) {
         const words = { reason: input.reason, note: input.note || undefined };
@@ -228,6 +233,7 @@ export function useReport(
     },
     onSuccess: (input) => {
       haptics.success();
+      options.onReported?.();
       if (input.block) toForget.current = input.id;
       setSent({ blocked: input.block });
     },
@@ -296,6 +302,7 @@ export type BlockModel = {
 
 export function useBlock(person: SafetyPerson | null, options: { onClose: () => void; onBlocked?: () => void }): BlockModel {
   const client = useQueryClient();
+  const { say } = useToast();
   const copy = blockCopy(person?.firstName ?? '');
   const mutation = useMutation({
     mutationFn: (id: string) => api.blockUser(id).then(() => id),
@@ -303,6 +310,8 @@ export function useBlock(person: SafetyPerson | null, options: { onClose: () => 
       haptics.warning();
       options.onClose();
       options.onBlocked?.();
+      // The person is gone from the screen: the ear has nothing else to go by.
+      if (person) say(`Blocked ${person.firstName}.`);
       // After the way out, so the screen underneath does not change while it leaves.
       forgetBlocked(client, id);
     },

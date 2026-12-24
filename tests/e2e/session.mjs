@@ -353,11 +353,11 @@ await part('switch', "a private line that is being retried stays out of the next
   });
   await agrim.goto('/network/people', { ready: () => agrim.seen('Sam') });
   await agrim.page.getByRole('button', { name: /^Sam\b/ }).filter({ visible: true }).first().click();
-  const slip = agrim.page.getByRole('button', { name: /^Your private note\./ }).filter({ visible: true });
+  const slip = agrim.page.getByRole('button', { name: /^Your private line\./ }).filter({ visible: true });
   expect(await waitFor(async () => (await slip.count()) === 1), 'no place for a note');
   await slip.click();
-  await agrim.page.getByLabel('Your private note', { exact: true }).filter({ visible: true }).fill(secret);
-  await agrim.tap(agrim.button('Save your note'), 'Save');
+  await agrim.page.getByLabel('Your private line', { exact: true }).filter({ visible: true }).fill(secret);
+  await agrim.tap(agrim.button('Save your private line'), 'Save');
   await sleep(4000);
   // Inside the running app: a reload would stop the tries.
   await agrim.page.evaluate(() => {

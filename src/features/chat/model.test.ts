@@ -4,6 +4,7 @@ import type { ChatDetail, ChatMember } from '@/lib/api.types';
 
 import {
   blockApartBody,
+  blockHereBody,
   blockedHereLine,
   chatCopy,
   chatHeader,
@@ -13,6 +14,7 @@ import {
   directMenu,
   firstHelloLine,
   focusMember,
+  goneLine,
   groupMenu,
   introSubtitle,
   memberHref,
@@ -193,6 +195,8 @@ describe('fixes F14 and F20: chat menus, people, links', () => {
     // Nor does Sam leave a network they are not in.
     expect(m.block).toEqual({ label: 'Block Sam', sub: "Sam can't reach you." });
     expect(blockApartBody('Sam')).not.toContain('network');
+    // They cannot ask me anything, not only for an introduction.
+    for (const body of [blockApartBody('Sam'), blockHereBody('Sam')]) expect(body).toContain('ask you for help');
   });
 
   it('offers Block once, for anybody in a group chat, and says what it does to somebody in my network', () => {
@@ -209,6 +213,11 @@ describe('fixes F14 and F20: chat menus, people, links', () => {
     expect(personMenu({ first_name: 'Xan', kind: null }, true)).toMatchObject({ line: 'Blocked', block: null });
     expect(chatPeople([priya], ['p'])[0]).toMatchObject({ subtitle: 'Blocked', accessibilityLabel: 'Priya. Blocked' });
     expect(blockedHereLine('Xan')).toBe("Blocked Xan. You won't see each other's messages from now on.");
+  });
+
+  it('says calmly what is left of a chat whose other person is gone', () => {
+    expect(goneLine({ kind: 'direct', members: [sam] })).toBe("Your chat with Sam is gone. New messages can't be sent there.");
+    expect(goneLine({ kind: 'intro', members: [sam, priya] })).toBe('This chat is gone. Nobody else is in it any more.');
   });
 
   it('has the Delete chat confirm and the not-connected line word for word', () => {

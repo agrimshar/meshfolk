@@ -5,8 +5,8 @@ import type { ChatListItem } from '@/lib/api.types';
 import { chatRow, chatRows, headerFromList, introLine, nextChatsFrom, previewLine, withChats, withSent, type UnsentMessage } from './chatList';
 
 // A device with a 12-hour clock, whatever the machine that runs this has.
-vi.mock('./clock', async (original) => {
-  const real = await original<typeof import('./clock')>();
+vi.mock('@/lib/clock', async (original) => {
+  const real = await original<typeof import('@/lib/clock')>();
   return {
     ...real,
     chatTime: (v: string, now: Date) => real.chatTime(v, now, true),

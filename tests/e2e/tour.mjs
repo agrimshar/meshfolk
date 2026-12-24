@@ -6,14 +6,16 @@
 // first: Chromium 390x844. A new account signs up through the app: right after onboarding
 //   Meet shows "1 of 2" with no Back, focus on the card, a dialog named by the title and
 //   described by the sentence, the screens hidden from screen readers. Next goes to Scan, Back
-//   goes back; a reload in the middle starts again at the first. Skip tour ends every part:
+//   goes back, and has Done and nothing to skip; a reload in the middle starts again at the first,
+//   where Skip tour ends every part:
 //   meshfolk.tourDone and tour_done_at are set, and nothing comes back after a reload or in a
 //   second browser (a fresh sign-in). Replay tour in Settings (opened from Network) starts
 //   on Meet and shows only what is there: four steps while nobody is met. Done ends it.
 //   A second new account skips while mark_tour_done fails: the tour stays closed after a
 //   reload (the device remembers) and the app sends it again once the call works.
 //   (The search bar's part and the request's part: tests/e2e/joining.mjs.)
-// layout: Chromium and WebKit, 320x568, 375x667, 390x844 and 1280x800, light and dark, with
+// layout: Chromium and WebKit, 320x568, 375x667, 390x844 and 1280x800, light and dark, and with
+//   little room (844x390; 320x568 with the text at 150% and 200%; 390x844 at 200%), with
 //   a connected account (Sam met Agrim; seeded) and the empty account from `first` (320x568
 //   and 1280x800; four steps). A target is what it draws: its box and the box-shadow rings on it or
 //   inside it (You's glow ring, the 1px glass ring). Replay, then at each step: the card is
@@ -31,7 +33,7 @@
 //   Done by tapping All people: the tour ends and All people opens.
 // keys: Chromium and WebKit 390x844. Enter Next, Right Next, Left Back, Enter on Back is
 //   Back, Tab and Shift+Tab stay in the card, `/` and Cmd+K do not open the search under
-//   the scrim, Escape is Skip tour.
+//   the scrim, Escape is Skip tour, and Done on the last step.
 // motion: Chromium. The card glides between steps (250ms); with Reduce Motion it jumps.
 // start: Chromium 390x844. The tour starts by itself only on what the server says. A done
 //   account (seeded) whose stored cache says "not done", saved a moment before a reload (so
@@ -69,9 +71,9 @@ mkdirSync(out, { recursive: true });
 
 /** A replay for someone who has met people, in order. */
 const STEPS = [
-  { path: '/meet', title: 'Your code', sentence: "Show it to someone you've just met. It changes every minute.", target: ['tour-meet-qr'] },
+  { path: '/meet', title: 'Your code', sentence: "Any phone's camera reads it, so they don't need the app. It changes every minute.", target: ['tour-meet-qr'] },
   { path: '/meet', title: 'Scan theirs', sentence: 'One scan connects you both.', target: ['tour-meet-scan'] },
-  { path: '/network', title: 'Your people', sentence: 'Everyone you meet grows from here. Tap yourself for your profile and settings.', target: ['network-me', 'network-profile'] },
+  { path: '/network', title: 'Your people', sentence: 'The people you meet appear here. Tap your own face for your page and settings.', target: ['network-me'] },
   { path: '/network', title: 'Ask for help', sentence: "Say what you need. You'll see who can help, or who may know someone.", target: ['network-search-bar'] },
   { path: '/inbox', title: 'Chats and requests', sentence: 'Introductions and messages land here.', target: ['tour-inbox-segments'] },
   { path: '/network', title: "Everyone you've met", sentence: 'Find anyone in one list.', target: ['network-all-people'] },
@@ -183,9 +185,12 @@ function tourState(page, targetIds = []) {
     return {
       path: location.pathname,
       showing: Boolean(card),
-      count: lines[0] ?? null,
-      title: lines[1] ?? null,
-      sentence: lines[2] ?? null,
+      // With large text in little room the count comes after the sentence (TourCard).
+      count: lines.find((l) => /^\d of \d$/.test(l)) ?? null,
+      title: card?.getAttribute('aria-label') ?? null,
+      sentence: document.getElementById(card?.getAttribute('aria-describedby'))?.innerText ?? null,
+      // Its last button whole inside the card, not over its edge.
+      footInside: Boolean(card) && [...card.querySelectorAll('button, [role="button"]')].at(-1).getBoundingClientRect().bottom <= card.getBoundingClientRect().bottom,
       buttons: card ? [...card.querySelectorAll('button, [role="button"]')].map((b) => b.innerText.trim()) : [],
       card: rect(card),
       hole,
@@ -196,7 +201,7 @@ function tourState(page, targetIds = []) {
       focusInCard: Boolean(card && card.contains(active)),
       focusOnCard: Boolean(card && active === card),
       dialog: card ? { role: card.getAttribute('role'), modal: card.getAttribute('aria-modal'), label: card.getAttribute('aria-label'), described: sentenceId ? document.getElementById(sentenceId)?.innerText : null } : null,
-      stageHidden: [...document.querySelectorAll('[aria-hidden="true"]')].some((e) => e.querySelector('[data-testid="tour-meet-qr"], [data-testid="network-search-bar"], [data-testid="network-profile"], [data-testid="tour-inbox-segments"]')),
+      stageHidden: [...document.querySelectorAll('[aria-hidden="true"]')].some((e) => e.querySelector('[data-testid="tour-meet-qr"], [data-testid="network-search-bar"], [data-testid="network-me"], [data-testid="tour-inbox-segments"]')),
       viewport: { w: innerWidth, h: innerHeight },
     };
   }, targetIds);
@@ -281,7 +286,7 @@ async function first() {
         ok(`step ${n} focus on the card again`, (await tourState(p.page)).focusOnCard);
         await cardButton(p, 'Next').click();
       } else {
-        ok('step 2 has Done, not Next', s.buttons.includes('Done') && !s.buttons.includes('Next'), s.buttons.join(', '));
+        ok('step 2, the last, has Back and Done, and nothing to skip', JSON.stringify(s.buttons) === JSON.stringify(['Back', 'Done']), s.buttons.join(', '));
       }
     }
     ok('two steps, both on Meet', seen.join(' ') === '1 of 2:/meet 2 of 2:/meet', seen.join(' '));
@@ -292,7 +297,6 @@ async function first() {
     const again = await waitStep(p, 1, 15000);
     ok('a reload mid-tour starts it again at step 1', Boolean(again), again ? again.path : JSON.stringify(await tourState(p.page)));
 
-    await nextTo(p, 2);
     await cardButton(p, 'Skip tour').click();
     ok('Skip tour ends the tour', await waitFor(async () => !(await tourState(p.page)).showing, { timeout: 5000 }));
     const session = await p.session();
@@ -364,12 +368,19 @@ async function first() {
 }
 
 // ── layout ────────────────────────────────────────────────────────────────────────────────
-async function layoutRun(engine, width, height, scheme, who) {
-  const where = `layout ${engine} ${width}x${height} ${scheme} ${who === 'agrim' ? 'met' : 'empty'}`;
+async function layoutRun(engine, width, height, scheme, who, { text = 100 } = {}) {
+  const size = `${width}x${height}${text === 100 ? '' : `-text${text}`}`;
+  const where = `layout ${engine} ${size} ${scheme} ${who === 'agrim' ? 'met' : 'empty'}`;
   const ok = (name, cond, detail) => check(where, name, cond, detail);
   const email = who === 'agrim' ? `${world}.agrim@meshfolk.test` : accounts.newcomer;
   if (!email) return ok('needs the account from `first`', false);
   const p = await person(engine, { name: who, email, width, height, scheme, steps: who === 'agrim' ? STEPS : EMPTY });
+  if (text !== 100) {
+    await p.ctx.addInitScript((px) => {
+      const put = () => document.documentElement && (document.documentElement.style.fontSize = px);
+      if (!put()) new MutationObserver((_, o) => put() && o.disconnect()).observe(document, { childList: true });
+    }, `${(16 * text) / 100}px`);
+  }
   try {
     await signIn(p);
     // From Network, as people go: the tour knows by then that nobody is met.
@@ -385,10 +396,10 @@ async function layoutRun(engine, width, height, scheme, who) {
       let s = await tourState(p.page, p.steps[n - 1].target);
       // No target on this screen: the last cut-out stays 400ms, then closes.
       if (!s.target) s = (await waitFor(async () => { const t = await tourState(p.page, p.steps[n - 1].target); return t.hole ? null : t; }, { timeout: 2500, step: 100 })) || s;
-      await p.page.screenshot({ path: path.join(out, `layout-${engine}-${width}x${height}-${scheme}-${who}-step${n}.png`) });
+      await p.page.screenshot({ path: path.join(out, `layout-${engine}-${size}-${scheme}-${who}-step${n}.png`) });
       const v = s.viewport;
       const facts = `card ${r0(s.card)}, hole ${r0(s.hole)}, target ${s.targetId ?? '-'} ${r0(s.target)}, tab bar ${r0(s.tabBar)}`;
-      const inWindow = within(s.card, v);
+      const inWindow = within(s.card, v) && s.footInside;
       if (s.target && s.hole) {
         const pad = { x: s.target.x - 8, y: s.target.y - 8, w: s.target.w + 16, h: s.target.h + 16 };
         const tabTop = s.tabBar?.y ?? v.h;
@@ -450,6 +461,10 @@ async function touchRun(engine, width, height) {
   const paths = [];
   try {
     await signIn(p);
+    // Sam takes his place on the map first; "Sam, met today" would lie over the button of step 6.
+    await p.goto('/network', { ready: () => p.page.getByRole('tablist').count() });
+    await waitFor(() => p.seen('Sam, met today'), { timeout: 6000 });
+    await waitFor(async () => !(await p.seen('Sam, met today')), { timeout: 15000 });
     if (!ok('Replay tour opens step 1', Boolean(await replay(p)))) return;
     await sleep(SETTLE);
     p.page.on('framenavigated', (f) => { if (f === p.page.mainFrame()) paths.push(new URL(f.url()).pathname); });
@@ -566,6 +581,10 @@ async function keysRun(engine) {
     await sleep(SETTLE);
     const esc = await key('Escape', 600);
     ok('Escape: Skip tour', !esc.showing);
+    await replay(p);
+    const last = await nextTo(p, STEPS.length);
+    ok('the last step has nothing to skip', JSON.stringify(last?.buttons) === JSON.stringify(['Back', 'Done']), last?.buttons.join(', '));
+    ok('Escape there: Done', !(await key('Escape', 600)).showing);
     ok('no page errors', p.errors.length === 0, p.errors.join(' | ').slice(0, 200));
   } finally {
     await p.ctx.close();
@@ -687,6 +706,11 @@ try {
           if (accounts.newcomer && ((w === 320 && h === 568) || w === 1280)) await layoutRun(engine, w, h, scheme, 'newcomer');
         }
       }
+      // Little room: the card stands on the side with more, or beside its target, and its words scroll.
+      await layoutRun(engine, 844, 390, 'light', 'agrim');
+      await layoutRun(engine, 320, 568, 'light', 'agrim', { text: 150 });
+      await layoutRun(engine, 320, 568, 'light', 'agrim', { text: 200 });
+      await layoutRun(engine, 390, 844, 'dark', 'agrim', { text: 200 });
     }
   }
   if (runs('touch')) {

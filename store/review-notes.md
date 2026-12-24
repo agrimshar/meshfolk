@@ -14,7 +14,7 @@ A path through the app, on one phone:
 
 1. On the first screen tick "I'm 18 or older", choose "Continue with email" and sign in.
 2. Network: tap "Ask for help..." and type "fundraising". Priya, a connection, can help.
-3. Inbox, Requests: Sam asks for an introduction. "Introduce someone" leads to Priya and a short note. "I can help" opens a chat with Sam instead. "Pass" ends it quietly.
+3. Inbox, Requests: Sam asks for help. "Introduce someone" leads to Priya and a short note. "I can help" opens a chat with Sam instead. "Pass" ends it quietly.
 4. Network, tap Priya: her page, with a private line that only you can read.
 5. Meet: your code, and Scan. The camera only reads codes; no picture is kept. To see two people connect you need a second phone with a second account: one shows the code, the other scans it.
 6. Your face in the middle of Network, then Settings: notifications, AI helper, App lock, Download my data, Delete account.

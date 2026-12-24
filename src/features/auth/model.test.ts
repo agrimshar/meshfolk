@@ -4,8 +4,11 @@ import { codeDigits, liveStep, resendIn, type EmailStep } from './emailStep';
 import {
   authErrors,
   authErrorToFields,
+  firstWrong,
+  isMismatch,
   mailErrorToFields,
   NO_ERRORS,
+  openingMode,
   providerStep,
   signInPictureHeight,
   signInStep,
@@ -81,6 +84,32 @@ describe('Apple and Google: may the sign in start?', () => {
     expect(providerStep({}, 'google')).toBe('unknown');
     expect(providerStep({ external: {} }, 'apple')).toBe('unknown');
     expect(providerStep({ external: { google: 'yes' } }, 'google')).toBe('unknown');
+  });
+});
+
+describe('what the email form opens on', () => {
+  const fresh = { claim: false, someoneWasHere: false, returning: false };
+  it('a new account, on a phone that nobody signed in on and wherever a scanned code waits', () => {
+    expect(openingMode(fresh)).toBe('signUp');
+    expect(openingMode({ ...fresh, claim: true, someoneWasHere: true, returning: true })).toBe('signUp');
+  });
+  it('signing in, after a sign-out and for a link into the app', () => {
+    expect(openingMode({ ...fresh, someoneWasHere: true })).toBe('signIn');
+    expect(openingMode({ ...fresh, returning: true })).toBe('signIn');
+  });
+});
+
+describe('after a try that failed', () => {
+  it('a wrong password and an unknown address both offer an account, and the password field comes next', () => {
+    const errors = authErrorToFields(wrongPassword);
+    expect(isMismatch(errors)).toBe(true);
+    expect(firstWrong(errors)).toBe('password');
+    expect(isMismatch(validateEmailForm('signIn', { email: 'a@b.co', password: '', code: '' }))).toBe(false);
+  });
+  it('the first field with an error, from the top; none for what no field can help', () => {
+    expect(firstWrong(validateEmailForm('signUp', { email: '', password: '', code: '' }))).toBe('email');
+    expect(firstWrong({ ...NO_ERRORS, code: authErrors.codeWrong, password: authErrors.passwordShort })).toBe('code');
+    expect(firstWrong({ ...NO_ERRORS, form: authErrors.offline })).toBeNull();
   });
 });
 

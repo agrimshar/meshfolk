@@ -11,9 +11,10 @@
 //          network nothing is asked and nothing is lost.
 // offer    Noor and Kai see Agrim's name and his words. Nothing their browsers receive says who the
 //          other one is. Report is in the menu.
-// yes      The first yes only waits. The second one opens it: the paper lifts on every phone, and
-//          the chat is the way on.
-// thanks   "Thank Agrim" from the group chat, edited; it stands in Agrim's private list.
+// yes      The first yes only waits. The second one opens it: all three see the moment, with Agrim
+//          in the picture, once for each account: a second phone does not tell it again.
+// thanks   "Thank Agrim" from the group chat, edited; Agrim gets it once, all of its words, and it
+//          stands in his private list, which holds only what opened.
 // no       "Not now" is asked once and told to nobody. An answer given offline is sent later.
 // both     A request and an offer on one screen: one filled button, the offer folded under the request.
 // empty    The list and the picker for somebody who has met nobody, and nothing on a page while there
@@ -136,7 +137,7 @@ await R.check('ask: nothing is lost without a network, and one tap asks both', a
 await R.check('ask: the same two are not offered again while it waits', async () => {
   await agrim.goto(`/introduce?with=${id.kai}`, { ready: () => agrim.seen('Who should Kai meet?') });
   expect(await waitFor(() => agrim.text(/^Already asked\. Closes /).count()), 'Noor can be picked again');
-  await inbox(agrim, 'Introductions you made');
+  await inbox(agrim, 'You introduced');
   expect(await agrim.seen('Noor and Kai'), 'not in his Inbox');
   await agrim.text('Noor and Kai').scrollIntoViewIfNeeded();
   await R.shot(agrim.page, 'inbox-introducer');
@@ -180,6 +181,7 @@ await R.check('yes: the second one lifts the paper, on every phone', async () =>
   await kai.page.emulateMedia({ reducedMotion: 'reduce' });
   await noor.tap(noor.button("I'm up for it"), 'yes');
   expect(await noor.waitSeen('Agrim introduced you to Kai'), 'no moment for Noor');
+  expect((await noor.seen('Agrim wrote')) && (await noor.seen(TO_NOOR)), 'not in his words');
   for (let i = 0; i < 9; i++) {
     await R.shot(noor.page, `moment-${i}`);
     await sleep(120);
@@ -187,11 +189,19 @@ await R.check('yes: the second one lifts the paper, on every phone', async () =>
   await sleep(900);
   await R.shot(noor.page, 'moment-end');
   expect(await kai.waitSeen('Agrim introduced you to Noor', 20000), 'no moment for Kai');
-  expect(await agrim.waitSeen('Noor and Kai both said yes. You introduced them.', 20000), 'no moment for Agrim');
+  expect((await agrim.waitSeen('Noor and Kai both said yes', 20000)) && (await agrim.seen('You introduced them.')), 'no moment for Agrim');
   await sleep(1800);
   await R.shot(kai.page, 'moment-first-yes');
   await R.shot(agrim.page, 'moment-introducer');
-  await noor.tap(noor.button('Open chat'), 'Open chat');
+  await kai.closePopups();
+  await agrim.closePopups();
+  for (const name of ['Noor', 'Kai', 'Agrim']) {
+    const again = await person(name);
+    await sleep(2500);
+    expect((await again.dialogs()) === 0, `${name}'s other phone tells it again`);
+    await again.close();
+  }
+  await noor.tap(noor.button('Say hello to Kai'), 'Say hello');
   expect(await waitFor(() => noor.path().startsWith('/chat/')), `at ${noor.path()}`);
   expect(await noor.waitSeen(TO_NOOR), 'the chat does not hold his line');
   await sleep(600);
@@ -222,13 +232,30 @@ await R.check('thanks: from the group chat, in her own words', async () => {
   await noor.ctx.setOffline(false);
   expect(await noor.waitGone("You're offline.", 8000, { exact: false }), 'it still says offline');
   expect((await words.inputValue()) === THANKS, 'the words are lost');
+  await agrim.goto('/network', { ready: () => agrim.button('All people').count() });
   await noor.tap(noor.button('Send to Agrim'), 'Send');
-  expect(await noor.waitSeen('Sent to Agrim.'), 'not said');
+  for (let i = 0; i < 6; i++) {
+    await R.shot(noor.page, `thank-leaves-${i}`);
+    await sleep(60);
+  }
+  expect(await waitFor(async () => (await noor.dialogs()) === 0), 'the popup stays');
   await sleep(600);
   await noor.tap(noor.button('More'), 'More');
   await sleep(500);
   expect(!(await noor.button('Thank Agrim').count()), 'thanked twice');
   await noor.closePopups();
+});
+
+await R.check('thanks: Agrim gets them once, in her words', async () => {
+  expect(await agrim.waitSeen('Noor wrote to you', 15000), 'no moment');
+  expect((await agrim.seen(THANKS)) && (await agrim.seen('You introduced Noor and Kai.')), 'not her words, or not what for');
+  await sleep(800);
+  await R.shot(agrim.page, 'thanked');
+  await agrim.tap(agrim.button('Open chat'), 'Open chat');
+  expect(await waitFor(() => agrim.path().startsWith('/chat/')), `at ${agrim.path()}`);
+  await agrim.goto('/network', { ready: () => agrim.button('All people').count() });
+  await sleep(2000);
+  expect((await agrim.dialogs()) === 0, 'it comes twice');
 });
 
 await R.check('thanks: they stand in the private list, with no total', async () => {
@@ -248,10 +275,10 @@ await R.check('no: asked once, told to nobody', async () => {
   await introduceTwo('noor', 'dev', 'You both keep notebooks about birds.', 'You both keep notebooks about birds.');
   await inbox(noor, OFFER);
   await noor.tap(noor.button('Not now'), 'Not now');
-  expect(await noor.waitSeen('Skip this one?'), 'not asked');
+  expect(await noor.waitSeen('Say not now to meeting someone?'), 'not asked');
   await sleep(400);
   await R.shot(noor.page, 'not-now');
-  await noor.tap(noor.page.getByRole('dialog').getByRole('button', { name: 'Skip', exact: true }), 'Skip');
+  await noor.tap(noor.page.getByRole('dialog').getByRole('button', { name: 'Not now', exact: true }), 'Not now');
   expect(await noor.waitGone(OFFER), 'the card stays');
   await inbox(agrim, 'Noor and Dev');
   expect(await agrim.text(/^Waiting\. Closes /).count(), 'Agrim hears of it');
@@ -274,7 +301,7 @@ await R.check('empty: nobody met, and a page with only one connection', async ()
   as.new = await signUp(env, mail('new'), PASSWORD, { first_name: 'Ona', tags: ['choir'], avatar: 6 });
   const ona = await person('new');
   await ona.goto('/introductions', { ready: () => ona.seen('Who should meet?') });
-  expect(await ona.button('Meet someone').count(), 'no way on');
+  expect(await ona.button('Show my code').count(), 'no way on');
   await sleep(500);
   await R.shot(ona.page, 'empty-nobody');
   await ona.goto('/introduce', { ready: () => ona.seen('Who should meet?') });
@@ -339,7 +366,8 @@ await R.check('people: with the keyboard alone, and refused words come back to t
   await press('Ask them both');
   expect(await ona.waitSeen("Asked them both. You'll hear when they both say yes."), 'not said');
   expect(await waitFor(() => ona.path() === '/network/people'), `at ${ona.path()}`);
-  expect(await ona.button('Introductions you made').count(), 'the list is not offered');
+  // Nothing opened yet, so there is nothing to look back on: it stands in the Inbox.
+  expect((await ona.button('Introduce two people').count()) && !(await ona.button('Introductions you made').count()), 'a list with nothing in it is offered');
   await ona.close();
 });
 
@@ -369,7 +397,7 @@ await R.check('both: a request comes first, the offer opens under it, one filled
   const yes = await him.button("I'm up for it").boundingBox();
   expect(yes && yes.y > 160 && yes.y + yes.height < 844 - 92, `the opened card is not in view: ${JSON.stringify(yes)}`);
   await him.tap(him.button('Not now'), 'Not now');
-  await him.tap(him.page.getByRole('dialog').getByRole('button', { name: 'Skip', exact: true }), 'Skip');
+  await him.tap(him.page.getByRole('dialog').getByRole('button', { name: 'Not now', exact: true }), 'Not now');
   expect(await him.waitGone(offer), 'the offer stays');
   await sleep(900);
   await R.shot(him.page, 'both-answered');

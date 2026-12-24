@@ -12,15 +12,22 @@
 //                        during onboarding, Network when signed in), action(kind) (the page's one
 //                        filled button: { label, press }, or null when there is nothing to
 //                        offer: the owner has not filled in the address, or the person is still
-//                        signing up), further ([{ label, open }], the rows at the foot) }.
+//                        signing up), further ([{ label, open }], the rows at the foot), support
+//                        (Help only: the row that copies the last errors, with what it says about
+//                        itself; `details` once it could not copy: show them) }.
 // ────────────────────────────────────────────────────────────────────────────────────────
+import { useState } from 'react';
 import { Linking } from 'react-native';
 
+import { useToast } from '@/components';
 import { returnToStore } from '@/features/auth/returnTo';
 import { useSession } from '@/features/auth/session';
 import { nav, routes } from '@/lib/nav';
+import { supportDetails } from '@/lib/report';
+import { copyText } from '@/shell/copyText';
 
 import { legalCopy, type LegalAction, type LegalPage } from './copy';
+import { supportCopy } from './helpCopy';
 import { contentsOf, deleteAccountStep, furtherPages, legalBackFallback, legalPages, legalRoutes, updatedLine, type LegalPageId } from './model';
 import { isFilledIn, owner } from './owner';
 
@@ -32,6 +39,7 @@ export type LegalPageModel = {
   back: () => void;
   action: (kind: LegalAction) => { label: string; press: () => void } | null;
   further: { label: string; open: () => void }[];
+  support: { label: string; about: string; press: () => void; details: string | null } | null;
 };
 
 function writeTo(address: string) {
@@ -42,6 +50,8 @@ function writeTo(address: string) {
 
 export function useLegalPage(id: LegalPageId): LegalPageModel {
   const { status } = useSession();
+  const toast = useToast();
+  const [details, setDetails] = useState<string | null>(null);
   const page = legalPages[id];
   const headings = contentsOf(page);
   return {
@@ -66,5 +76,17 @@ export function useLegalPage(id: LegalPageId): LegalPageModel {
       };
     },
     further: furtherPages[id].map((next) => ({ label: legalPages[next].title, open: () => nav.push(legalRoutes[next]) })),
+    support:
+      id === 'help'
+        ? {
+            label: supportCopy.label,
+            about: supportCopy.about,
+            press: () => {
+              const text = supportDetails();
+              void copyText(text).then((done) => (done ? toast.show(supportCopy.copied) : setDetails(text)));
+            },
+            details,
+          }
+        : null,
   };
 }

@@ -10,15 +10,17 @@
 // link  A plain fetch uses no code up. Signed out: the page names nobody, joining is a name and an
 //       account, a reload loses nothing, and Connect asks. The owner gets a new code at once and
 //       "Nora scanned your code" over any screen; "Not now" tells the other side nothing; "Connect"
-//       celebrates on both phones, and the page behind has moved on. A code that is over ends on "You're in.", never on an error.
+//       celebrates on both phones, and the page behind has moved on. A code that is over ends on "You're in.", never on an error,
+//       and the way to the scanner and back keeps "Now let them scan your code.": no form before the first person.
 //       Sign-out forgets the code. A second person of the owner's queues behind the first.
-//       In a small window both ways in are in view.
+//       In a small window both ways in are in view. A code from a slow phone, 100 seconds old, still asks;
+//       a question can be reported, and the other side learns nothing.
 // bump  Both phones show the same picture and number; two yeses connect; "Different", or X after my
-//       own yes, ends it on both.
-// scan  Two people in a row with the camera open. No camera: words that are true in a browser. Then the same person days later: "Good to see you
-//       again" with the day, on both phones.
+//       own yes, ends it on both. A line about them is kept by "Say hello" and by X, and only Cancel throws it away.
+// scan  Two people in a row with the camera open. Another app's code is named as that. No camera: words that are true in a browser. Then the same
+//       person days later: "Good to see you again" with the day, on both phones.
 // meet  Scan ends above the tab bar and the code does not move at 320x568, 375x667 and 390x844, with
-//       and without Bump; at 200% text too the whole code is above Scan.
+//       and without Bump. At 200% text the whole code is above the tab bar, and Scan can be reached.
 //
 // Prints one line per check, saves numbered screenshots and results.json into --out, exits 1 if a
 // check failed. Needs the app at --base (`npm run web`), the local Supabase stack and Chromium.
@@ -239,6 +241,32 @@ if (part('link')) {
     await sleep(3000);
     expect(lee.path() === '/meet' && (await lee.seen('Now let them scan your code.')), `it went on to ${lee.path()}`);
     await R.shot(lee.page, 'arrived');
+    await lee.tap(lee.button('Scan'), 'Scan');
+    expect(await lee.waitSeen('Camera access is off'), `at ${lee.path()}`);
+    await lee.tap(lee.button('Show my code'), 'Show my code');
+    await sleep(3000);
+    expect(lee.path() === '/meet' && (await lee.seen('Now let them scan your code.')), `after the scanner: ${lee.path()}`);
+  });
+
+  await R.check('link: a code from a slow phone still asks, and a question can be reported', async () => {
+    const ida = await made('Ida', 2);
+    const owner = (await sam.session()).userId;
+    await sam.goto('/network');
+    const token = await tokenOf(sam);
+    await db.query("update public.qr_tokens set created_at = created_at - interval '100 seconds', expires_at = expires_at - interval '100 seconds' where user_id = $1", [owner]);
+    await ida.goto(`/c/${token}`, { ready: () => ida.button('Connect').count() });
+    await ida.tap(ida.button('Connect'), 'Connect');
+    expect(await sam.waitSeen('Ida scanned your code', 20000), 'Sam is not asked');
+    await sleep(1000);
+    await sam.tap(sam.button('Report Ida'), 'Report Ida');
+    await sam.page.getByRole('radio').first().click();
+    await R.shot(sam.page, 'ask-report');
+    await sam.tap(sam.page.getByRole('dialog').getByRole('button', { name: /^(Send|Report)/ }).last(), 'send the report');
+    const reports = async () => (await db.query('select count(*)::int as n from public.reports where reporter_id = $1 and reported_id = $2', [owner, (await ida.session()).userId])).rows[0].n;
+    expect(await waitFor(async () => (await reports()) === 1), 'no report');
+    await sleep(3000);
+    expect(!(await sam.seen('Ida scanned your code')), 'the question is still open');
+    expect(await ida.seen('Waiting for their yes'), 'Ida can tell');
   });
 
   await R.check('link: sign-out forgets the code', async () => {
@@ -315,6 +343,24 @@ if (part('bump')) {
     expect(await bo.waitSeen("You're connected with Ada"), 'no celebration for Bo');
     return seen;
   });
+
+  await R.check('bump: a line about them is kept without Save, and only Cancel throws it away', async () => {
+    const note = async (p) => (await p.rpc('get_network')).body[0]?.note ?? null;
+    const write = async (p, words) => {
+      await p.tap(p.role('button', /^Where did you meet\?/), 'Where did you meet?');
+      await p.page.keyboard.type(words);
+    };
+    await sleep(1500);
+    await write(ada, 'Design night, by the coffee');
+    await R.shot(ada.page, 'line');
+    await ada.tap(ada.role('button', /^Say hello/), 'Say hello');
+    expect(await waitFor(async () => (await note(ada)) === 'Design night, by the coffee'), `"Say hello" kept ${await note(ada)}`);
+    await write(bo, 'Not this');
+    await bo.tap(bo.button('Cancel'), 'Cancel');
+    await write(bo, 'At the bike stand');
+    await bo.page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+    expect(await waitFor(async () => (await note(bo)) === 'At the bike stand'), `X kept ${await note(bo)}`);
+  });
 }
 
 if (part('scan')) {
@@ -328,13 +374,16 @@ if (part('scan')) {
     await agrim.goto('/meet/scan', { ready: () => videoOn(agrim) });
   };
 
+  const card = async (title) => {
+    if (await agrim.waitSeen(title, 20000)) return;
+    await R.shot(agrim.page, 'no-card');
+    throw new Error(`no card "${title}": ${(await agrim.bodyText()).slice(0, 200)}`);
+  };
+
   await R.check('scan: two people in a row, the camera open', async () => {
     for (const p of [fay, gus]) {
       await point(p);
-      if (!(await agrim.waitSeen(`You're connected with ${p.name}`, 20000))) {
-        await R.shot(agrim.page, 'no-card');
-        throw new Error(`no card for ${p.name}: ${(await agrim.bodyText()).slice(0, 200)}`);
-      }
+      await card(`You're connected with ${p.name}`);
       expect(await p.waitSeen("You're connected with Agrim"), `${p.name} sees nothing`);
       await sleep(900);
       await R.shot(agrim.page, `card-${p.label}`);
@@ -349,7 +398,7 @@ if (part('scan')) {
   await R.check('scan: under the chat that "Say hello" opens, the camera is off; back on Scan it goes on', async () => {
     const hal = await made('Hal', 3);
     await point(hal);
-    expect(await agrim.waitSeen("You're connected with Hal", 20000), 'no card');
+    await card("You're connected with Hal");
     await agrim.tap(agrim.page.getByRole('button', { name: 'Say hello to Hal' }), 'Say hello');
     expect(await waitFor(() => agrim.path().startsWith('/chat/'), { timeout: 15000 }), `at ${agrim.path()}`);
     await sleep(1000);
@@ -357,6 +406,15 @@ if (part('scan')) {
     await agrim.page.goBack();
     expect(await waitFor(() => agrim.path() === '/meet/scan' && videoOn(agrim), { timeout: 15000 }), `no camera back at ${agrim.path()}`);
     expect(await agrim.waitSeen('Point at their code.'), 'not ready for the next one');
+  });
+
+  await R.check('scan: the code of another app is named, and the way to my code stays', async () => {
+    writeY4m(cam, await QR.toBuffer('https://example.com/menu', { width: 360, margin: 2 }));
+    await agrim.goto('/meet/scan', { ready: () => videoOn(agrim) });
+    expect(await agrim.waitSeen("That's not a Meshfolk code.", 10000), 'nothing says so');
+    await R.shot(agrim.page, 'foreign');
+    expect((await agrim.button('Show my code').count()) === 1, 'no way to my code');
+    expect((await agrim.page.getByRole('dialog').filter({ visible: true }).count()) === 0, 'a popup came over the camera');
   });
 
   await R.check('scan: without the camera a browser is told where to look, and my code is one press away', async () => {
@@ -376,7 +434,7 @@ if (part('scan')) {
     await db.query("update public.meetings set met_at = met_at - interval '3 days' where user_low = any($1) and user_high = any($1)", [ids]);
     await db.query("update public.connections set created_at = created_at - interval '3 days' where user_a = any($1) and user_b = any($1)", [ids]);
     await point(fay);
-    expect(await agrim.waitSeen('Good to see you again', 20000), 'no card');
+    await card('Good to see you again');
     expect(await agrim.waitSeen(/^You last met Fay on /, 3000), 'the card has no day');
     expect(await fay.waitSeen('Good to see you again'), 'Fay sees nothing');
     expect(await fay.waitSeen(/^You last met Agrim on /, 3000), 'her popup has no day');
@@ -407,9 +465,20 @@ if (part('meet')) {
       const scan = await p.button('Scan').first().boundingBox();
       const bar = await p.page.getByRole('tablist').first().boundingBox();
       const before = await code.boundingBox();
-      expect(scan && bar && scan.y + scan.height <= bar.y, `${name}: Scan is under the tab bar`);
       expect((await wide(p)) <= 0, `${name}: it sticks out sideways`);
-      expect(before.y + before.height <= scan.y, `${name}: the code goes under Scan`);
+      expect(before && bar && before.y >= 0 && before.y + before.height <= bar.y, `${name}: the code goes under the tab bar`);
+      if (big === 1) {
+        expect(scan.y + scan.height <= bar.y, `${name}: Scan is under the tab bar`);
+        expect(before.y + before.height <= scan.y, `${name}: the code goes under Scan`);
+      } else {
+        await p.page.mouse.move(w / 2, h / 3);
+        await p.page.mouse.wheel(0, 2000);
+        await sleep(500);
+        const reached = await p.button('Scan').first().boundingBox();
+        expect(reached.y + reached.height <= bar.y, `${name}: Scan cannot be reached`);
+        await p.page.mouse.wheel(0, -2000);
+        await sleep(300);
+      }
       if (bump) {
         await p.tap(p.button('Bump phones to connect'), 'Bump');
         await sleep(400);

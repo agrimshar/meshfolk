@@ -33,7 +33,7 @@ export const pageMeta: Record<string, PageMeta> = {
   '/inbox': { title: 'Inbox' },
   '/inbox/past-requests': { title: 'Past requests' },
   '/ask': { title: 'Ask someone' },
-  '/asks': { title: 'Asks you keep' },
+  '/asks': { title: 'Still looking for' },
   '/pick/[id]': { title: 'Introduce someone' },
   '/introduce': { title: 'Introduce two people' },
   '/introductions': { title: 'Introductions you made' },

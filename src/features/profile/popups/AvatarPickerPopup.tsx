@@ -1,6 +1,6 @@
 import { View } from 'react-native';
 
-import { AvatarGrid, Button, Popup, Text } from '@/components';
+import { AvatarGrid, Button, Popup, SectionLabel, Text, WearGrid } from '@/components';
 import { useTheme } from '@/theme';
 
 import { useAvatarPicker } from '../me/hooks';
@@ -17,9 +17,10 @@ const BODY_BOTTOM = 20;
 /**
  * Pick your monster (43-AvatarPicker). Opens from "Change avatar" on Your profile.
  *
- * The 8 faces in two rows; tapping one only selects it; "Save" (the one filled button)
- * writes it, the new face shows on Your profile at once, and the popup closes. Mount it
- * only while it is open (usePopupSwitch), so a pick that was not saved is forgotten.
+ * The 8 faces in two rows and, under them, the things a monster can wear, which show on all eight
+ * at once; tapping only selects. "Save" (the one filled button) writes both, the new picture
+ * shows on Your profile at once, and the popup closes. Mount it only while it is open
+ * (usePopupSwitch), so a pick that was not saved is forgotten.
  * While a save is in flight a tap on the scrim or Android back does not close it; a
  * failure shows its line under the grid and the popup stays.
  */
@@ -39,7 +40,10 @@ export function AvatarPickerPopup({ visible, onClose }: AvatarPickerPopupProps) 
       <Text variant="body" color="onSurfaceVariant" style={{ marginTop: BODY_TOP, marginBottom: BODY_BOTTOM }}>
         {m.body}
       </Text>
-      <AvatarGrid value={m.value} onChange={m.select} />
+      <AvatarGrid value={m.value} onChange={m.select} accessibilityLabel={m.monstersLabel} />
+      <View style={{ height: theme.space[6] }} />
+      <SectionLabel text={m.wearLabel} spacing="popup" />
+      <WearGrid value={m.value} onChange={m.select} accessibilityLabel={m.wearLabel} />
       {m.error ? (
         <Text variant="caption" color="error" accessibilityRole="alert" style={{ marginTop: theme.space[4] }}>
           {m.error}
