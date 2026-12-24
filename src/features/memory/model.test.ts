@@ -8,7 +8,7 @@ import { placeFor, placeForPage, placeIn, storyEntries, storyFromContact, type L
 const NOW = new Date('2026-12-05T15:00:00Z');
 const sam = { id: 's', first_name: 'Sam', avatar: 1 };
 const priya = { id: 'p', first_name: 'Priya', avatar: 2 };
-const fact = (kind: StoryFact['kind'], at: string, person: StoryFact['person'] = null): StoryFact => ({ kind, at, person });
+const fact = (kind: StoryFact['kind'], at: string, person: StoryFact['person'] = null): StoryFact => ({ kind, at, person, how: null });
 const lines = (facts: StoryFact[], options: Partial<Parameters<typeof storyEntries>[1]> = {}) =>
   storyEntries(facts, { name: 'Sam', met: true, now: NOW, ...options }).entries.map((e) => [e.title, e.detail, e.open]);
 

@@ -7,34 +7,19 @@ CREATE OR REPLACE FUNCTION private.send_live(p_user uuid, p_event text, p_payloa
  SET search_path TO ''
  SET lock_timeout TO '2s'
 AS $function$
-declare
-  v_topic text;
 begin
   if private.is_suspended(p_user) then
     return;
   end if;
-  for v_topic in
-    select 'user:' || s.user_id::text || ':' || s.id::text
-    from auth.sessions s
-    where s.user_id = p_user
-      and (s.not_after is null or s.not_after > now())
-    order by coalesce(s.refreshed_at at time zone 'UTC', s.created_at) desc
-    limit 10
-  loop
-    perform realtime.send(p_payload, p_event, v_topic, true);
-    -- realtime.send() stores a row, and Realtime reads it from the write-ahead log, where it
-    -- stays readable after this delete. Without the delete, a copy of every message would live
-    -- on for three days, also after "Delete account".
-    begin
-      delete from realtime.messages m
-       where m.topic = v_topic
-         and m.extension = 'broadcast'
-         and m.private
-         and m.inserted_at >= now() at time zone 'UTC';
-    exception when others then
-      raise log 'meshfolk live: a copy of % stays (%)', p_event, sqlstate;
-    end;
-  end loop;
+  perform private.send_to_topic('user:' || s.user_id::text || ':' || s.id::text, p_event, p_payload)
+     from (
+       select x.id, x.user_id
+       from auth.sessions x
+       where x.user_id = p_user
+         and (x.not_after is null or x.not_after > now())
+       order by coalesce(x.refreshed_at at time zone 'UTC', x.created_at) desc
+       limit 10
+     ) as s;
 exception when others then
   raise log 'meshfolk live: % skipped (%)', p_event, sqlstate;
 end;

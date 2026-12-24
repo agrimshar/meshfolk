@@ -60,7 +60,7 @@ Meet → Remember → Ask → Introduce → Thank. Every feature serves one step
 
 ## Come back
 
-**One next step.** Network shows at most one quiet card about something that really happened, in this order: someone scanned your code; someone needs your answer; an introduction opened and you have not written; a kept ask found someone; you met people yesterday; tell Sam how it went. Closing it ends that reason for good, on every phone. Most days there is nothing.
+**One next step.** Network shows at most one quiet card about something that really happened, in this order: someone scanned your code; someone needs your answer; an introduction opened and you have not written; a kept ask found someone; you met people yesterday; tell Sam how it went; your ask has closed (a week after it was sent, the same whatever ended it). Closing it ends that reason for good, on every phone. Most days there is nothing.
 
 **Told when someone needs you.** Pushes with fixed lines: an ask, an introduction to answer, someone who scanned your code, an introduction or help that opened, a message. Reminders are a separate switch: your own time to answer is nearly over, and a kept ask found someone. We ask after the first connection or first ask, never at launch. "Take a break" pauses everything until a day you pick, and nothing anywhere shows it to anyone.
 

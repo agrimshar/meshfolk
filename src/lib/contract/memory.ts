@@ -25,6 +25,11 @@ export const storyFact = object({
    * more: then say it without a name. introduced_me always has one.
    */
   person: nullable(person),
+  /**
+   * How the two of us met that day, for met and met_again: "Connected by link" for `link`, which is no
+   * meeting in person. Null for the other kinds, and for days from before this was written down.
+   */
+  how: nullable(oneOf('scan', 'bump', 'link')),
 });
 export type StoryFact = Infer<typeof storyFact>;
 

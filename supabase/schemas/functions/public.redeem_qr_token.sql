@@ -31,11 +31,12 @@ begin
      and t.redeemed_at is null
      and t.expires_at > now()
      and t.user_id <> v_me
-     and not private.blocked_either(t.user_id, v_me)
   returning t.user_id into v_owner;
 
-  if v_owner is null then
-    raise exception 'not_allowed';
+  if v_owner is null or private.blocked_either(v_owner, v_me) then
+    insert into public.notifications (user_id, kind) select v_owner, 'code_held' where v_owner is not null;
+    perform set_config('response.status', '400', true);
+    return jsonb_build_object('code', 'P0001', 'message', 'not_allowed', 'details', null, 'hint', null);
   end if;
 
   v_pair := private.connect_in_person(v_me, v_owner, 'scan');

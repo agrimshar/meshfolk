@@ -33,6 +33,6 @@ begin
       'sign', jsonb_build_object('scene', v_pair.scene, 'number', v_pair.number));
   end if;
 
-  return jsonb_build_object('outcome', 'waiting');
+  return jsonb_build_object('outcome', 'waiting') || private.bump_crowd(p_me);
 end;
 $function$;

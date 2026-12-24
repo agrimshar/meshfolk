@@ -19,7 +19,7 @@ begin
   from public.bump_pairs p
   where p.id = p_pair and v_me in (p.user_a, p.user_b);
   if not found or not private.lock_pair(v_pair.user_a, v_pair.user_b) then
-    return jsonb_build_object('outcome', 'waiting');
+    return private.bump_view(v_me, null);
   end if;
 
   -- The row lock makes the two answers run one after the other.
@@ -37,7 +37,7 @@ begin
 
   if not p_yes then
     update public.bump_pairs p set state = 'ended' where p.id = p_pair;
-    return jsonb_build_object('outcome', 'waiting');
+    return private.bump_view(v_me, p_pair);
   end if;
 
   update public.bump_pairs p set a_yes = v_pair.a_yes, b_yes = v_pair.b_yes where p.id = p_pair;

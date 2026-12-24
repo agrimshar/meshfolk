@@ -493,14 +493,14 @@ describe('export_my_data', () => {
     const owners: TestUser[] = [];
     const answered = [true, false, null];
     for (const [i, yes] of answered.entries()) {
-      const owner = await createUser(`Owner${i}`);
+      const owner = await createUser(`Owner${'abc'[i]}`);
       owners.push(owner);
       const { claim } = await rpc<{ claim: string }>(mia, 'claim_qr_token', { p_token: (await owner.api.createQrToken()).token });
       await rpc(mia, 'ask_to_connect', { p_claim: claim });
       const [ask] = await rpc<{ id: string }[]>(owner, 'get_link_asks');
       if (yes !== null) await rpc(owner, 'answer_link_ask', { p_id: ask!.id, p_accept: yes });
     }
-    expect(await asks()).toEqual([['connected', 'Owner0'], ['asked', null], ['asked', null]]);
+    expect(await asks()).toEqual([['connected', 'Ownera'], ['asked', null], ['asked', null]]);
     await owners[0]!.api.blockUser(mia.id);
     expect((await asks())[0]).toEqual(['closed', null]);
     await sql(`update public.link_claims set asked_at = asked_at - interval '25 hours' where asked_by = $1`, [mia.id]);

@@ -6,7 +6,11 @@ CREATE OR REPLACE FUNCTION private.person(p_id uuid)
  STABLE
  SET search_path TO ''
 AS $function$
-  select jsonb_build_object('id', p.id, 'first_name', p.first_name, 'avatar', p.avatar)
+  select jsonb_build_object(
+           'id', p.id,
+           'first_name', coalesce(v.first_name, p.first_name),
+           'avatar', coalesce(v.avatar, p.avatar))
   from public.profiles p
+  left join private.block_views v on v.viewer_id = (select auth.uid()) and v.person_id = p.id
   where p.id = p_id;
 $function$;

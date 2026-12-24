@@ -4,8 +4,9 @@ import { bool, firstOf, type Infer, int, isoDateTime, list, nullable, object, on
 
 export const qrToken = object({
   /**
-   * Put it in the https link inside the QR code. Valid once, until expires_at (60 seconds),
-   * or until 5 seconds after I make a newer one. At most 90 new codes an hour.
+   * Put it in the https link inside the QR code. Valid once: for the scanner until expires_at (60
+   * seconds), or until 5 seconds after I make a newer one; for a phone that opens it as a link,
+   * 3 minutes from now, whatever I show then. At most 90 new codes an hour.
    */
   token: text,
   expires_at: isoDateTime,
@@ -61,10 +62,18 @@ export const bumpProposal = object({
 /** Another phone was bumped at the same moment. No name before both people said yes (30 seconds). */
 export type BumpProposal = Infer<typeof bumpProposal>;
 
-export const bumpResult = firstOf(redeemResult, bumpProposal, object({ outcome: oneOf('waiting') }));
+export const bumpResult = firstOf(
+  redeemResult,
+  bumpProposal,
+  object({ outcome: oneOf('waiting'), unclear: oneOf(true) }),
+  object({ outcome: oneOf('waiting') }),
+);
 /**
  * What bump_connect, bump_confirm and bump_status answer: a proposal to say yes to, the connection once
  * both did (shaped like a scan: what it did and who it was), or `waiting` for anything else.
+ *   `unclear` comes with a `waiting` when more than two phones were bumped at the same moment, so mine
+ * may have been matched with the wrong one. When nothing comes of the bump, say to scan the code
+ * instead of trying again. It says nothing about anybody.
  */
 export type BumpResult = Infer<typeof bumpResult>;
 

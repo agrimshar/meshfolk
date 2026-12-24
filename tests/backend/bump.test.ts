@@ -1,5 +1,6 @@
 // Bump: two phones bumped together get the same picture and number, and both people say yes
-// (bump_connect, bump_status, bump_confirm). supabase/migrations/20261224000200_connect_safety.sql.
+// (bump_connect, bump_status, bump_confirm). supabase/migrations/20261224000200_connect_safety.sql,
+// and 20261224001300_ask_meet.sql for `unclear` and the cool-off.
 // Bumps pair by arrival time only, so a stray open row from one test could match the next
 // test's call: every test starts with empty tables and fresh users.
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -9,7 +10,7 @@ import { createUser, introduce, meet, signedOut, sql, uuid, type TestUser } from
 
 type Proposal = { outcome: 'confirm'; pair_id: string; sign: { scene: number; number: number } };
 type Connected = { outcome: RedeemOutcome; contact: ConnectedContact };
-type Bump = Proposal | Connected | { outcome: 'waiting' };
+type Bump = Proposal | Connected | { outcome: 'waiting'; unclear?: true };
 
 async function rpc(who: Pick<TestUser, 'client'>, fn: string, args: Record<string, unknown> = {}): Promise<Bump> {
   const { data, error } = await who.client.rpc(fn as never, args as never);
@@ -22,6 +23,8 @@ const confirm = (who: Pick<TestUser, 'client'>, pair: string, yes: boolean) =>
   rpc(who, 'bump_confirm', { p_pair: pair, p_yes: yes });
 
 const WAITING = { outcome: 'waiting' };
+/** More than two phones in the same moment. */
+const UNCLEAR = { outcome: 'waiting', unclear: true };
 const CARD_FIELDS = ['avatar', 'bio', 'connected_at', 'first_name', 'id', 'tags'];
 
 let agrim: TestUser;
@@ -50,7 +53,7 @@ function contactOf(result: Bump): ConnectedContact {
 
 /** `first` bumps, `second` bumps right after. Returns the proposal both now have. */
 async function propose(first: TestUser, second: TestUser): Promise<Proposal> {
-  expect(await bump(first)).toEqual(WAITING);
+  expect((await bump(first)).outcome).toBe('waiting');
   return proposalOf(await bump(second));
 }
 
@@ -71,14 +74,15 @@ async function age(by: string, ...people: TestUser[]) {
   );
 }
 
-async function lastNotification(): Promise<number> {
-  const [{ last }] = await sql<{ last: string }>('select coalesce(max(id), 0) as last from public.notifications');
-  return Number(last);
+/** Now, for the database. The ids of two people cannot be compared, the times can. */
+async function lastNotification(): Promise<string> {
+  const [{ last }] = await sql<{ last: string }>('select clock_timestamp()::text as last');
+  return last;
 }
 
-async function notificationsSince(last: number, users: TestUser[]) {
+async function notificationsSince(last: string, users: TestUser[]) {
   return sql<{ user_id: string; kind: string; actor_id: string | null }>(
-    'select user_id, kind, actor_id from public.notifications where id > $1 and user_id = any($2) order by id',
+    'select user_id, kind, actor_id from public.notifications where created_at > $1 and user_id = any($2) order by id',
     [last, users.map((u) => u.id)],
   );
 }
@@ -138,7 +142,39 @@ describe('a time match is only a proposal', () => {
       [agrim.id, dev.id]);
     const mine = proposalOf(await bump(sam));
     expect(await status(dev)).toEqual(mine);
-    expect(await status(agrim)).toEqual(WAITING);
+    expect(await status(agrim)).toEqual(UNCLEAR);
+  });
+
+  it('a third phone in the same moment: whoever is left without the right one reads that it was unclear', async () => {
+    // Xeno bumps, wherever he is; then Agrim, and Sam who stands beside him.
+    const xeno = await createUser('Xeno');
+    expect(await bump(xeno)).toEqual(WAITING);
+    const wrong = proposalOf(await bump(agrim));
+    expect(await bump(sam)).toEqual(UNCLEAR);
+    expect(await status(sam)).toEqual(UNCLEAR);
+    // Agrim sees a sign that Sam does not have, and says no.
+    expect(await status(agrim)).toEqual(wrong);
+    expect(await confirm(agrim, wrong.pair_id, false)).toEqual(UNCLEAR);
+    expect(await status(xeno)).toEqual(UNCLEAR);
+    // The next try is a moment of its own.
+    await age('3 seconds', agrim, sam, xeno);
+    expect(await bump(agrim)).toEqual(WAITING);
+    expect(proposalOf(await bump(sam))).toEqual(await status(agrim));
+  });
+
+  it('unclear counts phones, not people I may know of: a block makes no difference', async () => {
+    const [xeno, dev] = [await createUser('Xeno'), await createUser('Dev')];
+    await xeno.api.blockUser(sam.id);
+    await sam.api.blockUser(dev.id);
+    for (const who of [xeno, dev]) {
+      await bump(who);
+      await sql('update public.bump_pairs set state = $1 where state = $2', ['ended', 'open']);
+    }
+    expect(await bump(sam)).toEqual(UNCLEAR);
+    // Two bumps of one person are one phone.
+    await clearBumps();
+    await sql(`insert into public.bumps (user_id, at) values ($1, now() - interval '1 second'), ($1, now() - interval '100 milliseconds')`, [xeno.id]);
+    expect(await bump(sam)).toEqual(WAITING);
   });
 
   it('two calls 3 seconds apart do not match', async () => {
@@ -342,8 +378,8 @@ describe('a no, a timeout and a block all read `waiting`', () => {
     const dev = await createUser('Dev');
     await connect(agrim, sam);
     expect(await status(dev)).toEqual(WAITING);
-    expect(await bump(dev)).toEqual(WAITING); // next to their finished pair, and not part of it
-    expect(await status(dev)).toEqual(WAITING);
+    expect((await bump(dev)).outcome).toBe('waiting'); // next to their finished pair, and not part of it
+    expect((await status(dev)).outcome).toBe('waiting');
     await age('40 seconds', agrim, sam);
     expect((await status(agrim)).outcome).toBe('connected');
     await age('21 seconds', agrim, sam);
@@ -359,7 +395,7 @@ describe('someone who bumps in a loop', () => {
     const first = proposalOf(await bump(sam));
     expect(await status(agrim)).toEqual(first);
     // The older bump is not there for the next person.
-    expect(await bump(await createUser('Dev'))).toEqual(WAITING);
+    expect(await bump(await createUser('Dev'))).toEqual(UNCLEAR);
   });
 
   it('the 21st bump in 10 minutes is rate_limited; other people are not', async () => {
@@ -371,11 +407,10 @@ describe('someone who bumps in a loop', () => {
     expect(['waiting', 'confirm']).toContain((await bump(agrim)).outcome);
   });
 
-  it('five proposals that did not connect start a cool-off, until the first is 30 minutes old', async () => {
+  it('five proposals that nobody answered start a cool-off, until the first is 30 minutes old', async () => {
     for (let i = 0; i < 5; i += 1) {
       const person = await createUser('Person');
-      const { pair_id } = await propose(person, agrim);
-      if (i % 2) await confirm(person, pair_id, false); // a no, or no answer at all
+      await propose(person, agrim);
       await age('31 seconds', agrim, person);
     }
     await expect(bump(agrim)).rejects.toThrow(/^rate_limited$/);
@@ -384,7 +419,40 @@ describe('someone who bumps in a loop', () => {
     await age('26 minutes', agrim);
     await expect(bump(agrim)).rejects.toThrow(/^rate_limited$/);
     await age('4 minutes', agrim);
+    expect((await bump(agrim)).outcome).toBe('waiting');
+  });
+
+  it('leaving five for another try counts too, but only for the one who left', async () => {
+    const others = [];
+    for (let i = 0; i < 5; i += 1) {
+      const person = await createUser('Person');
+      await propose(person, agrim);
+      await age('2 seconds', agrim, person);
+      others.push(person);
+    }
+    // The fifth is still open; bumping again leaves it, and that is the one too many.
     expect(await bump(agrim)).toEqual(WAITING);
+    await expect(bump(agrim)).rejects.toThrow(/^rate_limited$/);
+    await age('2 seconds', agrim);
+    expect(await sql('select 1 from public.bump_pairs where dropped_by = any($1)', [others.map((o) => o.id)])).toEqual([]);
+  });
+
+  it('somebody else in the way never locks me out: only a proposal that I left without an answer counts', async () => {
+    const endings: ((pairId: string, stranger: TestUser) => Promise<unknown>)[] = [
+      (pairId) => confirm(agrim, pairId, false),
+      (pairId, stranger) => confirm(stranger, pairId, false),
+      (_pairId, stranger) => age('2 seconds', stranger).then(() => bump(stranger)),
+      // I said yes, and they never did.
+      (pairId) => confirm(agrim, pairId, true).then(() => age('31 seconds', agrim)),
+      (pairId) => confirm(agrim, pairId, true).then(() => age('2 seconds', agrim)),
+    ];
+    for (const end of [...endings, ...endings]) {
+      const stranger = await createUser('Stranger');
+      const { pair_id } = await propose(stranger, agrim);
+      await end(pair_id, stranger);
+      await age('2 seconds', agrim, stranger);
+    }
+    expect((await connect(sam, agrim)).outcome).toBe('connected');
   });
 
   it('connections do not count, so meeting many people is never held up', async () => {
@@ -478,7 +546,7 @@ describe('access', () => {
       from information_schema.columns
       where table_schema = 'public' and table_name in ('bumps', 'bump_pairs') group by 1 order by 1`);
     expect(columns).toEqual([
-      { table_name: 'bump_pairs', cols: ['id', 'user_a', 'user_b', 'scene', 'number', 'made_at', 'a_yes', 'b_yes', 'state', 'outcome'] },
+      { table_name: 'bump_pairs', cols: ['id', 'user_a', 'user_b', 'scene', 'number', 'made_at', 'a_yes', 'b_yes', 'state', 'outcome', 'dropped_by'] },
       { table_name: 'bumps', cols: ['id', 'user_id', 'at', 'pair_id'] },
     ]);
     const { pair_id } = await propose(agrim, sam);

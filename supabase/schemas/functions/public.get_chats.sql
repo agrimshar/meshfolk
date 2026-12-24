@@ -15,7 +15,8 @@ begin
     raise exception 'invalid_input';
   end if;
 
-  -- Whose messages a block hides from me, and from when: all of them when the block is mine.
+  -- Whose messages, and lines about whom, a block hides from me, and from when: all of them when
+  -- the block is mine.
   select array_agg(b.id), array_agg(b.since) into v_silent, v_since
   from (
     select x.id, min(x.since) as since
@@ -36,16 +37,19 @@ begin
                'members', (
                  select coalesce(jsonb_agg(
                           jsonb_build_object(
-                            'id', p.id, 'first_name', p.first_name, 'avatar', p.avatar,
-                            'role', om.role, 'left', om.left_at is not null)
-                          order by om.joined_at, p.first_name, p.id), '[]'::jsonb)
+                            'id', p.id, 'first_name', n.first_name, 'avatar', coalesce(v.avatar, p.avatar),
+                            'role', om.role,
+                            'left', coalesce(om.left_at <= coalesce(v.since, 'infinity'), false))
+                          order by om.joined_at, n.first_name, p.id), '[]'::jsonb)
                  from public.conversation_members om
                  join public.profiles p on p.id = om.user_id
+                 left join private.block_views v on v.viewer_id = v_me and v.person_id = p.id
+                 cross join lateral (select coalesce(v.first_name, p.first_name) as first_name) as n
                  where om.conversation_id = x.id and om.user_id <> v_me),
                'last_message', case when x.last_id is null then null else jsonb_build_object(
                    'id', x.last_id,
                    'sender_id', x.last_sender,
-                   'sender_first_name', (select p.first_name from public.profiles p where p.id = x.last_sender),
+                   'sender_first_name', private.person(x.last_sender) ->> 'first_name',
                    'kind', x.last_kind,
                    'preview', left(x.last_body, 160),
                    'created_at', x.last_at) end,
@@ -59,7 +63,7 @@ begin
                      -- stands in my name.
                      and (y.sender_id is distinct from v_me or (y.kind = 'intro' and x.kind = 'direct'))
                      and y.created_at > x.unread_from
-                     and (y.created_at < v_since[array_position(v_silent, y.sender_id)]) is not false
+                     and (y.created_at < v_since[array_position(v_silent, coalesce(y.sender_id, y.about_id))]) is not false
                      and not exists (select 1 from private.hidden_messages h
                                      where h.message_id = y.id and h.user_id = v_me offset 0)
                    offset 0
@@ -81,7 +85,7 @@ begin
           select y.id, y.conversation_id, y.sender_id, y.kind, y.body, y.created_at
           from public.messages y
           where y.conversation_id = c.id
-            and (y.created_at < v_since[array_position(v_silent, y.sender_id)]) is not false
+            and (y.created_at < v_since[array_position(v_silent, coalesce(y.sender_id, y.about_id))]) is not false
             and not exists (select 1 from private.hidden_messages h
                             where h.message_id = y.id and h.user_id = v_me offset 0)
           -- "offset 0" keeps this a step of its own: the messages come newest first, and the

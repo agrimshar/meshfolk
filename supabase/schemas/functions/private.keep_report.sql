@@ -7,15 +7,17 @@ CREATE OR REPLACE FUNCTION private.keep_report()
  SET search_path TO ''
 AS $function$
 declare
-  v_row jsonb := to_jsonb(new);
+  v_names text[] := array(select p.first_name from public.profiles p where p.id in (new.reporter_id, new.reported_id));
 begin
   insert into private.kept_reports
-    (report_id, reason, reported_at, email_hash, message_body, message_sent_at)
+    (report_id, reason, reported_at, email_hash, message_body, message_sent_at, note, reported_id)
   values (
     new.id, new.reason, new.created_at,
     (select private.report_email_hash(u.email) from auth.users u where u.id = new.reported_id),
-    v_row ->> 'message_body', (v_row ->> 'message_sent_at')::timestamptz);
+    private.without_names(new.message_body, v_names), new.message_sent_at,
+    private.without_names(new.note, v_names), new.reported_id);
   perform private.purge_kept_reports();
+  perform private.report_alert(new.id, new.reason);
   return null;
 end;
 $function$;

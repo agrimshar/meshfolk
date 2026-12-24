@@ -9,6 +9,7 @@ import {
   expectApiError,
   introduce,
   meet,
+  signedOut,
   sleep,
   sql,
   uuid,
@@ -39,7 +40,7 @@ beforeEach(async () => {
 
 describe('the block itself', () => {
   it('deletes both connection rows and lists the person under Your profile; nobody is notified', async () => {
-    const [{ last }] = await sql<{ last: string }>('select coalesce(max(id), 0) as last from public.notifications');
+    const [{ last }] = await sql<{ last: string }>('select clock_timestamp()::text as last');
     await agrim.api.blockUser(sam.id);
     expect(await sql('select 1 from public.connections where (user_a, user_b) in (($1::uuid, $2::uuid), ($2::uuid, $1::uuid))', [agrim.id, sam.id])).toEqual([]);
     expect((await agrim.api.getNetwork()).map((c) => c.id)).not.toContain(sam.id);
@@ -49,7 +50,7 @@ describe('the block itself', () => {
     ]);
     expect(await sam.api.getBlocked()).toEqual([]);
     await sleep(100);
-    const created = await sql('select user_id, kind from public.notifications where id > $1 and user_id in ($2, $3)', [last, agrim.id, sam.id]);
+    const created = await sql('select user_id, kind from public.notifications where created_at > $1 and user_id in ($2, $3)', [last, agrim.id, sam.id]);
     expect(created).toEqual([]);
   });
 
@@ -81,7 +82,7 @@ describe('cannot find each other', () => {
     }
   });
 
-  it('not counted as a second hop, both ways and whoever blocked', async () => {
+  it('a second hop: whom I blocked is not counted; whoever blocked me is, as if they had only removed me', async () => {
     // Kai and Lea each met only Priya, who has met Agrim. Each is a second hop for Agrim and
     // Agrim is a second hop for each, through Priya.
     const kai = await createUser('Kai', { tags: ['mobile'] });
@@ -94,9 +95,11 @@ describe('cannot find each other', () => {
 
     await agrim.api.blockUser(kai.id); // Agrim blocks Kai
     await lea.api.blockUser(agrim.id); // Lea blocks Agrim
-    expect(await through(kai, 'data engineering')).toEqual([]);
+    // Kai was blocked: nothing changes, so a count never tells it. Lea did the blocking.
+    expect(await through(kai, 'data engineering')).toEqual([{ mutual: expect.objectContaining({ id: priya.id }), count: 1 }]);
     expect(await through(lea, 'data engineering')).toEqual([]);
-    expect(await through(agrim, 'mobile')).toEqual([]);
+    // Of the two, Agrim misses only the one he blocked himself.
+    expect(await through(agrim, 'mobile')).toEqual([{ mutual: expect.objectContaining({ id: priya.id }), count: 1 }]);
     // Priya, who blocked nobody, still sees everyone.
     expect((await priya.api.searchNetwork({ text: 'mobile' })).direct.map((d) => d.first_name).sort()).toEqual(['Kai', 'Lea']);
   });
@@ -344,10 +347,9 @@ describe('a block cannot test who the target is (security review p2)', () => {
       await kai.api.unblockUser(x);
       expect(await seen()).toBe(start);
     }
-    // The mutual reads waiting, as for silence. The target sees what any block shows her: closed.
+    // The mutual reads waiting, as for silence. So does the target (a yes: people-safety.test.ts).
     expect(await item(lea, id)).toMatchObject({ status: 'waiting', outcome: 'vouched' });
-    expect(await item(mia, id)).toMatchObject({ status: 'closed', outcome: null });
-    await expectApiError(mia.api.respondToIntro(id, true), 'too_late');
+    expect(await item(mia, id)).toMatchObject({ status: 'needs_answer', outcome: null });
 
     // At the end of its 7 days it reads to Kai exactly like a vouched request nobody
     // answered, and it moves to Past at the same time.
@@ -392,16 +394,17 @@ describe('a block cannot test who the target is (security review p2)', () => {
 });
 
 describe('cannot scan each other', () => {
-  it('a code is refused both ways like an expired code, and is not used up', async () => {
+  it('a code is refused both ways like one that is used up, and it is: no other phone and no link shows a difference', async () => {
     await agrim.api.blockUser(sam.id);
-    const agrimCode = await agrim.api.createQrToken();
-    await expectApiError(sam.api.redeemQrToken(agrimCode.token), 'not_allowed');
-    const samCode = await sam.api.createQrToken();
-    await expectApiError(agrim.api.redeemQrToken(samCode.token), 'not_allowed');
-    await expect(stranger.api.redeemQrToken(agrimCode.token)).resolves.toMatchObject({ contact: { id: agrim.id } });
-    await expect(stranger.api.redeemQrToken(samCode.token)).resolves.toMatchObject({ contact: { id: sam.id } });
-    // No notification for the refused scans.
-    const kinds = (await agrim.api.listNotifications()).filter((n) => n.actor_id === sam.id).map((n) => n.kind);
-    expect(kinds).toEqual(['connected']); // only the original meeting
+    for (const [owner, scanner] of [[agrim, sam], [sam, agrim]]) {
+      const { token } = await owner.api.createQrToken();
+      await expectApiError(scanner.api.redeemQrToken(token), 'not_allowed');
+      await expectApiError(scanner.api.redeemQrToken(token), 'not_allowed');
+      await expectApiError(stranger.api.redeemQrToken(token), 'not_allowed');
+      await expectApiError(signedOut().api.claimQrToken(token), 'not_allowed');
+    }
+    // The owner's screen moves on to the next code, and does not hear who it was.
+    const kinds = (await agrim.api.listNotifications()).map((n) => [n.kind, n.actor_id]);
+    expect(kinds.filter(([kind]) => kind !== 'connected')).toEqual([['code_held', null]]);
   });
 });

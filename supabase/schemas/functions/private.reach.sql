@@ -8,11 +8,6 @@ CREATE OR REPLACE FUNCTION private.reach(p_user uuid, OUT connectors uuid[], OUT
 AS $function$
   with suspended as materialized (
     select s.user_id from private.suspensions s where s.until is null or s.until > now()
-  ),
-  blocked as materialized (
-    select b.blocked_id as id from public.blocks b where b.blocker_id = p_user
-    union
-    select b.blocker_id from public.blocks b where b.blocked_id = p_user
   )
   select
     array(
@@ -20,12 +15,13 @@ AS $function$
       from public.connections c
       join public.connections r on r.user_a = c.user_b and r.user_b = c.user_a and r.kind = 'met'
       where c.user_a = p_user and c.kind = 'met'
-        and not exists (select 1 from blocked b where b.id = c.user_b)
+        and not exists (select 1 from public.blocks b where b.blocker_id = p_user and b.blocked_id = c.user_b)
+        and not exists (select 1 from public.blocks b where b.blocker_id = c.user_b and b.blocked_id = p_user)
         and not exists (select 1 from suspended s where s.user_id in (c.user_a, c.user_b))),
     array(
       select p_user
       union select c.user_b from public.connections c where c.user_a = p_user
       union select c.user_a from public.connections c where c.user_b = p_user
-      union select b.id from blocked b
+      union select b.blocked_id from public.blocks b where b.blocker_id = p_user
       union select s.user_id from suspended s);
 $function$;

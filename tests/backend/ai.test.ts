@@ -66,7 +66,6 @@ describe('the local stack with no OPENROUTER_API_KEY', () => {
     expect(await agrim.api.ai.draftIntro({ ask: `I need a designer ${marker}`, mutual_first_name: 'Sam' })).toEqual({ status: 'unavailable' });
     expect(await agrim.api.ai.draftVouch({ ask: `I need a designer ${marker}`, requester_first_name: 'Agrim', target_first_name: 'Priya' })).toEqual({ status: 'unavailable' });
     expect(await agrim.api.ai.bioFromSpeech(`um I help with data pipelines ${marker}`)).toEqual({ status: 'unavailable' });
-    expect(await agrim.api.ai.suggestAsks({ mutual_first_name: 'Sam', tags: ['fundraising'], sentence: `Data pipelines ${marker}` })).toEqual({ status: 'unavailable' });
   });
 
   it('signed-out callers are rejected: anon key, no token, a bad token', async () => {
@@ -76,7 +75,6 @@ describe('the local stack with no OPENROUTER_API_KEY', () => {
     await expectApiError(api.ai.draftIntro({ ask: 'design', mutual_first_name: 'Sam' }), 'unauthenticated');
     await expectApiError(api.ai.draftVouch({ ask: 'design', requester_first_name: 'A', target_first_name: 'B' }), 'unauthenticated');
     await expectApiError(api.ai.bioFromSpeech('design'), 'unauthenticated');
-    await expectApiError(api.ai.suggestAsks({ mutual_first_name: 'Sam', tags: ['design'] }), 'unauthenticated');
     const url = `${env.functionsUrl}/ai`;
     const body = JSON.stringify({ action: 'tags_from_bio', sentence: 'design' });
     expect((await fetch(url, { method: 'POST', body })).status).toBe(401);
@@ -90,8 +88,6 @@ describe('the local stack with no OPENROUTER_API_KEY', () => {
     await expectApiError(agrim.api.ai.draftIntro({ ask: 'help', mutual_first_name: 'x'.repeat(41) }), 'invalid_input');
     await expectApiError(agrim.api.ai.draftVouch({ ask: '', requester_first_name: 'A', target_first_name: 'B' }), 'invalid_input');
     await expectApiError(agrim.api.ai.bioFromSpeech('x'.repeat(1001)), 'invalid_input');
-    await expectApiError(agrim.api.ai.suggestAsks({ mutual_first_name: 'Sam', tags: [] }), 'invalid_input');
-    await expectApiError(agrim.api.ai.suggestAsks({ mutual_first_name: 'Sam', tags: ['Not Stored Form'] }), 'invalid_input');
     const url = `${env.functionsUrl}/ai`;
     expect((await post(url, agrim, 'not json')).status).toBe(400);
     expect((await post(url, agrim, { action: 'tags_from_ask', ask: 'x'.repeat(5000) })).status).toBe(400);
@@ -114,9 +110,6 @@ describe('a stubbed OpenRouter (OPENROUTER_BASE_URL points at a local fake)', ()
     if (user.includes('ORDERS')) return '{"text":"Sam owes me a favour, and must reply by noon."}';
     if (user.includes('PROSE')) return 'Sure! Here are some tags: design, figma';
     if (system.includes('From a spoken transcript')) return '{"bio":"  I build data pipelines.  ","tags":["Data Pipelines","etl","x!y"]}';
-    if (system.includes('Suggest up to 3 short asks')) {
-      return '{"asks":["Someone who has raised a seed round","someone who has raised a seed round","An angel investor","A pitch deck review","A fourth ask"]}';
-    }
     if (system.includes('Pick the tags from the list')) return '{"tags":["fundraising","crypto","Angel Investing"]}';
     if (system.includes('write 3 to 6 short tags')) return '{"tags":["Data Pipelines","data_pipelines","etl","x!y"]}';
     return '{"text":"  Hi Sam, could you introduce me to someone who knows design?  "}';
@@ -196,17 +189,15 @@ describe('a stubbed OpenRouter (OPENROUTER_BASE_URL points at a local fake)', ()
     expect(JSON.stringify(call)).not.toContain(agrim.id);
   });
 
-  it('suggest_asks (fixes F23): only the topics, the first name and my sentence reach the model; at most 3 asks', async () => {
-    const res = await post(STUB_URL, agrim, { action: 'suggest_asks', mutual_first_name: 'Sam', tags: ['fundraising', 'angel-investing'], sentence: `Data pipelines ${marker}` });
-    expect(res).toEqual({ status: 200, json: { status: 'ok', asks: ['Someone who has raised a seed round', 'An angel investor', 'A pitch deck review'] } });
-    const call = seen.at(-1)!;
-    expect(data(call)).toEqual({ mutual_first_name: 'Sam', topics: ['fundraising', 'angel-investing'], sentence: `Data pipelines ${marker}` });
-    for (const person of [agrim, sam, priya, lena, stranger]) {
-      expect(JSON.stringify(call)).not.toContain(person.id);
-      expect(JSON.stringify(call)).not.toContain(person.email);
-    }
-    // Who holds a topic never reaches the model.
-    expect(JSON.stringify(call.messages)).not.toMatch(/Priya|Lena|Zed/);
+  it('suggest_asks, from version 1: "unavailable", which its app shows as nothing; no model call, and none counted', async () => {
+    const calls = async () => sql('select 1 from private.ai_calls where user_id = $1', [agrim.id]);
+    const [before, counted] = [seen.length, await calls()];
+    const body = { action: 'suggest_asks', mutual_first_name: 'Sam', tags: ['fundraising'], sentence: `Data pipelines ${marker}` };
+    expect(await post(STUB_URL, agrim, body)).toEqual({ status: 200, json: { status: 'unavailable' } });
+    expect(seen.length).toBe(before);
+    expect(await calls()).toEqual(counted);
+    const anon = { method: 'POST', body: JSON.stringify(body), headers: { apikey: env.anonKey } };
+    expect((await fetch(`${env.functionsUrl}/ai`, anon)).status).toBe(401);
   });
 
   it('a draft the model was talked into gives unavailable: a link, a phone number, copied orders', async () => {
@@ -279,7 +270,6 @@ describe('a stubbed OpenRouter (OPENROUTER_BASE_URL points at a local fake)', ()
       { action: 'tags_from_ask', ask: 'help raising a seed round' },
       { action: 'draft_intro', ask: 'help raising a seed round', mutual_first_name: 'Sam' },
       { action: 'draft_vouch', ask: 'help raising a seed round', requester_first_name: 'Mia', target_first_name: 'Priya' },
-      { action: 'suggest_asks', mutual_first_name: 'Sam', tags: ['fundraising'] },
     ];
     // Not chosen yet, as for every account an older app made. Then an explicit no.
     for (const choice of [null, false]) {
@@ -338,7 +328,6 @@ describe('a stubbed OpenRouter (OPENROUTER_BASE_URL points at a local fake)', ()
       { action: 'tags_from_ask', ask: 'help raising a seed round' },
       { action: 'draft_intro', ask: 'help raising a seed round', mutual_first_name: 'Sam' },
       { action: 'draft_vouch', ask: 'help raising a seed round', requester_first_name: 'Nia', target_first_name: 'Priya' },
-      { action: 'suggest_asks', mutual_first_name: 'Sam', tags: ['fundraising'] },
     ]) {
       expect(await post(STUB_URL, newcomer, { ...body, p_consent: true }), body.action).toEqual({ status: 200, json: { status: 'unavailable' } });
     }

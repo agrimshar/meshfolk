@@ -180,6 +180,8 @@ beforeAll(async () => {
 
   // Safety rows both ways, and the small records.
   await priya.api.blockUser(bo.id);
+  // (Only a stranger counts towards the limit, which is a row of its own.)
+  await priya.api.blockUser(crypto.randomUUID());
   // A message Bo sent after the block, as builds before the fixes migration stored it (hidden
   // from her). A block now refuses the send (blocks.test.ts), so the row is written as
   // postgres: such rows exist from before, and deleting her account must still handle them.
@@ -241,6 +243,7 @@ describe('what goes', () => {
       'public.reports.reporter_id', 'public.reports.reported_id', 'public.tip_dismissals.user_id',
       'private.hidden_messages.user_id', 'private.block_calls.user_id', 'private.ai_calls.user_id',
       'auth.identities.user_id', 'auth.sessions.user_id',
+      'private.block_views.viewer_id', 'private.block_views.person_id', 'public.messages.about_id',
     ]) {
       // direct_low or direct_high, whichever her id sorts into.
       const n = key === 'public.conversations.direct_low'
@@ -459,6 +462,7 @@ describe('her old token and her other devices', () => {
       get_introductions: {},
       get_kept_asks: {},
       get_link_asks: {},
+      get_messages: { p_conversation: chat.g1 },
       get_my_profile: {},
       get_network: {},
       get_next_step: {},
@@ -480,6 +484,7 @@ describe('her old token and her other devices', () => {
       pass_on_request: { p_request: req.candidates },
       redeem_qr_token: { p_token: 'x'.repeat(43) },
       remove_connection: { p_contact: someone, p_both: false },
+      report_link_ask: { p_id: id, p_reason: 'spam' },
       report_message: { p_message: 1, p_reason: 'spam' },
       report_user: { p_user: someone, p_reason: 'spam' },
       respond_to_intro: { p_request: req.candidates, p_accept: true },

@@ -23,6 +23,10 @@ begin
     return;
   end if;
 
+  if p_message is null then
+    select w.body, w.sent_at into p_message_body, p_message_sent_at
+    from private.words_to_me(p_me, p_user) w;
+  end if;
   insert into public.reports
     (reporter_id, reported_id, reason, note, message_id, message_body, message_sent_at)
   values (p_me, p_user, p_reason, p_note, p_message, p_message_body, p_message_sent_at);

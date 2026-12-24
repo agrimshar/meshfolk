@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { isRetryable, isUnexpected } from '../errors';
-import { toApiError } from './context';
+import { createContext, type MeshfolkClient, toApiError } from './context';
 
 const of = (status: number, error: { message?: string; code?: string } = {}) => toApiError(error, status);
 
@@ -38,5 +38,24 @@ describe('a failed response', () => {
     expect(isRetryable(of(0))).toBe(true);
     // The word "network" in a message says nothing about the connection.
     expect(of(400, { message: 'not in your network' }).code).toBe('refused');
+  });
+});
+
+describe('my session', () => {
+  const session = { user: { id: 'me' } };
+  const context = (getSession: () => Promise<unknown>, renewed?: () => Promise<void>) =>
+    createContext({ auth: { getSession } } as unknown as MeshfolkClient, renewed);
+
+  it('waits for a token that works; without one there is no connection for now, and nobody is signed out', async () => {
+    const order: string[] = [];
+    const read = async () => (order.push('read'), { data: { session } });
+    expect(await context(read, async () => void order.push('renewed')).myUserId()).toBe('me');
+    expect(order).toEqual(['renewed', 'read']);
+    await expect(context(read, () => Promise.reject(new Error('no token'))).session()).rejects.toMatchObject({ code: 'network' });
+    await expect(context(() => Promise.reject(new Error('locked'))).session()).rejects.toMatchObject({ code: 'network' });
+  });
+
+  it('nobody signed in is unauthenticated', async () => {
+    await expect(context(async () => ({ data: { session: null } })).session()).rejects.toMatchObject({ code: 'unauthenticated' });
   });
 });

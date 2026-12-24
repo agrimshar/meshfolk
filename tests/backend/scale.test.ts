@@ -65,22 +65,6 @@ describe('who can help', () => {
     await ada.api.sendMessage({ conversation_id: await ada.api.openDirectChat(quiet.id), body: 'Back from the lake?' });
     expect(await order()).toEqual([['Quiet', 1], ['Busy', 2]]);
   });
-
-  it('topics need a circle of five and two holders for each tag', async () => {
-    const [ada, hub] = [await createUser('Ada'), await createUser('Hub')];
-    await meet(hub, ada);
-    const far: TestUser[] = [];
-    for (const tags of [['law', 'chess'], ['law', 'tax'], ['tax'], ['tax']]) {
-      far.push(await createUser('Far', { tags }));
-      await meet(far.at(-1)!, hub);
-    }
-    expect(await ada.api.getAskTopics(hub.id)).toEqual([]);
-    await meet(await createUser('Far', { tags: ['pottery'] }), hub);
-    expect(await ada.api.getAskTopics(hub.id)).toEqual(['tax', 'law']);
-    // One of the five leaves the circle.
-    await far[3].api.removeConnection(hub.id, false);
-    expect(await ada.api.getAskTopics(hub.id)).toEqual([]);
-  });
 });
 
 describe('last activity', () => {
@@ -320,6 +304,37 @@ describe('housekeeping', () => {
   });
 });
 
+describe('"Prefer: count=planned"', () => {
+  it('the guess about my notifications does not grow with what others get', async () => {
+    const db = await scratch();
+    try {
+      const { rows: [{ me }] } = await db.query('select pg_temp.large_world(3, 3) as me');
+      const add = (user: string, rows: number) => db.query(`
+        insert into public.notifications (user_id, kind, actor_id)
+        select ${user}, 'connected', c.other from big_chats c, generate_series(1, ${rows}) where c.n = 2`);
+      await add(`'${me}'::uuid`, 300);
+      await add('gen_random_uuid()', 300);
+      await db.query('analyze public.notifications');
+      // The guess is what EXPLAIN shows, which is where PostgREST takes it from.
+      const guesses = async () => {
+        await db.query('set local role authenticated');
+        const all = [];
+        for (const where of ['', `where user_id = '${me}'`, `where user_id in ('${me}')`, "where kind = 'connected'", 'where id > 0', 'order by id desc limit 50']) {
+          const { rows: [row] } = await db.query(`explain (format json) select id from public.notifications ${where}`);
+          all.push(row['QUERY PLAN'][0].Plan['Plan Rows']);
+        }
+        await db.query('reset role');
+        return all;
+      };
+      const before = await guesses();
+      await add('gen_random_uuid()', 3000);
+      expect(await guesses()).toEqual(before);
+    } finally {
+      await db.close();
+    }
+  });
+});
+
 describe('time budgets', () => {
   // The best of three: this machine does other things too.
   async function best(db: Scratch, text: string) {
@@ -380,6 +395,42 @@ describe('time budgets', () => {
         select jsonb_path_query_array(public.get_chats(), '$[*] ? (@.kind == "intro")') as chats`);
       expect((chats as ChatListItem[]).map((c) => [c.last_message, c.unread])).toEqual(Array(3).fill([null, false]));
       expect(await best(db, 'select public.get_chats()')).toBeLessThan(400);
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('a page of a chat of 5,000 messages, and a request for everybody\'s messages', async () => {
+    const db = await scratch();
+    try {
+      const { rows: [{ me }] } = await db.query('select pg_temp.large_world(3, 3) as me');
+      const { rows: [{ chat }] } = await db.query('select id as chat from big_chats where n = 1');
+      // Mine, and 60,000 in 12,000 chats of others.
+      await db.query(`
+        insert into public.messages (conversation_id, sender_id, kind, body, created_at)
+          select '${chat}', case when s % 2 = 0 then '${me}'::uuid else c.other end, 'text', 'An ordinary message.', now() - interval '19 days' + s * interval '1 minute'
+          from generate_series(1, 5000) as s cross join big_chats c where c.n = 1;
+        insert into public.messages (conversation_id, sender_id, kind, body)
+          select o.id, c.other, 'text', 'Not mine.'
+          from (select gen_random_uuid() as id from generate_series(1, 12000)) as o cross join generate_series(1, 5) cross join big_chats c where c.n = 2;
+        analyze public.messages;
+        set local session_replication_role = origin`);
+      const { rows: [{ middle }] } = await db.query(`select id as middle from public.messages where conversation_id = '${chat}' order by id offset 2500 limit 1`);
+      const { rows: [{ page }] } = await db.query(`select public.get_messages('${chat}', ${middle}, 50) as page`);
+      expect(page).toHaveLength(50);
+      expect(page[0].id).toBeLessThan(Number(middle));
+      const direct = `select id, body from public.messages where conversation_id = '${chat}' and id < ${middle} order by id desc limit 50`;
+
+      await db.query('set local role authenticated');
+      // Both ways to plan it: PostgREST keeps its statements, and Postgres picks one of the two.
+      for (const mode of ['force_custom_plan', 'force_generic_plan']) {
+        await db.query(`set local plan_cache_mode = ${mode}`);
+        expect(await best(db, `select public.get_messages('${chat}', ${middle}, 50)`), mode).toBeLessThan(50);
+        expect(await best(db, `select public.get_messages('${chat}')`), mode).toBeLessThan(50);
+        // What 1.x does, and the same with nothing to find it by.
+        expect(await best(db, direct), mode).toBeLessThan(500);
+        expect(await best(db, 'select id from public.messages order by body limit 1000'), mode).toBeLessThan(1000);
+      }
     } finally {
       await db.close();
     }

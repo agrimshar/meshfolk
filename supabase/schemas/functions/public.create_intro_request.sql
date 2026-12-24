@@ -43,6 +43,7 @@ begin
     if exists (
       select 1 from public.intro_requests r
       where r.requester_id = v_me and r.mutual_id = p_mutual
+        and r.status not in ('accepted', 'helped')
         and r.created_at > now() - interval '12 hours'
     ) then
       raise exception 'ask_cooldown';

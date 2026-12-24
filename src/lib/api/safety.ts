@@ -1,11 +1,21 @@
-import { blockedPeople, type BlockedPerson, type ReportInput, type ReportMessageInput } from '../contract/safety.ts';
+import {
+  blockedPeople,
+  type BlockedPerson,
+  type ReportInput,
+  type ReportLinkAskInput,
+  type ReportMessageInput,
+} from '../contract/safety.ts';
 import { nothing, type Uuid } from '../contract/schema.ts';
 import { type ApiContext, unwrap } from './context.ts';
 
 /** Blocking and reporting. */
 export function safetyApi({ client }: ApiContext) {
   return {
-    /** Onboarded. Block someone, silently. They are never told. At most 10 calls per 24 hours (then rate_limited). */
+    /**
+     * Onboarded. Block someone, silently. They are never told. Anyone I know of (my network, a
+     * chat, an ask, an introduction), as many as I need; 10 strangers per 24 hours, then
+     * rate_limited. Safe to repeat.
+     */
     async blockUser(userId: Uuid): Promise<void> {
       await unwrap('block_user', nothing, client.rpc('block_user', { p_user: userId }));
     },
@@ -46,6 +56,25 @@ export function safetyApi({ client }: ApiContext) {
           p_message: input.message_id,
           p_reason: input.reason,
           p_note: input.note,
+        }),
+      );
+    },
+
+    /**
+     * Onboarded. Report the person who asked to connect through my code (LinkAsk.id, which names
+     * nobody: the server finds them), and block them too with `block`. Also after I answered.
+     * Counts with the other reports (20 per hour). Not an ask of mine, or its person is gone:
+     * not_allowed.
+     */
+    async reportLinkAsk(input: ReportLinkAskInput): Promise<void> {
+      await unwrap(
+        'report_link_ask',
+        nothing,
+        client.rpc('report_link_ask', {
+          p_id: input.id,
+          p_reason: input.reason,
+          p_note: input.note,
+          p_block: input.block,
         }),
       );
     },

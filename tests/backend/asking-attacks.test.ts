@@ -248,7 +248,7 @@ describe('live', () => {
         u.api.realtime.onNotification((n) => got.push(`${u.name} ${n.kind}`)), u.api.realtime.onMessage((m) => got.push(`${u.name} ${m.kind}`))]));
       await end(w, id);
       // Something that does arrive, to know that the line is open.
-      const mark = await createUser(`Mark${randomBytes(2).toString('hex')}`);
+      const mark = await createUser(`Mark${randomBytes(2).toString('hex').replace(/\d/g, 'x')}`);
       await meet(mark, w.agrim);
       await meet(mark, w.sam);
       for (let i = 0; i < 100 && got.length < 2; i += 1) await sleep(50);

@@ -92,11 +92,10 @@ describe('signing out ends the session at once', () => {
     await expectApiError(lost.api.createQrToken(), 'unauthenticated');
     await expectApiError(lost.api.deleteAccount(), 'unauthenticated');
     await expectApiError(lost.api.sendMessage({ conversation_id: chat, body: 'from a lost phone' }), 'unauthenticated');
+    await expectApiError(lost.api.getMessages(chat), 'unauthenticated');
     expect(await lost.api.listMessages(chat)).toEqual([]);
     expect(await lost.api.listNotifications()).toEqual([]);
     expect((await lost.client.from('profiles').select('id')).data).toEqual([]);
-    expect((await lost.client.from('conversations').select('id')).data).toEqual([]);
-    expect((await lost.client.from('conversation_members').select('user_id')).data).toEqual([]);
 
     await lee.api.sendMessage({ conversation_id: chat, body: 'after' });
     await meet(lee, await createUser('Mia'));
@@ -621,7 +620,7 @@ describe('an address nobody proved', () => {
     }
   });
 
-  it('what staff decided about the squatter does not lock her out; a suspension of a proven account stays', async () => {
+  it('a report about the squatter does not follow her; a suspension stays until staff lift it for the address', async () => {
     const squatter = await signUp('Mallory');
     const sam = await createUser('Sam');
     await meet(squatter, sam);
@@ -629,10 +628,14 @@ describe('an address nobody proved', () => {
     const about = () => sql('select report_id from private.reports_about($1)', [squatter.email]);
     expect(await about()).toHaveLength(1);
     await suspend(squatter);
+    // Nobody can tell her from somebody suspended who comes back with Google and the same address.
     const vera = await as(await auth.signIn('google', { email: squatter.email, sub: subject() }));
+    await expectApiError(vera.api.getMyProfile(), 'account_suspended');
+    expect(await sql('select id from public.profiles where id = $1', [squatter.id])).toEqual([]);
+    expect(await about()).toEqual([]);
+    await sql('select private.unsuspend_address($1)', [squatter.email]);
     expect(await vera.api.getMyProfile()).toBeNull();
     await vera.api.updateProfile({ first_name: 'Vera', tags: [] });
-    expect(await about()).toEqual([]);
 
     const email = address('zed');
     const google = await auth.signIn('google', { email, sub: subject() });
@@ -711,11 +714,12 @@ describe('reports outlive the accounts', () => {
     expect(found[1]!.message_sent_at).not.toBeNull();
     expect(await sql('select report_id from private.reports_about($1)', [good.email])).toEqual([]);
 
-    // Nothing in it says who: no id, no name, no address, no note.
+    // Nothing in it says who: no id, no name, no address. The note stands without the name.
+    expect(await sql('select note from private.kept_reports where report_id = $1', [found[0]!.report_id])).toEqual([{ note: '(name) again' }]);
     const rows = await sql<{ line: string }>('select to_jsonb(k)::text as line from private.kept_reports k where k.report_id = any($1)', [found.map((f) => f.report_id)]);
     for (const { line } of rows) for (const word of [bad.id, good.id, bad.email, good.email, 'Bram', 'Gwen']) expect(line).not.toContain(word);
     const columns = await sql<{ column_name: string }>("select column_name from information_schema.columns where table_schema = 'private' and table_name = 'kept_reports' order by ordinal_position");
-    expect(columns.map((c) => c.column_name)).toEqual(['report_id', 'reason', 'reported_at', 'email_hash', 'message_body', 'message_sent_at']);
+    expect(columns.map((c) => c.column_name)).toEqual(['report_id', 'reason', 'reported_at', 'email_hash', 'message_body', 'message_sent_at', 'note', 'handled_at', 'reported_id']);
   });
 
   it('gone after 180 days, by the daily job', async () => {

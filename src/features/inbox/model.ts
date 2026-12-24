@@ -3,8 +3,8 @@
 // The three groups of Requests: what needs my answer, what I asked, whom I introduced. What is
 // over lives in Past requests (pastModel.ts); picking people to introduce is in pickModel.ts.
 //
-// The server sorts: get_inbox() puts what needs my answer first, then waiting, accepted, closed,
-// newest activity first in each. Nothing here sorts strings.
+// The server sorts: get_inbox() puts what needs my answer first (what closes first, first), then
+// waiting, accepted, closed, newest activity first in each. Nothing here sorts strings.
 import type { ChatListItem, InboxRequest, RequestStatus } from '@/lib/api.types';
 import { OFFLINE_BANNER } from '@/lib/errors';
 import { joinNames, possessive } from '@/lib/format';

@@ -51,11 +51,12 @@ begin
   end if;
 
   -- A block between any two of the three ends every path (security requirement 3).
-  -- block_user() already closes such rows; this is the second lock on the door.
   if private.blocked_either(v_requester, v_mutual)
      or private.blocked_either(v_requester, v_me)
      or private.blocked_either(v_mutual, v_me) then
-    perform private.refuse_answer(v_me, p_request);
+    perform private.close_target(p_request, v_me, 'blocked', null, null);
+    perform set_config('response.status', '400', true);
+    return jsonb_build_object('code', 'P0001', 'message', 'not_allowed', 'hint', 'too_late', 'details', null);
   end if;
 
   v_conversation := private.open_introduction(v_mutual, v_requester, v_me, array[v_note], p_request);

@@ -12,17 +12,21 @@ declare
   v_bio text;
   v_tags text[];
   v_was text;
+  v_here boolean;
 begin
-  -- Validate input before touching anything.
+  -- Validate input before touching anything. (Cleaning a text of a million signs takes minutes.)
+  if char_length(p_first_name) > 1000 or char_length(p_bio) > 1000 then
+    raise exception 'invalid_input';
+  end if;
   if p_first_name is not null then
-    v_first_name := regexp_replace(private.trim_space(p_first_name), '[[:space:]]+', ' ', 'g');
+    v_first_name := private.clean_name(p_first_name);
     if char_length(v_first_name) not between 1 and 40 then
       raise exception 'invalid_input';
     end if;
   end if;
   if p_bio is not null then
-    v_bio := nullif(regexp_replace(private.trim_space(p_bio), '[[:space:]]+', ' ', 'g'), '');
-    if v_bio is not null and char_length(v_bio) > 120 then
+    v_bio := nullif(private.clean_text(p_bio), '');
+    if char_length(v_bio) > 120 or (v_bio is null and private.trim_space(p_bio) <> '') then
       raise exception 'invalid_input';
     end if;
   end if;
@@ -37,8 +41,21 @@ begin
   end if;
 
   select p.first_name into v_was from public.profiles p where p.id = v_me for update;
+  v_here := found;
 
-  if found then
+  if v_first_name is not null and v_first_name is distinct from v_was then
+    -- One way to write each letter: "Ａｎｎａ" and "𝐀𝐧𝐧𝐚" are Anna.
+    v_first_name := private.clean_name(normalize(translate(v_first_name, '´`', ''''''), nfkc));
+    if char_length(v_first_name) not between 1 and 40 then
+      raise exception 'invalid_input';
+    end if;
+    -- (text_not_allowed, not invalid_input: the builds that are out say the right thing for it.)
+    if not private.name_ok(v_first_name) then
+      raise exception 'text_not_allowed';
+    end if;
+  end if;
+
+  if v_here then
     if v_first_name <> v_was then
       delete from private.name_changes n
        where n.user_id = v_me and n.changed_at <= now() - interval '30 days';

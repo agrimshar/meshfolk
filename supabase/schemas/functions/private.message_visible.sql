@@ -18,12 +18,13 @@ AS $function$
            where h.message_id = p_message and h.user_id = p_viewer
          )
      and (
-           p_sender is null
-        or p_sender = p_viewer
+           p_sender is not distinct from p_viewer
         or not exists (
-             select 1 from public.blocks b
-             where (b.blocker_id = p_viewer and b.blocked_id = p_sender)
-                or (b.blocker_id = p_sender and b.blocked_id = p_viewer and p_created_at >= b.created_at)
+             select 1
+             from (select coalesce(p_sender, (select m.about_id from public.messages m where m.id = p_message)) as id) as f
+             join public.blocks b
+               on (b.blocker_id = p_viewer and b.blocked_id = f.id)
+               or (b.blocker_id = f.id and b.blocked_id = p_viewer and p_created_at >= b.created_at)
            )
          );
 $function$;

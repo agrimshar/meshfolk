@@ -51,9 +51,8 @@ export function requestsApi({ client }: ApiContext) {
     },
 
     /**
-     * Onboarded. Up to 20 tags that at least 2 of the people a met contact can introduce me to
-     * hold, most common first. [] when they are fewer than 5. Not a contact I can ask:
-     * not_allowed. For app builds up to 1.1.0: screens no longer ask this.
+     * Onboarded. Always []. For app builds up to 1.1.0, which show nothing for it: a list of what
+     * the people behind a contact share could point at one of them.
      */
     async getAskTopics(mutualId: Uuid): Promise<string[]> {
       return unwrap('get_ask_topics', tags, client.rpc('get_ask_topics', { p_mutual: mutualId }));
@@ -121,8 +120,8 @@ export function requestsApi({ client }: ApiContext) {
     /**
      * Onboarded. My open requests in every role, and finished ones for 7 days, masked for my
      * role. For the requester one without a yes finishes on day 7, or when they stop waiting.
-     * Sorted by the server (fixes F27): needs my answer, waiting, accepted, closed; newest
-     * activity first inside each group. Keep this order.
+     * Sorted by the server (fixes F27): needs my answer (what closes first, first), then waiting,
+     * accepted, closed, newest activity first inside each of these. Keep this order.
      */
     async getInbox(): Promise<InboxRequest[]> {
       return unwrap('get_inbox', inbox, client.rpc('get_inbox'));

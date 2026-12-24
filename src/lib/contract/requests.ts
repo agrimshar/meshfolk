@@ -145,7 +145,10 @@ export const askMutualStatus = object({
   mutual_id: uuid,
   /** My open request to them ("Asked"; Cancel opens it). null if none. */
   open_request_id: nullable(uuid),
-  /** "Ask again at 9:40": 12 hours after my last request to them, while that is ahead. */
+  /**
+   * "Ask again at 9:40": 12 hours after my last request to them that got no yes, while that is ahead.
+   * After an introduction or "I can help" there is no wait.
+   */
   cooldown_until: nullable(isoDateTime),
 });
 export type AskMutualStatus = Infer<typeof askMutualStatus>;

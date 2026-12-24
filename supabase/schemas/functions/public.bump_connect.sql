@@ -25,7 +25,8 @@ begin
      or (select count(*) from public.bump_pairs p
           where v_me in (p.user_a, p.user_b)
             and p.made_at > v_at - interval '30 minutes'
-            and (p.state = 'ended'
+            and not case when p.user_a = v_me then p.a_yes else p.b_yes end
+            and (p.dropped_by = v_me
               or (p.state = 'open' and p.made_at <= v_at - interval '30 seconds'))) >= 5 then
     raise exception 'rate_limited';
   end if;
@@ -48,9 +49,10 @@ begin
     end if;
   end if;
 
+  -- One that ran out stays open: it counts for whoever did not answer.
   update public.bump_pairs p
-     set state = 'ended'
-   where v_me in (p.user_a, p.user_b) and p.state = 'open';
+     set state = 'ended', dropped_by = v_me
+   where v_me in (p.user_a, p.user_b) and p.state = 'open' and p.made_at > v_at - interval '30 seconds';
 
   select b.id, b.user_id into v_other_id, v_other
   from public.bumps b
@@ -72,7 +74,7 @@ begin
 
   if v_other is null then
     insert into public.bumps (user_id, at) values (v_me, v_at);
-    return jsonb_build_object('outcome', 'waiting');
+    return private.bump_view(v_me, null);
   end if;
 
   -- One of 1,800 signs, from the strong random source, and not one that another open proposal

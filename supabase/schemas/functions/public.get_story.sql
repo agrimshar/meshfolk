@@ -21,26 +21,26 @@ begin
 
   return (
     with facts as (
-      select 'introduced_by' as kind, i.at, i.introducer as person
+      select 'introduced_by' as kind, i.at, i.introducer as person, null::text as how
       from private.introductions(v_me) i
       where i.other = p_contact
       union all
-      select 'introduced_me', i.at, i.other
+      select 'introduced_me', i.at, i.other, null
       from private.introductions(v_me) i
       join public.connections c on c.user_a = v_me and c.user_b = i.other
       where i.introducer = p_contact
       union all
       select case when row_number() over (order by m.met_at) = 1 then 'met' else 'met_again' end,
-             m.met_at, null
+             m.met_at, null, m.how
       from public.meetings m
       where m.user_low = least(v_me, p_contact) and m.user_high = greatest(v_me, p_contact)
     ),
     -- How we got connected is always told, also when who introduced us deleted their account and
     -- the request went with it.
     told as (
-      select f.kind, f.at, f.person from facts f
+      select f.kind, f.at, f.person, f.how from facts f
       union all
-      select b.kind, v_since, null
+      select b.kind, v_since, null, null
       from (values (case v_kind when 'met' then 'met' else 'introduced_by' end)) as b (kind)
       where not exists (select 1 from facts f where f.kind = b.kind)
     )
@@ -48,7 +48,8 @@ begin
              jsonb_build_object(
                'kind', t.kind,
                'at', t.at,
-               'person', case when c.user_b is not null then private.person(c.user_b) end)
+               'person', case when c.user_b is not null then private.person(c.user_b) end,
+               'how', t.how)
              order by t.at, t.kind, t.person)
     from told t
     left join public.connections c on c.user_a = v_me and c.user_b = t.person

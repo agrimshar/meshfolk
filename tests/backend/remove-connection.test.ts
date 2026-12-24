@@ -1,6 +1,6 @@
 // Remove from network (fixes F20), one way and both ways, and what rests on the same "met both
-// ways" rule: the suggested-ask topics (F23), the vouch (F20, F26) and the tag list the `ai`
-// Edge Function picks from (ai_network_tags).
+// ways" rule: the vouch (F20, F26) and the tag list the `ai` Edge Function picks from
+// (ai_network_tags).
 // Agrim removes Sam. Sam's other contacts: Priya, Dev. Agrim's other contact: Leo.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { env } from './helpers/env.ts';
@@ -36,14 +36,15 @@ async function rows() {
   );
 }
 
-async function lastNotification(): Promise<number> {
-  const [{ last }] = await sql<{ last: string }>('select coalesce(max(id), 0) as last from public.notifications');
-  return Number(last);
+/** Now, for the database. The ids of two people cannot be compared, the times can. */
+async function lastNotification(): Promise<string> {
+  const [{ last }] = await sql<{ last: string }>('select clock_timestamp()::text as last');
+  return last;
 }
 
-async function notificationsSince(last: number) {
+async function notificationsSince(last: string) {
   return sql<{ user_id: string; kind: string; request_id: string | null }>(
-    'select user_id, kind, request_id from public.notifications where id > $1 order by id',
+    'select user_id, kind, request_id from public.notifications where created_at > $1 order by created_at, id',
     [last],
   );
 }
@@ -69,7 +70,6 @@ describe('one way', () => {
     await agrim.api.removeConnection(sam.id, false);
     await expectApiError(agrim.api.createIntroRequest({ mutual_id: sam.id, message: 'hi' }), 'not_allowed');
     await expectApiError(sam.api.createIntroRequest({ mutual_id: agrim.id, message: 'hi' }), 'not_allowed');
-    await expectApiError(sam.api.getAskTopics(agrim.id), 'not_allowed');
     expect((await sam.api.searchNetwork({ tags: ['hackathons'] })).through).toEqual([]);
     expect((await agrim.api.searchNetwork({ tags: ['fundraising'] })).through).toEqual([]);
     // Sam still finds Agrim himself (his row is still there).
@@ -176,46 +176,6 @@ describe('requests across the removed link', () => {
     await expectApiError(agrim.api.removeConnection(agrim.id, false), 'not_allowed');
     await agrim.api.removeConnection(sam.id, true);
     await expectApiError(agrim.api.removeConnection(sam.id, true), 'not_allowed');
-  });
-});
-
-describe('suggested-ask topics (fixes F23)', () => {
-  // With Priya and Dev, Sam's circle for Agrim is five people: fundraising 2, startups 3,
-  // mobile 2, backend 2, and one tag that one person holds.
-  beforeEach(async () => {
-    for (const tags of [['startups', 'mobile'], ['startups', 'mobile', 'pottery'], ['backend']]) {
-      await meet(await createUser('Kai', { tags }), sam);
-    }
-  });
-
-  it('the tags of the people Sam can introduce me to, most widely held first; never one that a single person holds', async () => {
-    expect(await agrim.api.getAskTopics(sam.id)).toEqual(['startups', 'backend', 'fundraising', 'mobile']);
-  });
-
-  it('leaves out me, people I already know, and people blocked either way with me; fewer than five say nothing', async () => {
-    await meet(dev, agrim);
-    expect(await agrim.api.getAskTopics(sam.id)).toEqual([]);
-    const lea = await createUser('Lea', { tags: ['mobile', 'fundraising'] });
-    await meet(lea, sam);
-    expect(await agrim.api.getAskTopics(sam.id)).toEqual(['mobile', 'startups', 'fundraising']);
-    await lea.api.blockUser(agrim.id);
-    expect(await agrim.api.getAskTopics(sam.id)).toEqual([]);
-  });
-
-  it('only for a mutual met both ways and not blocked', async () => {
-    await expectApiError(agrim.api.getAskTopics(stranger.id), 'not_allowed');
-    await expectApiError(agrim.api.getAskTopics(uuid()), 'not_allowed');
-    await expectApiError(agrim.api.getAskTopics(agrim.id), 'not_allowed');
-    await sam.api.removeConnection(agrim.id, false);
-    await expectApiError(agrim.api.getAskTopics(sam.id), 'not_allowed');
-  });
-
-  it("counts only the mutual's contacts met both ways: one who removed Sam is left out (F20)", async () => {
-    await meet(await createUser('Lea', { tags: ['mobile'] }), sam);
-    expect(await agrim.api.getAskTopics(sam.id)).toEqual(['mobile', 'startups', 'backend', 'fundraising']);
-    await priya.api.removeConnection(sam.id, false);
-    // Sam still has his row to Priya, but she no longer counts: only Dev holds "fundraising" now.
-    expect(await agrim.api.getAskTopics(sam.id)).toEqual(['mobile', 'backend', 'startups']);
   });
 });
 

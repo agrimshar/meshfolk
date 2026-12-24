@@ -285,7 +285,7 @@ describe('what a phone gets', () => {
     });
 
     const request = await ask(agrim, sam);
-    expect(await received(sam.token)).toEqual([push(sam.token, 'intro_request', 'Someone asks you for an introduction', '/inbox')]);
+    expect(await received(sam.token)).toEqual([push(sam.token, 'intro_request', 'Someone you met asks for your help', '/inbox')]);
 
     await sam.api.submitVouch({ request_id: request, targets: [{ target_id: priya.id, note: `A good one, ${MARK}` }] });
     expect(await received(priya.token)).toEqual([push(priya.token, 'intro_vouched', 'Someone you met would like to introduce you', '/inbox')]);
@@ -297,7 +297,7 @@ describe('what a phone gets', () => {
     // The chat's system line and the note that starts it are no pushes of their own.
     expect(expo.accepted.slice(accepted).sort((a, b) => a.to.localeCompare(b.to))).toEqual(
       [
-        push(agrim.token, 'intro_accepted', 'An introduction was accepted', path),
+        push(agrim.token, 'intro_accepted', 'Your introduction is open', path),
         push(sam.token, 'intro_opened', 'Someone said yes to your introduction', path),
       ].sort((a, b) => a.to.localeCompare(b.to)));
 

@@ -6,5 +6,9 @@ CREATE OR REPLACE FUNCTION private.unsuspend_user(p_user uuid)
  SECURITY DEFINER
  SET search_path TO ''
 AS $function$
-  delete from private.suspensions s where s.user_id = p_user;
+  with lifted as (
+    delete from private.suspensions s
+     where s.case_id = (select o.case_id from private.suspensions o where o.user_id = p_user)
+    returning s.case_id)
+  delete from private.suspended_ways w where w.case_id in (select l.case_id from lifted l);
 $function$;

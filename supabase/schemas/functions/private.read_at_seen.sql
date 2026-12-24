@@ -6,9 +6,11 @@ CREATE OR REPLACE FUNCTION private.read_at_seen(p_conversation uuid, p_viewer uu
  STABLE SECURITY DEFINER
  SET search_path TO ''
 AS $function$
-  with frozen as (
-    select case when p_read_at is not null
-                then least(p_read_at, private.block_started(p_viewer, p_member)) end as read_at
+  with seen as (
+    select case when v.viewer_id is null then p_read_at
+                else (v.read_at ->> p_conversation::text)::timestamptz end as read_at
+    from (values (1)) as one
+    left join private.block_views v on v.viewer_id = p_viewer and v.person_id = p_member
   ),
   first_unreached as (
     -- My first message after the newest one of mine that reached p_member.
@@ -30,10 +32,10 @@ AS $function$
     limit 1
   )
   select case
-           when u.created_at is not null and f.read_at >= u.created_at
+           when u.created_at is not null and s.read_at >= u.created_at
              then case when u.read_at < u.created_at then u.read_at end
-           else f.read_at
+           else s.read_at
          end
-  from frozen f
+  from seen s
   left join first_unreached u on true;
 $function$;

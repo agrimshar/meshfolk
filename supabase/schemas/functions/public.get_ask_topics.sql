@@ -6,36 +6,8 @@ CREATE OR REPLACE FUNCTION public.get_ask_topics(p_mutual uuid)
  STABLE SECURITY DEFINER
  SET search_path TO ''
 AS $function$
-declare
-  v_me uuid := private.require_profile();
-  v_connectors uuid[];
-  v_left_out uuid[];
 begin
-  select r.connectors, r.left_out into v_connectors, v_left_out from private.reach(v_me) r;
-  if p_mutual is null or p_mutual <> all (v_connectors) then
-    raise exception 'not_allowed';
-  end if;
-
-  return coalesce((
-    with people as materialized (
-      select c.user_b as id
-      from public.connections c
-      join public.connections r on r.user_a = c.user_b and r.user_b = c.user_a and r.kind = 'met'
-      where c.user_a = p_mutual and c.kind = 'met' and c.user_b <> all (v_left_out)
-    ),
-    top as (
-      select u.tag, count(*) as holders
-      from people pe
-      join public.profiles p on p.id = pe.id
-      cross join lateral unnest(p.tags) as u(tag)
-      group by u.tag
-      having count(*) >= 2
-      order by count(*) desc, u.tag
-      limit 20
-    )
-    select jsonb_agg(x.tag order by x.holders desc, x.tag)
-    from top x
-    where (select count(*) from people) >= 5
-  ), '[]'::jsonb);
+  perform private.require_profile();
+  return '[]'::jsonb;
 end;
 $function$;

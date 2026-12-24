@@ -8,26 +8,38 @@ CREATE OR REPLACE FUNCTION public.mark_read(p_conversation uuid)
 AS $function$
 declare
   v_me uuid := private.require_profile();
+  v_from timestamptz;
 begin
-  update public.conversation_members cm
-     set read_at = now()
-   where cm.conversation_id = p_conversation
-     and cm.user_id = v_me
-     and cm.left_at is null;
-
+  select greatest(cm.read_at, cm.hidden_before, '-infinity'::timestamptz) into v_from
+  from public.conversation_members cm
+  where cm.conversation_id = p_conversation
+    and cm.user_id = v_me
+    and cm.left_at is null
+  for no key update;
   if not found then
     raise exception 'not_allowed';
   end if;
 
-  perform realtime.send(
-            jsonb_build_object('conversation_id', p_conversation),
-            'read',
-            'conversation:' || p_conversation::text || ':' || cm.user_id::text,
-            true)
-     from public.conversation_members cm
-    where cm.conversation_id = p_conversation
-      and cm.user_id <> v_me
-      and cm.left_at is null
-      and private.can_reach(p_conversation, v_me, cm.user_id);
+  update public.conversation_members cm
+     set read_at = now()
+   where cm.conversation_id = p_conversation and cm.user_id = v_me;
+
+  if exists (
+    select 1
+    from (
+      select m.id, m.conversation_id, m.sender_id, m.created_at
+      from public.messages m
+      where m.conversation_id = p_conversation
+        and m.created_at > v_from
+        and (m.sender_id is distinct from v_me or m.kind = 'intro')
+        and not exists (select 1 from private.hidden_messages h
+                        where h.message_id = m.id and h.user_id = v_me)
+      offset 0
+    ) as m
+    where private.message_visible(v_me, m.id, m.conversation_id, m.sender_id, m.created_at)
+  ) then
+    perform private.send_to_chat(p_conversation, v_me, 'read',
+                                 jsonb_build_object('conversation_id', p_conversation));
+  end if;
 end;
 $function$;

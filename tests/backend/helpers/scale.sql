@@ -31,7 +31,7 @@ $$;
 
 create function pg_temp.reference_search(p_me uuid, p_tags text[], p_text text) returns jsonb language sql stable as $$
   with ask as materialized (
-    select private.normalize_tags(coalesce(p_tags, '{}')) as wanted, private.ask_lexemes(p_text) as lexemes
+    select private.normalize_tags(coalesce(p_tags, '{}')) as wanted, private.search_lexemes(p_text) as lexemes
   ),
   direct as materialized (
     select p.id, c.kind, private.tag_hits(p.tags, ask.wanted, ask.lexemes) as hits,
@@ -48,7 +48,7 @@ create function pg_temp.reference_search(p_me uuid, p_tags text[], p_text text) 
       and private.met_both(p_me, c1.user_b)
       and private.met_both(c1.user_b, c2.user_b)
       and not private.blocked_either(p_me, c1.user_b)
-      and not private.blocked_either(p_me, c2.user_b)
+      and not exists (select 1 from public.blocks b where b.blocker_id = p_me and b.blocked_id = c2.user_b)
       and not private.connected_either(p_me, c2.user_b)
   )
   select jsonb_build_object(

@@ -40,7 +40,6 @@ begin
     from public.intro_targets t
     join public.intro_requests r on r.id = t.request_id
     where t.target_id = v_me and t.status = 'pending' and r.created_at > now() - private.request_ttl()
-      and not private.blocked_either(v_me, r.requester_id)
     union all
     select 'answer_offer', i.id, i.introducer_id, null, i.created_at + private.request_ttl()
     from public.introduction_sides s
@@ -88,7 +87,10 @@ begin
     from public.kept_ask_finds f
     where f.owner_id = v_me
       and f.told_at > now() - interval '14 days'
-      and private.step_person(v_me, f.contact_id) is not null
+      -- As private.step_person(), without looking up a name: there can be thousands of these.
+      and exists (select 1 from public.connections c where c.user_a = v_me and c.user_b = f.contact_id)
+      and not private.blocked_either(v_me, f.contact_id)
+      and not private.is_suspended(f.contact_id)
       and not private.asked_lately(v_me, f.contact_id)
       and not exists (
         select 1 from public.intro_requests r
@@ -170,6 +172,20 @@ begin
       select 1 from public.step_dismissals d
       where d.user_id = v_me and d.kind = 'thanks' and d.ref = t.item ->> 'conversation_id')
   order by t.ord
+  limit 1;
+  if v_step is not null then return v_step; end if;
+
+  select jsonb_build_object('kind', 'ask_closed', 'ref', c.id, 'message', c.message, 'tags', to_jsonb(c.tags))
+    into v_step
+  from private.closed_asks(v_me) c
+  where not exists (
+      select 1 from public.intro_requests r
+      where r.requester_id = v_me and r.created_at >= c.created_at + private.request_ttl())
+    and not exists (select 1 from public.kept_asks k where k.user_id = v_me and k.message = c.message)
+    and not exists (
+      select 1 from public.step_dismissals d
+      where d.user_id = v_me and d.kind = 'ask_closed' and d.ref = c.id::text)
+  order by c.created_at desc, c.id
   limit 1;
   return v_step;
 end;

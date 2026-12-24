@@ -31,9 +31,8 @@ begin
      set redeemed_at = now()
    where t.token_hash = v_hash
      and t.redeemed_at is null
-     and t.expires_at > now()
+     and t.created_at > now() - interval '3 minutes'
      and t.user_id is distinct from v_me
-     and not private.blocked_either(t.user_id, v_me)
   returning t.user_id into v_owner;
 
   if v_owner is null then

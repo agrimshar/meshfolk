@@ -2,7 +2,7 @@
 //
 // Every run starts by deleting every request, introduction, chat, connection, notification, block, report and
 // QR code of all the world's accounts (also those an earlier --demo run made), and their counts
-// for the block and AI limits (private.block_calls, private.ai_calls), then builds its mode from
+// for the block, AI and search limits (private.block_calls, ai_calls, search_counts), then builds its mode from
 // there. Account ids stay the same.
 // The guided tour (fixes F17): every mode marks it done for every account of the world
 // (mark_tour_done), so it never covers a screen or an e2e run. --tour clears it instead
@@ -229,6 +229,7 @@ await db.query('delete from public.reports where reporter_id = any($1) or report
 await db.query('delete from public.qr_tokens where user_id = any($1)', [worldIds]);
 await db.query('delete from private.block_calls where user_id = any($1)', [worldIds]);
 await db.query('delete from private.ai_calls where user_id = any($1)', [worldIds]);
+await db.query('delete from private.search_counts where user_id = any($1)', [worldIds]);
 await db.query('delete from private.ask_limit_exempt where user_id = any($1)', [worldIds]);
 if (!limits) {
   await db.query('insert into private.ask_limit_exempt (user_id) select unnest($1::uuid[])', [Object.values(acc).map((a) => a.id)]);

@@ -349,11 +349,11 @@ describe('the clock', () => {
     await expectApiError(priya.api.passOnRequest(uuid()), 'not_allowed');
   });
 
+  // Except a block by the asker: nothing shows it before a yes (people-safety.test.ts).
   it('a target learns at once when it ended, never why', async () => {
     const seen = new Set<string>();
     const ends: ((w: World, id: string) => Promise<unknown>)[] = [
       (w, id) => w.agrim.api.cancelIntroRequest(id),
-      (w) => w.agrim.api.blockUser(w.priya.id),
       (w) => w.agrim.api.blockUser(w.sam.id),
       (w) => w.sam.api.blockUser(w.agrim.id),
       (w) => w.sam.api.removeConnection(w.priya.id, false),
@@ -737,7 +737,7 @@ describe('at the same moment', () => {
     expect((await item(sam, request))?.targets).toHaveLength(2);
   });
 
-  it('a vouch and a block between the two people: nothing is left waiting across a block', async () => {
+  it('a vouch and a block between the two people: nobody meets across a block', async () => {
     for (let i = 0; i < 8; i += 1) {
       const { agrim, sam, priya } = await world();
       const request = await ask(agrim, sam);
@@ -745,8 +745,11 @@ describe('at the same moment', () => {
       const other = i % 2 ? priya : agrim;
       expect(await settle(vouch(sam, request, priya), blocker.api.blockUser(other.id))).toEqual(['ok', 'ok']);
       const [{ status: kept }] = await sql<{ status: string }>('select status from public.intro_targets where request_id = $1', [request]);
-      expect(['held', 'closed']).toContain(kept);
+      // A block by the one who asked shows nowhere, so the card may stand; a yes leads nowhere.
+      expect(blocker === agrim ? ['held', 'pending'] : ['held', 'closed']).toContain(kept);
       expect(await status(sam, request)).toBe('waiting');
+      await expect(priya.api.respondToIntro(request, true)).rejects.toMatchObject({ code: expect.stringMatching(/^(not_allowed|too_late)$/) });
+      expect(await agrim.api.getChats()).toEqual([]);
     }
   });
 

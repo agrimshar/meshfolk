@@ -52,16 +52,17 @@ async function askThroughLink(asker: TestUser, owner: TestUser): Promise<string>
   return claim;
 }
 
-async function kinds(user: TestUser, after = 0) {
+async function kinds(user: TestUser, after = '-infinity') {
   return sql<{ kind: string; actor_id: string | null; request_id: string | null; conversation_id: string | null }>(
-    'select kind, actor_id, request_id, conversation_id from public.notifications where user_id = $1 and id > $2 order by id',
+    'select kind, actor_id, request_id, conversation_id from public.notifications where user_id = $1 and created_at > $2 order by id',
     [user.id, after],
   );
 }
 
-async function lastNotification(): Promise<number> {
-  const [row] = await sql<{ last: string }>('select coalesce(max(id), 0) as last from public.notifications');
-  return Number(row!.last);
+/** Now, for the database. The ids of two people cannot be compared, the times can. */
+async function lastNotification(): Promise<string> {
+  const [row] = await sql<{ last: string }>('select clock_timestamp()::text as last');
+  return row!.last;
 }
 
 async function pair(a: TestUser, b: TestUser) {
@@ -124,29 +125,38 @@ describe('claim_qr_token', () => {
     expect(await ask(newcomer, claim)).toEqual({ status: 'asked' });
   });
 
-  it('my own code, a dead code, a blocked pair and nonsense: the one not_allowed', async () => {
+  it('my own code, a dead code and nonsense: the one not_allowed', async () => {
     const own = await agrim.api.createQrToken();
     await expect(claimToken(agrim, own.token)).rejects.toThrow(/^not_allowed$/);
 
     const old = await sam.api.createQrToken();
     await sql(
-      `update public.qr_tokens set created_at = now() - interval '2 minutes', expires_at = now() - interval '1 minute'
+      `update public.qr_tokens set created_at = now() - interval '4 minutes', expires_at = now() - interval '3 minutes'
         where user_id = $1`, [sam.id]);
     await expect(claimToken(anon, old.token)).rejects.toThrow(/^not_allowed$/);
 
     const zara = await createUser('Zara');
     const code = await zara.api.createQrToken();
-    await zara.api.blockUser(sam.id);
-    await agrim.api.blockUser(zara.id);
-    await expect(claimToken(sam, code.token)).rejects.toThrow(/^not_allowed$/);
-    await expect(claimToken(agrim, code.token)).rejects.toThrow(/^not_allowed$/);
-
+    await expect(claimToken(zara, code.token)).rejects.toThrow(/^not_allowed$/);
     for (const bad of ['', 'x', 'A'.repeat(43), 'x'.repeat(5000), null]) {
       await expect(rpc(anon, 'claim_qr_token', { p_token: bad })).rejects.toThrow(/^not_allowed$/);
     }
     // None of them used a code up or told anyone: her code still works.
     expect(await kinds(zara)).toEqual([]);
     expect((await claimToken(anon, code.token)).claim).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('a block, whoever made it, is not told: the same claim as for anybody', async () => {
+    const zara = await createUser('Zara');
+    await zara.api.blockUser(sam.id);
+    await agrim.api.blockUser(zara.id);
+    for (const caller of [sam, agrim]) {
+      const { token } = await zara.api.createQrToken();
+      const { claim } = await claimToken(caller, token);
+      expect(await ask(caller, claim)).toEqual({ status: 'asked' });
+    }
+    expect(await asksFor(zara)).toEqual([]);
+    expect(await kinds(zara)).toEqual([{ kind: 'code_held', ...NOTHING }, { kind: 'code_held', ...NOTHING }]);
   });
 
   it('cleans up: claims nobody used and asks older than 7 days are deleted', async () => {

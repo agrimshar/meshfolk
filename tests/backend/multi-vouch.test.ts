@@ -49,14 +49,15 @@ async function item(user: TestUser, id: string): Promise<InboxRequest | undefine
   return (await user.api.getInbox()).find((r) => r.id === id);
 }
 
-async function lastNotification(): Promise<number> {
-  const [{ last }] = await sql<{ last: string }>('select coalesce(max(id), 0) as last from public.notifications');
-  return Number(last);
+/** Now, for the database. The ids of two people cannot be compared, the times can. */
+async function lastNotification(): Promise<string> {
+  const [{ last }] = await sql<{ last: string }>('select clock_timestamp()::text as last');
+  return last;
 }
 
-async function notificationsSince(last: number) {
+async function notificationsSince(last: string) {
   return sql<{ user_id: string; kind: string; request_id: string | null; actor_id: string | null; conversation_id: string | null }>(
-    'select user_id, kind, request_id, actor_id, conversation_id from public.notifications where id > $1 order by id',
+    'select user_id, kind, request_id, actor_id, conversation_id from public.notifications where created_at > $1 order by created_at, id',
     [last],
   );
 }
@@ -293,7 +294,7 @@ describe('cancel (fixes F25)', () => {
 });
 
 describe("the requester's own block of a picked person (security review p2), per person", () => {
-  it('that introduction closes for the target only; the requester and the mutual read Waiting, then the accept', async () => {
+  it('shows nowhere: the requester and the mutual read Waiting, then the accept; the target can still answer', async () => {
     const id = await ask();
     await vouch(id, [priya, dev]);
     const before = shape((await item(agrim, id))!);
@@ -305,11 +306,9 @@ describe("the requester's own block of a picked person (security review p2), per
       [priya.id, 'waiting'],
       [dev.id, 'waiting'],
     ]);
-    // Priya reads it like a cancel: Closed, and the same id-only intro_closed.
-    expect(await item(priya, id)).toMatchObject({ status: 'closed', outcome: null });
-    expect(await notificationsSince(last)).toEqual([
-      { user_id: priya.id, kind: 'intro_closed', request_id: id, actor_id: null, conversation_id: null },
-    ]);
+    // Nor to Priya: a card that closes by itself would say it. (Her yes: people-safety.test.ts.)
+    expect(await item(priya, id)).toMatchObject({ status: 'needs_answer', outcome: null });
+    expect(await notificationsSince(last)).toEqual([]);
     // Asking limits and cancel see it as open too (they use the same rule).
     expect((await agrim.api.getAskStatus()).mutuals.find((m) => m.mutual_id === sam.id)?.open_request_id).toBe(id);
 
@@ -325,10 +324,12 @@ describe("the requester's own block of a picked person (security review p2), per
     await dev.api.respondToIntro(id, false);
     expect((await item(sam, id))?.status).toBe('waiting');
     expect((await item(agrim, id))?.status).toBe('waiting');
-    // A cancel ends it for Agrim: nobody else is told anything.
+    // A cancel ends it, and for Priya it ends then, as for anybody who has not answered.
     const last = await lastNotification();
     await agrim.api.cancelIntroRequest(id);
-    expect(await notificationsSince(last)).toEqual([]);
+    expect(await notificationsSince(last)).toEqual([
+      { user_id: priya.id, kind: 'intro_closed', request_id: id, actor_id: null, conversation_id: null },
+    ]);
     expect((await item(agrim, id))?.status).toBe('closed');
   });
 });

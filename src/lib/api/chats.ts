@@ -65,7 +65,23 @@ export function chatsApi({ client, myUserId }: ApiContext) {
       await unwrap('delete_conversation', nothing, client.rpc('delete_conversation', { p_conversation: conversationId }));
     },
 
-    /** A member. Messages newest first (for an inverted list). (Direct read.) */
+    /**
+     * A member. A page of the chat, newest message first; fewer than `limit` means there are no
+     * older ones. As fast in a chat of 5,000 as in one of 5. Others: not_allowed.
+     */
+    async getMessages(conversationId: Uuid, options: ListMessagesOptions = {}): Promise<Message[]> {
+      return unwrap(
+        'get_messages',
+        messages,
+        client.rpc('get_messages', {
+          p_conversation: conversationId,
+          p_before: options.before_id,
+          p_limit: clampLimit(options.limit),
+        }),
+      );
+    },
+
+    /** The same by a direct read, as 1.x does it: slower in a long chat, and [] for others. */
     async listMessages(conversationId: Uuid, options: ListMessagesOptions = {}): Promise<Message[]> {
       let query = client
         .from('messages')

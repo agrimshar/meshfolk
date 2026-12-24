@@ -62,7 +62,7 @@ export const storyCopy = {
 
 /** What stands in the story until the server answers, so nothing under it moves: how we got connected, from the network list. */
 export function storyFromContact(c: Pick<NetworkContact, 'kind' | 'connected_at'>): StoryFact[] {
-  return [{ kind: c.kind === 'met' ? 'met' : 'introduced_by', at: c.connected_at, person: null }];
+  return [{ kind: c.kind === 'met' ? 'met' : 'introduced_by', at: c.connected_at, person: null, how: null }];
 }
 
 function dayWord(at: DateInput, now: Date): string {

@@ -16,6 +16,8 @@ const IDLE_MS = 3000;
 /** Realtime not up yet (e.g. after a stack restart): join again this often, up to a minute. */
 const JOIN_AGAIN_MS = 10000;
 const JOIN_TRIES = 6;
+/** The members' read times are fetched at most this often, however many "read" come in. */
+const READ_EVERY_MS = 3000;
 
 /** `stored`: the server's messages, newest first. A message from somebody hides their dots at once. */
 export function useTyping(conversationId: string, isMember: boolean, stored: readonly Message[]) {
@@ -38,6 +40,15 @@ export function useTyping(conversationId: string, isMember: boolean, stored: rea
     if (!isMember) return undefined;
     let closed = false;
     let again: ReturnType<typeof setTimeout> | null = null;
+    let reading: ReturnType<typeof setTimeout> | null = null;
+    let lastRead = 0;
+    const onRead = () => {
+      reading ??= setTimeout(() => {
+        reading = null;
+        lastRead = Date.now();
+        void client.invalidateQueries({ queryKey: queryKeys.conversation(conversationId) });
+      }, Math.max(0, lastRead + READ_EVERY_MS - Date.now()));
+    };
     const join = (attempt: number) => {
       if (closed) return;
       api.realtime
@@ -47,7 +58,7 @@ export function useTyping(conversationId: string, isMember: boolean, stored: rea
             if (hide.current) clearTimeout(hide.current);
             if (ids.length > 0) hide.current = setTimeout(() => setState({ ids: [], since: 0 }), SHOWN_MS);
           },
-          onRead: () => void client.invalidateQueries({ queryKey: queryKeys.conversation(conversationId) }),
+          onRead,
         })
         .then((c) => {
           if (closed) void c.leave().catch(() => undefined);
@@ -61,6 +72,7 @@ export function useTyping(conversationId: string, isMember: boolean, stored: rea
     return () => {
       closed = true;
       if (again) clearTimeout(again);
+      if (reading) clearTimeout(reading);
       if (hide.current) clearTimeout(hide.current);
       const c = channel.current;
       channel.current = null;

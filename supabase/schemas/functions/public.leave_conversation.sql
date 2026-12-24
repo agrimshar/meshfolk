@@ -25,7 +25,7 @@ begin
     raise exception 'not_allowed';
   end if;
 
-  insert into public.messages (conversation_id, sender_id, kind, body)
-  values (p_conversation, null, 'system', v_name || ' left');
+  insert into public.messages (conversation_id, sender_id, kind, body, about_id)
+  values (p_conversation, null, 'system', v_name || ' left', v_me);
 end;
 $function$;

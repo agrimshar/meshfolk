@@ -359,20 +359,21 @@ describe('Backend checks from the handoff', () => {
     await expectApiError(theo.api.createIntroRequest({ mutual_id: zara.id, message: 'Hi' }), 'not_allowed');
     await expectApiError(theo.api.createIntroRequest({ mutual_id: stranger.id, message: 'Hi' }), 'not_allowed');
 
-    // Find: not in search, network or profile; not even as a second hop count through Omar.
+    // Find: not in search, network or profile. Behind Omar she still counts, as after a removal: a
+    // count that drops would tell of the block.
     await meet(omar, theo);
     expect(await theo.api.searchNetwork({ text: 'legal incorporation' })).toEqual({
       tags: ['legal'],
       direct: [expect.objectContaining({ id: omar.id })],
-      through: [],
+      through: [{ mutual: expect.objectContaining({ id: omar.id }), count: 1 }],
     });
     expect((await theo.api.getNetwork()).map((c) => c.id)).not.toContain(zara.id);
     await expectApiError(theo.api.getProfile(zara.id), 'not_allowed');
 
-    // Scan: refused like an expired code, and the code is not used up.
+    // Scan: refused like a used code, and from then on it is one.
     const code = await zara.api.createQrToken();
     await expectApiError(theo.api.redeemQrToken(code.token), 'not_allowed');
-    await expect(stranger.api.redeemQrToken(code.token)).resolves.toMatchObject({ contact: { id: zara.id } });
+    await expectApiError(stranger.api.redeemQrToken(code.token), 'not_allowed');
 
     // No sign: no notification of any kind, and Theo's view of the old chat is unchanged.
     await sleep(200);

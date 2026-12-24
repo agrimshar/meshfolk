@@ -21,8 +21,7 @@ export type AiAction =
   | 'tags_from_ask'
   | 'draft_intro'
   | 'draft_vouch'
-  | 'bio_from_speech'
-  | 'suggest_asks';
+  | 'bio_from_speech';
 
 export const LIMITS = {
   /**
@@ -44,11 +43,6 @@ export const LIMITS = {
   draftVouch: 300,
   /** bio_from_speech: what the phone or browser heard (fixes F5). */
   transcript: 1000,
-  /** suggest_asks: the tags get_ask_topics gave (fixes F23). */
-  topicsMax: 20,
-  /** suggest_asks: one ask, as a chip shows it. */
-  suggestedAsk: 60,
-  suggestedAsksMax: 3,
 } as const;
 
 /** Handoff AI rule 5. */
@@ -61,14 +55,20 @@ export type AiRequest =
   | { action: 'tags_from_ask'; ask: string }
   | { action: 'draft_intro'; ask: string; mutual_first_name: string }
   | { action: 'draft_vouch'; ask: string; requester_first_name: string; target_first_name: string }
-  | { action: 'bio_from_speech'; transcript: string }
-  | { action: 'suggest_asks'; mutual_first_name: string; tags: string[]; sentence: string | null };
+  | { action: 'bio_from_speech'; transcript: string };
+
+/**
+ * Asks of version 1 for a list of suggested asks, which is gone. Its app takes "unavailable" as
+ * nothing to show; an error would be new to it. What it sends is not read, and no model is called.
+ */
+export interface GoneRequest {
+  action: 'suggest_asks';
+}
 
 export type AiResponse =
   | { status: 'ok'; tags: string[] }
   | { status: 'ok'; text: string }
   | { status: 'ok'; bio: string; tags: string[] }
-  | { status: 'ok'; asks: string[] }
   | { status: 'unavailable' };
 
 export interface ModelConfig {
@@ -116,20 +116,6 @@ function cleanText(value: unknown, max: number): string | null {
 }
 
 /**
- * suggest_asks' tags: 1 to `max` different tags, each already in stored form (they come from
- * get_ask_topics). Anything else is invalid input, not something to repair.
- */
-function parseStoredTags(value: unknown, max: number): string[] | null {
-  if (!Array.isArray(value) || value.length < 1 || value.length > max) return null;
-  const out: string[] = [];
-  for (const item of value) {
-    if (typeof item !== 'string' || normalizeTag(item) !== item || out.includes(item)) return null;
-    out.push(item);
-  }
-  return out;
-}
-
-/**
  * "p_consent": true in the request body: the person said yes to AI during onboarding, before
  * their profile (which keeps the choice afterwards) exists. Only the two onboarding actions
  * use it, and only ai_allow_call decides what it is worth.
@@ -139,7 +125,7 @@ export function consentGiven(body: unknown): boolean {
 }
 
 /** The request body, checked against the limits. null means invalid_input. */
-export function parseRequest(body: unknown): AiRequest | null {
+export function parseRequest(body: unknown): AiRequest | GoneRequest | null {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return null;
   const b = body as Record<string, unknown>;
   switch (b.action) {
@@ -168,20 +154,8 @@ export function parseRequest(body: unknown): AiRequest | null {
       const transcript = cleanText(b.transcript, LIMITS.transcript);
       return transcript ? { action: 'bio_from_speech', transcript } : null;
     }
-    case 'suggest_asks': {
-      const mutual = cleanText(b.mutual_first_name, LIMITS.firstName);
-      const tags = parseStoredTags(b.tags, LIMITS.topicsMax);
-      // The sentence is optional: missing, null or blank means none.
-      let sentence: string | null = null;
-      if (b.sentence !== undefined && b.sentence !== null) {
-        if (typeof b.sentence !== 'string') return null;
-        if (b.sentence.trim() !== '') {
-          sentence = cleanText(b.sentence, LIMITS.sentence);
-          if (!sentence) return null;
-        }
-      }
-      return mutual && tags ? { action: 'suggest_asks', mutual_first_name: mutual, tags, sentence } : null;
-    }
+    case 'suggest_asks':
+      return { action: 'suggest_asks' };
     default:
       return null;
   }
@@ -261,26 +235,6 @@ export function validateBio(answer: unknown): { bio: string; tags: string[] } | 
   return { bio, tags: validateTags(answer, { max: LIMITS.tagsFromBioMax }) ?? [] };
 }
 
-/**
- * suggest_asks: the model must answer {"asks": [...]}. Each ask is cleaned and checked like a
- * draft and dropped if empty or over 60 characters; repeats (ignoring case) are dropped; at
- * most 3 are kept. None left is a bad answer (null).
- */
-export function validateAsks(answer: unknown, inputs: readonly string[]): string[] | null {
-  if (typeof answer !== 'object' || answer === null) return null;
-  const raw = (answer as Record<string, unknown>).asks;
-  if (!Array.isArray(raw)) return null;
-  const out: string[] = [];
-  for (const item of raw) {
-    const ask = cleanText(item, LIMITS.suggestedAsk);
-    if (!ask || out.some((a) => a.toLowerCase() === ask.toLowerCase())) continue;
-    if (!draftAllowed(ask, inputs)) continue;
-    out.push(ask);
-    if (out.length === LIMITS.suggestedAsksMax) break;
-  }
-  return out.length > 0 ? out : null;
-}
-
 // ---------------------------------------------------------------------------
 // The model call
 // ---------------------------------------------------------------------------
@@ -355,7 +309,6 @@ export const SYSTEM: Readonly<Record<AiAction, string>> = {
   draft_intro: `${RULES} Write a warm, plain two sentence message to the person called "mutual_first_name", asking for an introduction to someone they know who can help with "ask". Address them by that first name. No names of anyone else. At most 400 characters. Shape: {"text": "..."}.`,
   draft_vouch: `${RULES} Write one short line in which a friend vouches for the person called "requester_first_name" to the person called "target_first_name", given that the first one asked for "ask". Plain and warm, no superlatives. At most 200 characters. Shape: {"text": "..."}.`,
   bio_from_speech: `${RULES} From a spoken transcript ("transcript") of what people can come to a person for, write that person's one sentence: first person, plain, at most 120 characters, with no names of other people. Drop filler words and false starts; keep the meaning. Also give 3 to 6 short tags for the sentence. ${TAG_FORM} Shape: {"bio": "...", "tags": ["..."]}.`,
-  suggest_asks: `${RULES} Suggest up to 3 short asks a person could send their contact, called "mutual_first_name", to meet one of that contact's own contacts. Base each ask on the list "topics". "sentence" is the person's own sentence about what they do, or null. Write each ask as the person would type it, e.g. "Someone who has raised a seed round". At most 60 characters each, no names. Shape: {"asks": ["..."]}.`,
 };
 
 /** What people wrote, as the one object the model gets. */
@@ -375,8 +328,6 @@ function dataFor(request: AiRequest, networkTags: string[]): Record<string, unkn
       };
     case 'bio_from_speech':
       return { transcript: request.transcript };
-    case 'suggest_asks':
-      return { mutual_first_name: request.mutual_first_name, topics: request.tags, sentence: request.sentence };
   }
 }
 
@@ -393,7 +344,8 @@ export function promptFor(request: AiRequest, networkTags: string[] = []): ChatM
 
 const UNAVAILABLE: AiResponse = { status: 'unavailable' };
 
-export async function handle(request: AiRequest, deps: Deps): Promise<AiResponse> {
+export async function handle(request: AiRequest | GoneRequest, deps: Deps): Promise<AiResponse> {
+  if (request.action === 'suggest_asks') return UNAVAILABLE;
   if (!deps.model.apiKey || !deps.model.model) return UNAVAILABLE;
   // Permission and limits, before any model call. A refusal, or no answer, looks the same as a
   // model that is down, so the app keeps its keyword results and plain text fields.
@@ -436,11 +388,6 @@ export async function handle(request: AiRequest, deps: Deps): Promise<AiResponse
     case 'bio_from_speech': {
       const result = validateBio(await callModel(deps.model, promptFor(request)));
       return result ? { status: 'ok', ...result } : UNAVAILABLE;
-    }
-    case 'suggest_asks': {
-      const inputs = [request.mutual_first_name, ...request.tags, request.sentence ?? ''];
-      const asks = validateAsks(await callModel(deps.model, promptFor(request)), inputs);
-      return asks ? { status: 'ok', asks } : UNAVAILABLE;
     }
   }
 }

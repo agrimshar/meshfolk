@@ -21,7 +21,7 @@ const ROWS: Partial<Record<keyof typeof queryKeys, { key: readonly unknown[]; da
   myProfile: { key: queryKeys.myProfile(ID), data: null },
   network: { key: queryKeys.network, data: [] },
   profile: { key: queryKeys.profile(ID), data: met },
-  story: { key: queryKeys.story(ID), data: [{ kind: 'met', at: NOW, person: null }] },
+  story: { key: queryKeys.story(ID), data: [{ kind: 'met', at: NOW, person: null, how: 'scan' }] },
   linkAsks: { key: queryKeys.linkAsks, data: [{ id: ID, first_name: 'Nora', avatar: 2, asked_at: NOW }] },
   myLinkAsk: { key: queryKeys.myLinkAsk('token'), data: { status: 'asked', asked_at: NOW, closes_at: NOW } },
   inbox: { key: queryKeys.inbox, data: [] },

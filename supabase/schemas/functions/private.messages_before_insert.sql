@@ -10,7 +10,6 @@ declare
   v_recent integer;
 begin
   new.created_at := now();
-
   if new.kind = 'text' then
     if new.sender_id is null or new.body !~ '[^[:space:]]' then
       raise exception 'invalid_input';
@@ -26,8 +25,25 @@ begin
     if v_recent >= 300 then
       raise exception 'rate_limited';
     end if;
+  elsif new.kind = 'system' and new.about_id is null then
+    -- private.open_introduction() writes the first line of a group chat: it names the introducer.
+    select cm.user_id into new.about_id
+    from public.conversation_members cm
+    where cm.conversation_id = new.conversation_id and cm.role = 'introducer';
   end if;
 
+  -- The message before mine may be one that a block hides from me. From the clock at this moment
+  -- (not created_at, when the call began), and with a spread of one millisecond, my id never
+  -- shows that it had to make room for one. The lock is there because two messages of the same
+  -- millisecond cannot see each other yet.
+  loop
+    new.id := private.new_id(
+      case when new.kind = 'text' then clock_timestamp() else new.created_at end,
+      (select max(m.id) from public.messages m where m.conversation_id = new.conversation_id),
+      1024);
+    exit when pg_try_advisory_xact_lock(new.id)
+      and not exists (select 1 from public.messages m where m.id = new.id);
+  end loop;
   return new;
 end;
 $function$;

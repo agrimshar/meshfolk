@@ -202,7 +202,7 @@ describe('someone I know already (F22, Met again)', () => {
     expect([vm.title, vm.line]).toEqual(["You're already connected with Sam", null]);
   });
   it('the owner finds the day before in our story', () => {
-    const fact = (kind: StoryFact['kind'], at: string): StoryFact => ({ kind, at, person: null });
+    const fact = (kind: StoryFact['kind'], at: string): StoryFact => ({ kind, at, person: null, how: null });
     expect(lastMetIn([fact('met', 'a'), fact('introduced_me', 'b'), fact('met_again', 'c')])).toBe('a');
     expect(lastMetIn([fact('introduced_by', 'a'), fact('met', 'b')])).toBeNull();
   });

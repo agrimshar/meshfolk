@@ -149,15 +149,24 @@ export function clampLimit(limit: number | undefined): number {
 
 export interface ApiContext {
   client: MeshfolkClient;
-  /** My stored session, refreshed when it has run out; unauthenticated without one. */
+  /** My stored session, with a token that works now; unauthenticated without one, network when there is no such token. */
   session: () => Promise<Session>;
   /** My user id from the stored session; unauthenticated without one. */
   myUserId: () => Promise<Uuid>;
 }
 
-export function createContext(client: MeshfolkClient): ApiContext {
+/**
+ * `renewed` (the app: src/lib/sessionKeeper.ts) resolves when the stored token can be used, and
+ * rejects when there is none to be had now. Without it the client sees to its token itself.
+ */
+export function createContext(client: MeshfolkClient, renewed?: () => Promise<void>): ApiContext {
   const session = async () => {
-    const { data } = await client.auth.getSession();
+    const { data } = await Promise.resolve(renewed?.())
+      .then(() => client.auth.getSession())
+      .catch((cause: unknown) => {
+        // No connection, or a phone that cannot open its session now. Nobody is signed out by it.
+        throw new ApiError('network', { cause });
+      });
     if (!data.session) throw new ApiError('unauthenticated');
     return data.session;
   };

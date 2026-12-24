@@ -30,3 +30,13 @@ export interface ReportMessageInput {
   /** Optional, at most 500 characters. */
   note?: string;
 }
+
+export interface ReportLinkAskInput {
+  /** LinkAsk.id (getLinkAsks). */
+  id: Uuid;
+  reason: ReportReason;
+  /** Optional, at most 500 characters. */
+  note?: string;
+  /** Block them as well, in the same call. */
+  block?: boolean;
+}

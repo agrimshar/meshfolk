@@ -11,5 +11,9 @@ declare
 begin
   delete from public.blocks b
    where b.blocker_id = v_me and b.blocked_id = p_user;
+  if found then
+    delete from private.block_calls bc where bc.user_id = v_me and bc.unblocked_id = p_user;
+    insert into private.block_calls (user_id, unblocked_id) values (v_me, p_user);
+  end if;
 end;
 $function$;

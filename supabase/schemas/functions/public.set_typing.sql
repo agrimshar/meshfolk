@@ -13,7 +13,6 @@ begin
     raise exception 'invalid_input';
   end if;
   v_me := private.require_profile();
-
   if not exists (
     select 1 from public.conversation_members cm
     where cm.conversation_id = p_conversation
@@ -23,15 +22,19 @@ begin
     raise exception 'not_allowed';
   end if;
 
-  perform realtime.send(
-            jsonb_build_object('user_id', v_me, 'typing', p_typing),
-            'typing',
-            'conversation:' || p_conversation::text || ':' || cm.user_id::text,
-            true)
-     from public.conversation_members cm
-    where cm.conversation_id = p_conversation
-      and cm.user_id <> v_me
-      and cm.left_at is null
-      and private.can_reach(p_conversation, v_me, cm.user_id);
+  perform pg_advisory_xact_lock(hashtextextended('meshfolk:typing:' || v_me::text, 0));
+  update public.conversation_members cm
+     set typing = p_typing,
+         typing_at = case when p_typing then now() else cm.typing_at end
+   where cm.conversation_id = p_conversation
+     and cm.user_id = v_me
+     and case when p_typing then not exists (
+                select 1 from public.conversation_members o
+                where o.user_id = v_me and o.typing_at > now() - interval '1.5 seconds')
+              else cm.typing end;
+  if found then
+    perform private.send_to_chat(p_conversation, v_me, 'typing',
+                                 jsonb_build_object('user_id', v_me, 'typing', p_typing));
+  end if;
 end;
 $function$;

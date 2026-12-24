@@ -58,6 +58,7 @@ export const notificationKind = oneOf(
 export type NotificationKind = Infer<typeof notificationKind>;
 
 export const appNotification = object({
+  /** My newer notification has the larger id. Says nothing else: not a count, not a time. */
   id: int(1),
   user_id: uuid,
   kind: notificationKind,

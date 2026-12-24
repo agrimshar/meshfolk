@@ -10,7 +10,10 @@ declare
   v_me uuid := private.require_profile();
 begin
   return coalesce((
-    select jsonb_agg(i.item order by i.group_rank, i.activity_at desc, i.sort_at desc, i.item ->> 'id')
+    select jsonb_agg(i.item order by
+             i.group_rank,
+             case when i.needs_answer then (i.item ->> 'answer_by')::timestamptz end,
+             i.activity_at desc, i.sort_at desc, i.item ->> 'id')
     from private.request_items(v_me) i
     where i.done_at is null or i.done_at > now() - private.request_ttl()
   ), '[]'::jsonb);

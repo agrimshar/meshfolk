@@ -6,7 +6,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createApi, type MeshfolkApi, type MeshfolkClient } from '../../src/lib/api.ts';
 import type { AppNotification, BumpProposal, Message, ReportReason } from '../../src/lib/api.types.ts';
-import { aiAsks, aiBio, aiTags, aiText } from '../../src/lib/contract/ai.ts';
+import { aiBio, aiTags, aiText } from '../../src/lib/contract/ai.ts';
 import { parseCached } from '../../src/lib/contract/cached.ts';
 import { checkAnswer } from '../../src/lib/contract/check.ts';
 import { queryKeys } from '../../src/lib/queryKeys.ts';
@@ -164,9 +164,15 @@ const cases: Record<Names<MeshfolkApi>, () => Promise<unknown>> = {
     expect(await mia.api.bumpConfirm(pair_id, true)).toMatchObject({ outcome: 'confirm', pair_id });
     expect(await noah.api.bumpConfirm(pair_id, true)).toMatchObject({ outcome: 'connected', contact: { id: mia.id } });
     expect(await mia.api.bumpStatus()).toMatchObject({ outcome: 'connected', contact: { id: noah.id } });
-    expect(await mia.api.bumpConfirm(uuid(), false)).toEqual({ outcome: 'waiting' });
+    expect(await mia.api.bumpConfirm(uuid(), false)).toMatchObject({ outcome: 'waiting' });
   },
-  bumpStatus: async () => expect(await leo.api.bumpStatus()).toEqual({ outcome: 'waiting' }),
+  bumpStatus: async () => {
+    expect(await leo.api.bumpStatus()).toEqual({ outcome: 'waiting' });
+    const three = [await createUser('Mia'), await createUser('Noah'), await createUser('Olu')];
+    await Promise.all(three.map((p) => p.api.bumpConnect()));
+    const after = await Promise.all(three.map((p) => p.api.bumpStatus()));
+    expect(after).toContainEqual({ outcome: 'waiting', unclear: true });
+  },
   claimQrToken: async () => {
     // Signed out: someone opened the link before they have the app.
     const { token } = await leo.api.createQrToken();
@@ -242,13 +248,7 @@ const cases: Record<Names<MeshfolkApi>, () => Promise<unknown>> = {
   // Introduction requests
   createIntroRequest: () => ask(leo, sam),
   getAskStatus: async () => some(cached(queryKeys.askStatus, await agrim.api.getAskStatus()).mutuals),
-  getAskTopics: async () => {
-    // Nothing until the person asked knows five people I have not met.
-    const [me, hub] = [await createUser('Me'), await createUser('Hub')];
-    await meet(hub, me);
-    for (let i = 0; i < 5; i += 1) await meet(await createUser('Far', { tags: ['law'] }), hub);
-    expect(cached(queryKeys.askTopics(hub.id), await me.api.getAskTopics(hub.id))).toEqual(['law']);
-  },
+  getAskTopics: async () => expect(cached(queryKeys.askTopics(sam.id), await agrim.api.getAskTopics(sam.id))).toEqual([]),
   cancelIntroRequest: async () => priya.api.cancelIntroRequest(await ask(priya, sam)),
   helpDirectly: async () => {
     const id = await ask(priya, sam, 'Could you look at my deck?');
@@ -337,6 +337,11 @@ const cases: Record<Names<MeshfolkApi>, () => Promise<unknown>> = {
     expect(step).toMatchObject({ kind: 'ask_found', ask_id: id, direct: true, person: { id: sven.id } });
     // Only true at this moment, so a phone never keeps it.
     expect(parseCached(queryKeys.nextStep, JSON.parse(JSON.stringify(step)))).toBeUndefined();
+    const mia = await createUser('Mia');
+    await meet(sven, mia);
+    const closed = await ask(mia, sven, 'Who has a boat?');
+    await ageRequest(closed, 8);
+    expect(await mia.api.getNextStep()).toMatchObject({ kind: 'ask_closed', ref: closed, message: 'Who has a boat?' });
   },
   dismissStep: async () => {
     const { ada } = await foundAnAsk();
@@ -358,6 +363,10 @@ const cases: Record<Names<MeshfolkApi>, () => Promise<unknown>> = {
     const page = some(await priya.api.listMessages(group));
     expect(page.map((m) => m.kind)).toEqual(['intro', 'system']);
     cached(queryKeys.messages(group), { pages: [page], pageParams: [undefined] });
+  },
+  getMessages: async () => {
+    expect(some(await priya.api.getMessages(group))).toEqual(await priya.api.listMessages(group));
+    await expectApiError(leo.api.getMessages(group), 'not_allowed');
   },
   sendMessage: async () => {
     const message = { conversation_id: direct, body: 'Once', client_id: uuid() };
@@ -414,6 +423,12 @@ const cases: Record<Names<MeshfolkApi>, () => Promise<unknown>> = {
     await sam.api.reportMessage({ message_id: theirs.id, reason: 'threats' });
     await expectApiError(agrim.api.reportMessage({ message_id: theirs.id, reason: 'spam' }), 'not_allowed');
   },
+  reportLinkAsk: async () => {
+    const [vera, stan] = [await createUser('Vera'), await createUser('Stan')];
+    const { claim } = await stan.api.claimQrToken((await vera.api.createQrToken()).token);
+    await stan.api.askToConnect(claim);
+    await vera.api.reportLinkAsk({ id: some(await vera.api.getLinkAsks())[0]!.id, reason: 'spam', note: 'A test.', block: true });
+  },
 
   // AI. The local stack has no model key, so the api answers 'unavailable'; a good answer comes
   // from the function's own code (and from the whole function in ai.test.ts).
@@ -445,11 +460,9 @@ const cases: Record<Names<MeshfolkApi>, () => Promise<unknown>> = {
     );
     expect(checkAnswer('ai.draft_vouch', aiText, answer).value.status).toBe('ok');
   },
-  'ai.suggestAsks': async () => {
-    await agrim.api.ai.suggestAsks({ mutual_first_name: 'Sam', tags: ['figma'] });
-    const answer = await fromModel({ action: 'suggest_asks', mutual_first_name: 'Sam', tags: ['figma'], sentence: null }, { asks: ['A logo review'] });
-    expect(checkAnswer('ai.suggest_asks', aiAsks, answer).value.status).toBe('ok');
-  },
+  // Version 1 shows nothing for it, whatever it asks.
+  'ai.suggestAsks': async () =>
+    expect(await agrim.api.ai.suggestAsks({ mutual_first_name: 'Sam', tags: ['figma'] })).toEqual({ status: 'unavailable' }),
 
   // Realtime: a live row has the same shape as a read one
   'realtime.onNotification': async () => {

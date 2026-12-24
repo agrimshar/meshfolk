@@ -3,7 +3,7 @@
 CREATE OR REPLACE FUNCTION public.search_network(p_tags text[] DEFAULT '{}'::text[], p_text text DEFAULT ''::text)
  RETURNS jsonb
  LANGUAGE plpgsql
- STABLE SECURITY DEFINER
+ SECURITY DEFINER
  SET search_path TO ''
 AS $function$
 declare
@@ -13,6 +13,7 @@ begin
   if p_text is not null and char_length(p_text) > 500 then
     raise exception 'invalid_input';
   end if;
+  perform private.count_search(v_me);
   v_found := private.find_help(v_me, p_tags, p_text);
 
   return jsonb_build_object(

@@ -7,13 +7,14 @@ CREATE OR REPLACE FUNCTION private.lines_naming(p_user uuid)
  SET search_path TO ''
 AS $function$
   select m.id, w.rest
-  from public.conversation_members cm
-  join public.messages m on m.conversation_id = cm.conversation_id and m.kind = 'system' and m.sender_id is null
-  cross join lateral (
-    select ' introduced you. Everyone here can see this chat.'
-    where cm.role = 'introducer'
-      and m.id = (select min(x.id) from public.messages x where x.conversation_id = cm.conversation_id)
-    union all
-    select ' left' where m.created_at = cm.left_at) as w (rest)
-  where cm.user_id = p_user and m.body like '%' || w.rest;
+  from public.messages m
+  join (values (' introduced you. Everyone here can see this chat.'), (' left')) as w (rest)
+    on right(m.body, char_length(w.rest)) = w.rest
+  where m.about_id = p_user
+    and not exists (
+      select 1
+      from public.blocks b
+      join public.conversation_members cm
+        on cm.conversation_id = m.conversation_id and cm.user_id = b.blocked_id
+      where b.blocker_id = p_user and b.created_at > m.created_at);
 $function$;

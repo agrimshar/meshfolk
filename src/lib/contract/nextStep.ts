@@ -61,6 +61,13 @@ const metStep = object({ kind: oneOf('met'), ref, people: list(person) });
 /** Tell person, who introduced me to other a week ago, how it went. ref: the chat. */
 const thanksStep = object({ kind: oneOf('thanks'), ref, person, other: person, conversation_id: uuid });
 
+/**
+ * My ask closed a week after I sent it, without a yes: "Your ask has closed", and keepAsk() with these
+ * words. The same card at the same moment whatever ended it, so say nothing about why or about whom I
+ * asked. ref: the request. Comes for 14 days, until I keep those words, ask somebody else or close it.
+ */
+const askClosedStep = object({ kind: oneOf('ask_closed'), ref, message: text, tags });
+
 export const nextStep = firstOf(
   linkAskStep,
   answerAskStep,
@@ -69,6 +76,7 @@ export const nextStep = firstOf(
   askFoundStep,
   metStep,
   thanksStep,
+  askClosedStep,
 );
 /**
  * The one thing worth doing now, by `kind`. The server decides which, in this order, at every call.

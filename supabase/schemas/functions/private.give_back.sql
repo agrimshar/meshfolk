@@ -32,12 +32,8 @@ begin
   on conflict do nothing;
   get diagnostics v_rows = row_count;
 
-  insert into private.suspensions
-  select (jsonb_populate_record(null::private.suspensions, v_kept.suspension)).*
-  where v_kept.suspension is not null
-  on conflict do nothing;
   update private.kept_reports k
-     set email_hash = private.report_email_hash(p_email)
+     set email_hash = private.report_email_hash(p_email), reported_id = v_kept.user_id
    where k.report_id = any (v_kept.report_ids);
   return v_rows / 2;
 end;

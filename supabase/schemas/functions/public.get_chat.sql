@@ -22,22 +22,24 @@ begin
            'members', (
              select coalesce(jsonb_agg(
                       jsonb_build_object(
-                        'id', p.id,
-                        'first_name', p.first_name,
-                        'avatar', p.avatar,
+                        'id', om.user_id,
+                        'first_name', s.person ->> 'first_name',
+                        'avatar', s.person -> 'avatar',
                         'role', om.role,
                         'joined_at', om.joined_at,
-                        'left_at', case when me.left_at is null or om.left_at <= me.left_at
+                        -- Not what came after I left, nor after a block between us.
+                        'left_at', case when om.left_at <= least(me.left_at, v.since, 'infinity')
                                         then om.left_at end,
                         'read_at', case when me.left_at is null
                                         then private.read_at_seen(c.id, v_me, om.user_id, om.read_at) end,
                         'kind', mc.kind,
-                        'introduced_by_name', case when mc.kind = 'introduced' then ip.first_name end)
-                      order by om.joined_at, p.first_name, p.id), '[]'::jsonb)
+                        'introduced_by_name', case when mc.kind = 'introduced'
+                                                   then private.person(mc.introduced_by) ->> 'first_name' end)
+                      order by om.joined_at, s.person ->> 'first_name', om.user_id), '[]'::jsonb)
              from public.conversation_members om
-             join public.profiles p on p.id = om.user_id
+             cross join lateral (select private.person(om.user_id) as person) as s
+             left join private.block_views v on v.viewer_id = v_me and v.person_id = om.user_id
              left join public.connections mc on mc.user_a = v_me and mc.user_b = om.user_id
-             left join public.profiles ip on ip.id = mc.introduced_by
              where om.conversation_id = c.id
                and om.user_id <> v_me
                and (me.left_at is null or om.joined_at <= me.left_at)))

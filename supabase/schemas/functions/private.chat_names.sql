@@ -6,8 +6,10 @@ CREATE OR REPLACE FUNCTION private.chat_names(p_me uuid, p_conversation uuid)
  STABLE SECURITY DEFINER
  SET search_path TO ''
 AS $function$
-  select coalesce(jsonb_agg(p.first_name order by cm.joined_at, p.first_name, p.id), '[]'::jsonb)
+  select coalesce(jsonb_agg(n.first_name order by cm.joined_at, n.first_name, p.id), '[]'::jsonb)
   from public.conversation_members cm
   join public.profiles p on p.id = cm.user_id
+  left join private.block_views v on v.viewer_id = p_me and v.person_id = p.id
+  cross join lateral (select coalesce(v.first_name, p.first_name) as first_name) as n
   where cm.conversation_id = p_conversation and cm.user_id <> p_me;
 $function$;

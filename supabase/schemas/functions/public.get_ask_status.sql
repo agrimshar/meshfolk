@@ -35,8 +35,9 @@ begin
   from (
     select r.mutual_id,
            (array_agg(o.id order by o.created_at desc) filter (where o.id is not null))[1] as open_id,
-           case when max(r.created_at) > now() - interval '12 hours'
-                then max(r.created_at) + interval '12 hours' end as cooldown_until
+           case when max(r.created_at) filter (where r.status not in ('accepted', 'helped')) > now() - interval '12 hours'
+                then max(r.created_at) filter (where r.status not in ('accepted', 'helped')) + interval '12 hours'
+           end as cooldown_until
     from public.intro_requests r
     left join private.open_asks(v_me) o on o.id = r.id
     where r.requester_id = v_me

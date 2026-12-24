@@ -42,7 +42,8 @@ export function nextStepApi({ client }: ApiContext) {
      * Onboarded. Closes this reason for good, on every phone; the same person can come back with
      * another one. `ref` is the step's. Silent for one that is not mine (safe to repeat). Closing
      * ask_found closes all I was told about that person so far; what comes later is a new card.
-     * Closing thanks is dismissThanks(), and the other way round.
+     * Closing ask_closed closes the asks before it too; close it after keepAsk(). Closing thanks is
+     * dismissThanks(), and the other way round.
      */
     async dismissStep(kind: NextStepKind, ref: string): Promise<void> {
       await unwrap('dismiss_step', nothing, client.rpc('dismiss_step', { p_kind: kind, p_ref: ref }));

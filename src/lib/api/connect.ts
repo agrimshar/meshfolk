@@ -23,9 +23,9 @@ import { type ApiContext, unwrap } from './context.ts';
 export function connectApi({ client }: ApiContext) {
   return {
     /**
-     * Onboarded. A new code for my Meet screen, valid once for 60 seconds. My older codes stop
-     * working 5 seconds later. At most 90 codes an hour that nobody used, 600 in all (then
-     * rate_limited).
+     * Onboarded. A new code for my Meet screen, valid once: 60 seconds for the scanner, where my
+     * older codes stop 5 seconds from now, and 3 minutes as a link. At most 90 codes an hour that
+     * nobody used, 600 in all (then rate_limited).
      */
     async createQrToken(): Promise<QrToken> {
       return unwrap('create_qr_token', qrToken, client.rpc('create_qr_token'));
@@ -33,9 +33,10 @@ export function connectApi({ client }: ApiContext) {
 
     /**
      * Onboarded. Redeems a scanned code: what the scan did (RedeemOutcome) and who it was.
-     * Someone I know already: whether we met again, and when we last did. Expired, used, own or
-     * blocked: not_allowed. The server sends the contact's fields and the rest side by side
-     * (TestFlight build 1 reads the contact alone); this splits them.
+     * Someone I know already: whether we met again, and when we last did. Old, used, own or
+     * blocked: not_allowed, and a blocked one is used up by it, so that nothing tells them apart.
+     * The server sends the contact's fields and the rest side by side (TestFlight build 1 reads the
+     * contact alone); this splits them.
      */
     async redeemQrToken(token: string): Promise<RedeemResult> {
       const { outcome, met_again, last_met_at, ...contact } = await unwrap(
@@ -50,8 +51,8 @@ export function connectApi({ client }: ApiContext) {
      * Onboarded. My phone felt a bump: the server pairs it with another person's bump that
      * arrives within 1.5 seconds and proposes the pair to both (`confirm`: show its sign and ask,
      * then bumpConfirm); else `waiting` (ask bumpStatus). A blocked pair never matches. At most
-     * 20 calls in 10 minutes, and 5 proposals that came to nothing in 30 minutes (then
-     * rate_limited).
+     * 20 calls in 10 minutes, and 5 proposals in 30 minutes that I left without an answer (then
+     * rate_limited). A no never counts, and neither does what the other one did.
      */
     async bumpConnect(): Promise<BumpResult> {
       return unwrap('bump_connect', bumpResult, client.rpc('bump_connect'));
@@ -73,8 +74,9 @@ export function connectApi({ client }: ApiContext) {
 
     /**
      * Anyone, signed in or not. Opens a code as a link: uses it up and answers a claim. Call it
-     * once, when the code is really on screen; a second call for the same code is not_allowed,
-     * as are an old, used, own or blocked one.
+     * once, when the page is really on screen: a second call for the same code is not_allowed, as
+     * are my own code and one made more than 3 minutes ago. A block is not told: the claim comes all
+     * the same, and the owner never hears of the ask.
      */
     async claimQrToken(token: string): Promise<LinkClaim> {
       return unwrap('claim_qr_token', linkClaim, client.rpc('claim_qr_token', { p_token: token }));

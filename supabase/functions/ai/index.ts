@@ -1,5 +1,5 @@
 // Edge Function `ai`: tags_from_bio, tags_from_ask, draft_intro, draft_vouch, bio_from_speech
-// (fixes F5), suggest_asks (fixes F23).
+// (fixes F5). suggest_asks, from version 1, always answers "unavailable".
 // See core.ts for the rules. This file only does HTTP, the caller check and the tag list.
 //
 // Secrets (supabase/functions/.env locally, `supabase secrets set` when hosted):
@@ -10,7 +10,7 @@
 //
 // Responses:
 //   200 {"status":"ok","tags":[...]} | {"status":"ok","text":"..."}
-//       | {"status":"ok","bio":"...","tags":[...]} | {"status":"ok","asks":[...]} | {"status":"unavailable"}
+//       | {"status":"ok","bio":"...","tags":[...]} | {"status":"unavailable"}
 //   400 {"error":"invalid_input"}   401 {"error":"unauthenticated"}   405 {"error":"method_not_allowed"}
 // "unavailable" also when the caller has not said yes to AI (profiles.ai_enabled), or a limit is
 // reached. Before the profile exists, during onboarding, only tags_from_bio and bio_from_speech

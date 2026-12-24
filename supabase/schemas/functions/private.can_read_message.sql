@@ -2,9 +2,11 @@
 
 CREATE OR REPLACE FUNCTION private.can_read_message(p_message bigint, p_conversation uuid, p_sender uuid, p_created_at timestamp with time zone)
  RETURNS boolean
- LANGUAGE sql
+ LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO ''
 AS $function$
-  select private.message_visible(auth.uid(), p_message, p_conversation, p_sender, p_created_at);
+begin
+  return private.message_visible(auth.uid(), p_message, p_conversation, p_sender, p_created_at);
+end;
 $function$;

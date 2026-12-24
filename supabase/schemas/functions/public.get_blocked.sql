@@ -10,12 +10,9 @@ declare
   v_me uuid := private.require_profile();
 begin
   return coalesce((
-    select jsonb_agg(
-             jsonb_build_object('id', p.id, 'first_name', p.first_name, 'avatar', p.avatar,
-                                'blocked_at', b.created_at)
-             order by b.created_at desc, p.id)
+    select jsonb_agg(private.person(b.blocked_id) || jsonb_build_object('blocked_at', b.created_at)
+                     order by b.created_at desc, b.blocked_id)
     from public.blocks b
-    join public.profiles p on p.id = b.blocked_id
     where b.blocker_id = v_me
   ), '[]'::jsonb);
 end;

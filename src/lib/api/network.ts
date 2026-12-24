@@ -33,7 +33,8 @@ export function networkApi({ client }: ApiContext) {
 
     /**
      * Onboarded. Keyword (and optional tag) search: contacts by name, second hop as counts per
-     * mutual, the closest first. `signal` drops a search nobody waits for any more.
+     * mutual, the closest first. The first 12 words that mean something count. `signal` drops a
+     * search nobody waits for any more. At most 120 searches an hour and 500 a day (then rate_limited).
      */
     async searchNetwork(input: SearchInput, { signal }: { signal?: AbortSignal } = {}): Promise<SearchResult> {
       const search = client.rpc('search_network', { p_tags: input.tags ?? [], p_text: input.text ?? '' });

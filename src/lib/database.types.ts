@@ -51,14 +51,14 @@ isOneToOne: false
                   ]
                 },"bump_pairs": {
                   Row: {
-                    "a_yes": boolean,"b_yes": boolean,"id": string,"made_at": string,"number": number,"outcome": string | null,"scene": number,"state": string,"user_a": string,"user_b": string
+                    "a_yes": boolean,"b_yes": boolean,"dropped_by": string | null,"id": string,"made_at": string,"number": number,"outcome": string | null,"scene": number,"state": string,"user_a": string,"user_b": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "a_yes"?: boolean,"b_yes"?: boolean,"id"?: string,"made_at"?: string,"number": number,"outcome"?: string | null,"scene": number,"state"?: string,"user_a": string,"user_b": string
+                    "a_yes"?: boolean,"b_yes"?: boolean,"dropped_by"?: string | null,"id"?: string,"made_at"?: string,"number": number,"outcome"?: string | null,"scene": number,"state"?: string,"user_a": string,"user_b": string
                   }
                   Update: {
-                    "a_yes"?: boolean,"b_yes"?: boolean,"id"?: string,"made_at"?: string,"number"?: number,"outcome"?: string | null,"scene"?: number,"state"?: string,"user_a"?: string,"user_b"?: string
+                    "a_yes"?: boolean,"b_yes"?: boolean,"dropped_by"?: string | null,"id"?: string,"made_at"?: string,"number"?: number,"outcome"?: string | null,"scene"?: number,"state"?: string,"user_a"?: string,"user_b"?: string
                   }
                   Relationships: [
                     {
@@ -155,14 +155,14 @@ isOneToOne: false
                   ]
                 },"conversation_members": {
                   Row: {
-                    "conversation_id": string,"hidden_before": string | null,"joined_at": string,"left_at": string | null,"muted": boolean,"read_at": string | null,"removed_at": string | null,"role": string,"user_id": string
+                    "conversation_id": string,"hidden_before": string | null,"joined_at": string,"left_at": string | null,"muted": boolean,"read_at": string | null,"removed_at": string | null,"role": string,"typing": boolean,"typing_at": string | null,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "conversation_id": string,"hidden_before"?: string | null,"joined_at"?: string,"left_at"?: string | null,"muted"?: boolean,"read_at"?: string | null,"removed_at"?: string | null,"role"?: string,"user_id": string
+                    "conversation_id": string,"hidden_before"?: string | null,"joined_at"?: string,"left_at"?: string | null,"muted"?: boolean,"read_at"?: string | null,"removed_at"?: string | null,"role"?: string,"typing"?: boolean,"typing_at"?: string | null,"user_id": string
                   }
                   Update: {
-                    "conversation_id"?: string,"hidden_before"?: string | null,"joined_at"?: string,"left_at"?: string | null,"muted"?: boolean,"read_at"?: string | null,"removed_at"?: string | null,"role"?: string,"user_id"?: string
+                    "conversation_id"?: string,"hidden_before"?: string | null,"joined_at"?: string,"left_at"?: string | null,"muted"?: boolean,"read_at"?: string | null,"removed_at"?: string | null,"role"?: string,"typing"?: boolean,"typing_at"?: string | null,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -465,17 +465,23 @@ isOneToOne: false
                   ]
                 },"messages": {
                   Row: {
-                    "body": string,"client_id": string | null,"conversation_id": string,"created_at": string,"id": number,"kind": string,"sender_id": string | null
+                    "about_id": string | null,"body": string,"client_id": string | null,"conversation_id": string,"created_at": string,"id": number,"kind": string,"sender_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "body": string,"client_id"?: string | null,"conversation_id": string,"created_at"?: string,"id"?: never,"kind"?: string,"sender_id"?: string | null
+                    "about_id"?: string | null,"body": string,"client_id"?: string | null,"conversation_id": string,"created_at"?: string,"id"?: never,"kind"?: string,"sender_id"?: string | null
                   }
                   Update: {
-                    "body"?: string,"client_id"?: string | null,"conversation_id"?: string,"created_at"?: string,"id"?: never,"kind"?: string,"sender_id"?: string | null
+                    "about_id"?: string | null,"body"?: string,"client_id"?: string | null,"conversation_id"?: string,"created_at"?: string,"id"?: never,"kind"?: string,"sender_id"?: string | null
                   }
                   Relationships: [
                     {
+      foreignKeyName: "messages_about_id_fkey"
+      columns: ["about_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "messages_conversation_id_fkey"
       columns: ["conversation_id"]
 isOneToOne: false
@@ -729,6 +735,9 @@ isOneToOne: false
 "get_link_asks":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
+"get_messages":
+{ Args: { "p_before"?: number,"p_conversation": string,"p_limit"?: number }; Returns: Json
+                           },
 "get_my_profile":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
@@ -809,6 +818,9 @@ isOneToOne: false
                            },
 "remove_connection":
 { Args: { "p_both": boolean,"p_contact": string }; Returns: undefined
+                           },
+"report_link_ask":
+{ Args: { "p_block"?: boolean,"p_id": string,"p_note"?: string,"p_reason": string }; Returns: undefined
                            },
 "report_message":
 { Args: { "p_message": number,"p_note"?: string,"p_reason": string }; Returns: undefined

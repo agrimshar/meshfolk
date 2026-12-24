@@ -36,7 +36,7 @@ describe('rate limits, per person per rolling hour', () => {
 
   // Security review p2b: block then unblock showed whether someone is among a contact's
   // matches (the second hop count drops by one), for any id, as often as one liked.
-  it('10 block calls per rolling 24 hours, then rate_limited; unknown ids count; unblocking gives none back', async () => {
+  it('10 blocks of people I have no tie to per rolling 24 hours, then rate_limited; unknown ids count; unblocking gives none back', async () => {
     const agrim = await createUser('Agrim');
     const sam = await createUser('Sam');
     const priya = await createUser('Priya', { tags: ['fundraising'] });

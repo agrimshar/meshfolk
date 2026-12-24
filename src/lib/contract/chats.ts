@@ -58,7 +58,7 @@ export const chatMember = object({
   ...person.fields,
   role: memberRole,
   joined_at: isoDateTime,
-  /** Once I have left: shown only if they left before me. */
+  /** Shown only if they left before I did, and before a block between us. */
   left_at: nullable(isoDateTime),
   /**
    * How I am connected to this member now: 'met', 'introduced', or null (not connected, or a
@@ -70,8 +70,8 @@ export const chatMember = object({
   /**
    * When this member last opened the chat. Show "Read 12:41" under my newest message when a
    * member's read_at is at or after that message's created_at. Never passes a message of mine
-   * that did not reach them (a block, or a direct chat while not connected). null once I have
-   * left the chat.
+   * that did not reach them (a block, or a direct chat while not connected), and stands still
+   * from a block between us on. null once I have left the chat.
    */
   read_at: nullable(isoDateTime),
 });
@@ -101,6 +101,7 @@ export const chatDetail = object({
 export type ChatDetail = Infer<typeof chatDetail>;
 
 export const message = object({
+  /** The newer message of a chat has the larger id. Says nothing else: not a count, not a time. */
   id: int(1),
   conversation_id: uuid,
   /** Null for a system line ("Priya left"). For kind 'intro' it is the introducer. */
@@ -110,7 +111,7 @@ export const message = object({
   client_id: nullable(uuid),
   created_at: isoDateTime,
 });
-/** A row of the messages table. Order by id. */
+/** One message. Order by id. */
 export type Message = Infer<typeof message>;
 
 export const messages = list(message);
@@ -124,7 +125,7 @@ export interface SendMessageInput {
 }
 
 export interface ListMessagesOptions {
-  /** Return messages older than this id (paging up). */
+  /** Messages older than this id (paging up). */
   before_id?: number;
   /** 1 to 100, default 50. */
   limit?: number;

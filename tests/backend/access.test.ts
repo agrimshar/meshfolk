@@ -22,6 +22,8 @@ const FUNCTIONS_ONLY_OWNER: Record<string, string> = {
   kept_asks: 'user_id',
   kept_ask_finds: 'owner_id',
   step_dismissals: 'user_id',
+  conversations: 'direct_low',
+  conversation_members: 'user_id',
 };
 const FUNCTIONS_ONLY = Object.keys(FUNCTIONS_ONLY_OWNER);
 
@@ -30,9 +32,9 @@ const FUNCTIONS_ONLY = Object.keys(FUNCTIONS_ONLY_OWNER);
 const AUTHENTICATED_API = [
   'answer_introduction', 'answer_link_ask', 'ask_to_connect', 'block_user', 'bump_confirm', 'bump_connect', 'bump_status', 'cancel_intro_request', 'claim_qr_token', 'create_intro_request', 'create_qr_token', 'delete_account',
   'delete_conversation', 'dismiss_step', 'dismiss_thanks', 'dismiss_tips', 'drop_ask', 'export_my_data', 'get_ask_status', 'get_ask_topics', 'get_blocked',
-  'get_chat', 'get_chats', 'get_inbox', 'get_inbox_introductions', 'get_introductions', 'get_kept_asks', 'get_link_asks', 'get_my_profile', 'get_network', 'get_next_step', 'get_notification_settings', 'get_open_thanks', 'get_past_requests', 'get_profile',
+  'get_chat', 'get_chats', 'get_inbox', 'get_inbox_introductions', 'get_introductions', 'get_kept_asks', 'get_link_asks', 'get_messages', 'get_my_profile', 'get_network', 'get_next_step', 'get_notification_settings', 'get_open_thanks', 'get_past_requests', 'get_profile',
   'get_story', 'get_tips', 'get_versions', 'get_vouch_candidates', 'help_directly', 'introduce_two', 'keep_ask', 'leave_conversation', 'mark_read', 'mark_tour_done', 'my_link_ask', 'open_direct_chat',
-  'pass_on_request', 'redeem_qr_token', 'register_push_token', 'remove_connection', 'report_message', 'report_user', 'respond_to_intro',
+  'pass_on_request', 'redeem_qr_token', 'register_push_token', 'remove_connection', 'report_link_ask', 'report_message', 'report_user', 'respond_to_intro',
   'search_network', 'set_ai_enabled', 'set_muted', 'set_note', 'set_notification_settings', 'set_time_zone', 'set_typing', 'submit_vouch', 'thank_introducer', 'unblock_user', 'unregister_push_token', 'update_profile',
 ];
 
@@ -116,6 +118,7 @@ describe('Catalog', () => {
       { relname: 'ai_days', rls: true, grants: [] },
       { relname: 'ask_limit_exempt', rls: true, grants: [] },
       { relname: 'block_calls', rls: true, grants: [] },
+      { relname: 'block_views', rls: true, grants: [] },
       { relname: 'blocked_terms', rls: true, grants: [] },
       { relname: 'export_calls', rls: true, grants: [] },
       { relname: 'handovers', rls: true, grants: [] },
@@ -130,18 +133,20 @@ describe('Catalog', () => {
       { relname: 'push_tokens', rls: true, grants: [] },
       { relname: 'push_unread', rls: true, grants: [] },
       { relname: 'report_key', rls: true, grants: [] },
+      { relname: 'search_counts', rls: true, grants: [] },
+      { relname: 'suspended_ways', rls: true, grants: [] },
       { relname: 'suspensions', rls: true, grants: [] },
     ]);
     const columns = await sql(`
       select table_name, column_name, grantee from information_schema.column_privileges
       where table_schema = 'private' and grantee in ('anon', 'authenticated', 'service_role', 'PUBLIC')`);
     expect(columns).toEqual([]);
-    // removed_at and hidden_before (conversation_members), requester_closed_at (intro_targets)
+    // about_id (messages), all of conversation_members, requester_closed_at (intro_targets)
     // and tour_done_at, ai_enabled and adult_confirmed_at (profiles) are never granted.
     const added = await sql(`
       select table_name, column_name, grantee from information_schema.column_privileges
       where table_schema = 'public'
-        and column_name in ('removed_at', 'hidden_before', 'requester_closed_at', 'tour_done_at', 'ai_enabled', 'adult_confirmed_at')
+        and column_name in ('about_id', 'removed_at', 'hidden_before', 'typing', 'typing_at', 'requester_closed_at', 'tour_done_at', 'ai_enabled', 'adult_confirmed_at')
         and grantee in ('anon', 'authenticated')`);
     expect(added).toEqual([]);
   });
@@ -155,8 +160,8 @@ describe('Catalog', () => {
       'private.can_post_message(uuid)',
       'private.can_read_message(bigint,uuid,uuid,timestamp with time zone)',
       'private.can_use_conversation_topic(text)',
-      'private.is_conversation_member(uuid)',
       'private.live_uid()',
+      'private.my_conversation_ids()',
       'private.require_user()',
     ]);
     const service = await sql(`
@@ -245,15 +250,14 @@ describe('Direct table access through the API', () => {
     expect((await signedOut().client.from('profiles').select('id')).error?.code).toBe('42501');
   });
 
-  it('conversations and members: readable for my conversations only, never read_at or muted, never writable', async () => {
+  it('conversations and members: no column of my own chat, and never writable', async () => {
     const outsider = await createUser('Dev');
-    expect((await outsider.client.from('conversations').select('id').eq('id', groupChat)).data).toEqual([]);
-    expect((await outsider.client.from('conversation_members').select('user_id').eq('conversation_id', groupChat)).data).toEqual([]);
-
-    const mine = await agrim.client.from('conversation_members').select('user_id, role, left_at').eq('conversation_id', groupChat);
-    expect(mine.data?.map((m) => m.role).sort()).toEqual(['introducer', 'requester', 'target']);
-    expect((await agrim.client.from('conversation_members').select('read_at')).error?.code).toBe('42501');
-    expect((await agrim.client.from('conversation_members').select('muted')).error?.code).toBe('42501');
+    for (const column of ['conversation_id', 'user_id', 'role', 'joined_at', 'left_at', 'read_at', 'muted', 'typing_at']) {
+      expect((await agrim.client.from('conversation_members').select(column as never).eq('conversation_id', groupChat)).error?.code, column).toBe('42501');
+    }
+    for (const column of ['id', 'kind', 'request_id', 'created_at']) {
+      expect((await agrim.client.from('conversations').select(column as never)).error?.code, column).toBe('42501');
+    }
 
     expect((await agrim.client.from('conversations').insert({ kind: 'direct' })).error?.code).toBe('42501');
     expect((await agrim.client.from('conversation_members').insert({ conversation_id: groupChat, user_id: outsider.id })).error?.code).toBe('42501');

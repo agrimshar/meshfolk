@@ -13,6 +13,7 @@ declare
   v_user record;
   v_how text;
   v_empty boolean;
+  v_case uuid;
   v_link record;
 begin
   -- The lock and the empty password come before the sessions go: a password sign-in that is under
@@ -27,6 +28,8 @@ begin
      and not exists (select 1 from auth.identities i where i.user_id = v_uid and i.id <> new.id) then
     if v_vouched then
       perform private.prove_address(v_uid, v_address, 'provider');
+    else
+      perform private.recall_suspension(v_uid);
     end if;
     return null;
   end if;
@@ -36,6 +39,7 @@ begin
      or (v_address is distinct from v_user.email
          and not exists (select 1 from auth.identities i
                          where i.user_id = v_uid and i.id <> new.id and i.email = v_address)) then
+    perform private.recall_suspension(v_uid);
     return null;
   end if;
 
@@ -75,16 +79,21 @@ begin
   delete from auth.identities i where i.user_id = v_uid and i.id <> new.id;
 
   if v_empty then
-    insert into private.handovers (user_id, profile, connections, suspension, report_ids)
+    insert into private.handovers (user_id, profile, connections, report_ids)
     values (
       v_uid,
       (select to_jsonb(p) from public.profiles p where p.id = v_uid),
       (select jsonb_agg(to_jsonb(c)) from public.connections c where v_uid in (c.user_a, c.user_b)),
-      (select to_jsonb(s) from private.suspensions s where s.user_id = v_uid),
-      array(select r.id from public.reports r where r.reported_id = v_uid))
+      array(select k.report_id from private.kept_reports k where k.reported_id = v_uid))
     on conflict (user_id) do update
       set at = excluded.at, profile = excluded.profile, connections = excluded.connections,
-          suspension = excluded.suspension, report_ids = excluded.report_ids;
+          report_ids = excluded.report_ids;
+    -- A case of its own for this account and this address.
+    update private.suspensions s set case_id = gen_random_uuid()
+     where s.user_id = v_uid
+    returning s.case_id into v_case;
+    update private.suspended_ways w set case_id = v_case
+     where v_case is not null and w.way = private.report_email_hash(v_address);
   else
     insert into private.handovers (user_id) values (v_uid)
     on conflict (user_id) do update set at = excluded.at;
@@ -102,7 +111,8 @@ begin
     where c.contype = 'f'
       and c.confrelid = 'auth.users'::regclass
       and c.confdeltype = 'c'
-      and c.conrelid not in ('auth.identities'::regclass, 'private.handovers'::regclass, 'public.profiles'::regclass)
+      and c.conrelid not in ('auth.identities'::regclass, 'private.handovers'::regclass,
+                             'private.suspensions'::regclass, 'public.profiles'::regclass)
       and (v_empty or t.relnamespace = 'auth'::regnamespace)
     order by t.relnamespace <> 'auth'::regnamespace
   loop
@@ -117,8 +127,8 @@ begin
   if v_empty then
     -- A report about whoever held the account until now says nothing about the address's owner.
     update private.kept_reports k
-       set email_hash = null
-     where k.report_id in (select r.id from public.reports r where r.reported_id = v_uid);
+       set email_hash = null, reported_id = null
+     where k.reported_id = v_uid;
     perform private.erase_person(v_uid);
   end if;
 

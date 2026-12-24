@@ -6,6 +6,11 @@ CREATE OR REPLACE FUNCTION private.report_email_hash(p_email text)
  STABLE SECURITY DEFINER
  SET search_path TO ''
 AS $function$
-  select encode(extensions.hmac(convert_to(lower(btrim(p_email)), 'UTF8'), k.key, 'sha256'), 'hex')
-  from private.report_key k;
+  select encode(extensions.hmac(convert_to(
+           case when m.part[2] in ('gmail.com', 'googlemail.com')
+                then replace(m.part[1], '.', '') || '@gmail.com'
+                else coalesce(m.part[1] || '@' || m.part[2], a.address) end, 'UTF8'), k.key, 'sha256'), 'hex')
+  from private.report_key k
+  cross join lateral (select lower(btrim(p_email)) as address) a
+  cross join lateral (select regexp_match(a.address, '^([^+]+)(?:\+.*)?@([^@]+)$') as part) m;
 $function$;

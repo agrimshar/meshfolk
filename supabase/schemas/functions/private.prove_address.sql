@@ -2,13 +2,16 @@
 
 CREATE OR REPLACE FUNCTION private.prove_address(p_user uuid, p_email text, p_how text)
  RETURNS void
- LANGUAGE sql
+ LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO ''
 AS $function$
+begin
   insert into private.proven_addresses as a (user_id, email, how)
   values (p_user, lower(p_email), p_how)
   on conflict (user_id, email) do update
     set how = excluded.how, proven_at = now()
     where a.how = 'code' and excluded.how <> 'code';
+  perform private.recall_suspension(p_user);
+end;
 $function$;

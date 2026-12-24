@@ -10,7 +10,7 @@ CREATE OR REPLACE FUNCTION private.find_help(p_user uuid, p_tags text[], p_text 
 AS $function$
 declare
   v_wanted text[] := private.normalize_tags(coalesce(p_tags, '{}'));
-  v_lexemes text[] := private.ask_lexemes(p_text);
+  v_lexemes text[] := private.search_lexemes(p_text);
   v_connectors uuid[];
   v_left_out uuid[];
   v_contacts uuid[];

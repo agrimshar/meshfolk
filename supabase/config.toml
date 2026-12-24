@@ -487,6 +487,10 @@ minimum_password_length = 8
 
 [remotes.hosted.auth.rate_limit]
 sign_in_sign_ups = 30
+# Everybody at an event is behind one address, and one phone asks once an hour and at the first
+# start after that. Password sign-ins count here too. After 30 at once it fills up again at this
+# pace: 10 a second. The hosted default is 150, one every 2 seconds.
+token_refresh = 3000
 
 [remotes.hosted.auth.email]
 # Off for the TestFlight phase (the owner's decision, 2026-12-06; the handoff says the same): a

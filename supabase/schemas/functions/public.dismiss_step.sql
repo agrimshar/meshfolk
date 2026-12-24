@@ -14,7 +14,7 @@ declare
 begin
   if p_kind = 'met' and p_ref ~ '^\d{4}-\d{2}-\d{2}$' and pg_input_is_valid(p_ref, 'date') then
     v_day := p_ref::date;
-  elsif p_kind in ('link_ask', 'answer_ask', 'answer_offer', 'opened', 'ask_found', 'thanks')
+  elsif p_kind in ('link_ask', 'answer_ask', 'answer_offer', 'opened', 'ask_found', 'thanks', 'ask_closed')
         and p_ref ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then
     v_id := p_ref::uuid;
   else
@@ -40,6 +40,12 @@ begin
       join public.kept_ask_finds o
         on o.owner_id = f.owner_id and o.contact_id = f.contact_id and o.told_at <= f.told_at
       where f.id = v_id and f.owner_id = v_me)
+    -- And the ones before it: one card is enough for a quiet month.
+    when 'ask_closed' then array(
+      select o.id::text
+      from private.closed_asks(v_me) c
+      join private.closed_asks(v_me) o on o.created_at <= c.created_at
+      where c.id = v_id)
     -- Also when whoever introduced us has deleted their account.
     when 'opened' then array(
       select c.id::text
