@@ -143,6 +143,8 @@ async function journey(engineName, width, height, scheme) {
     await sleep(2500);
 
     // 2. Reading order: the search bar, then the bloom. Petals show the 2px ring.
+    // With three people or fewer a petal also says what they can help with.
+    const isSam = (label) => /^Sam(\.|$)/.test(label ?? '');
     await focusRoot(page);
     const order = [];
     let petalRing = 'not reached';
@@ -153,10 +155,10 @@ async function journey(engineName, width, height, scheme) {
       await sleep(40);
       const label = (await focused(page)).label;
       order.push(label);
-      if (label === 'Sam') petalRing = await ring(page);
+      if (isSam(label)) petalRing = await ring(page);
     }
     const iSearch = order.indexOf('Search your network');
-    const iSam = order.indexOf('Sam');
+    const iSam = order.findIndex(isSam);
     ok(
       'Tab order: the search bar, Cancel, then the bloom (Sam)',
       iSearch >= 0 && order[iSearch + 1] === 'Cancel' && iSam > iSearch + 1,
@@ -432,6 +434,7 @@ async function layout() {
     await page.getByText('Create your account').first().waitFor();
     await page.getByLabel('Email', { exact: true }).fill(`kb${stamp}.new@meshfolk.test`);
     await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await page.getByRole('checkbox', { name: "I'm 18 or older" }).click();
     await page.getByRole('button', { name: 'Create account', exact: true }).click();
     await page.waitForURL((u) => u.pathname === '/name', { timeout: 30000 });
     await sleep(1500);

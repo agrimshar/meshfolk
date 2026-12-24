@@ -2,16 +2,15 @@
 // camera never opens. Needs the local stack and the web dev server.
 //   node tests/e2e/meet.mjs --out=<dir> [--base=http://localhost:8081]
 // Seeds two worlds of its own: meetn (Agrim, Sam, Priya, no connections) and meetu
-// (--demo=accepted: Agrim and Priya introduced). About 8 minutes.
+// (--demo=accepted: Agrim and Priya introduced). About 8 minutes. The scanner stays open after a
+// code and says who it was on a card; the rest of meeting somebody is in meeting.mjs.
 //
-// Meet on short windows (brief 11, meetLayout.ts), last: in Chromium (meetu Agrim, light) and
-// WebKit (meetu Sam, dark; it never opens Scan, and getUserMedia is refused there), both with
-// connections, at 320x568, 375x553 (mobile Safari on a 375x667 phone), 375x667 and 390x844:
-// Scan ends at least 16px above the tab bar's top edge, Meet does not scroll, and the code is
-// the size meetLayout gives (218, 203, 240, 240); 375x667 and 390x844 keep the frame's
-// rectangles. Then two scans of meetn Agrim's code in Chromium at 320x568: first while he has
-// no connections (the first-run title and line: the code at its floor, 192, layout.meetCodeMin,
-// and Meet scrolls), then, connected to Sam, at 218.
+// Meet on short windows (meetLayout.ts), last: in Chromium (meetu Agrim, light) and WebKit (meetu
+// Sam, dark; it never opens Scan, and getUserMedia is refused there; skipped where WebKit is not
+// installed), both with connections, at 320x568, 375x553 (mobile Safari on a 375x667 phone),
+// 375x667 and 390x844: Scan ends at least 16px above the tab bar's top edge, Meet does not scroll,
+// and the code has the size below. Then two scans of meetn Agrim's code in Chromium at 320x568:
+// first while he has no connections (the first-run title and line), then connected to Sam.
 //
 // Caveat: headless Chromium plays audio without a tap, so F12 proves that the app calls
 // `play()` at the right moment, not that a phone's browser allows it. Two phones, the
@@ -374,12 +373,9 @@ try {
       }
     })();
     await scanCode(S, P, camFile, { expect: 'already' });
-    // The web popup is two nested role=dialog elements (a scroll wrapper, then the card): the card is the last.
-    const dialog = S.page.getByRole('dialog').filter({ visible: true }).last();
-    const dialogText = (await dialog.innerText()).replace(/\s+/g, ' ');
-    expect(dialogText.includes('View profile'), `dialog text: ${dialogText}`);
-    expect((await dialog.getByRole('button', { name: 'Message', exact: true }).count()) === 1, 'no button "Message"');
-    expect((await dialog.getByRole('button', { name: "View Priya's profile", exact: true }).count()) === 1, 'no button "View Priya\'s profile"');
+    expect(S.path() === '/meet/scan' && (await videoOn(S)), 'the camera closed');
+    expect((await S.button('Next person').count()) === 1, 'no button "Next person"');
+    expect((await S.button('Message Priya').count()) === 1, 'no way to message Priya');
     await R.shot(S.page, 'already-sam');
     await sleep(2000);
     sConfetti.stop = true;
@@ -415,9 +411,7 @@ try {
   })) && allOk;
 
   allOk = (await check('F22-2 Message opens the direct chat', [S], async () => {
-    // The web popup is two nested role=dialog elements (a scroll wrapper, then the card): the card is the last.
-    const dialog = S.page.getByRole('dialog').filter({ visible: true }).last();
-    await S.tap(dialog.getByRole('button', { name: 'Message', exact: true }), 'Message');
+    await S.tap(S.button('Message Priya'), 'Message');
     expect(await waitFor(async () => S.path().startsWith('/chat/'), { timeout: 10000 }), `path ${S.path()}`);
     return S.path();
   })) && allOk;
@@ -439,7 +433,7 @@ try {
     const wP = watchConfetti(P2, "You're connected with Agrim", 3500);
     await scanCode(P2, A2, camFile);
     expect(await A2.waitSeen("You're connected with Priya", 10000), 'Agrim never saw "You\'re connected with Priya"');
-    expect(await P2.seen(line), 'Priya\'s popup has no met line');
+    expect(await P2.seen(line), 'Priya\'s card has no met line');
     expect(await A2.waitSeen(line, 5000), 'Agrim\'s popup has no met line');
     await R.shot(A2.page, 'upgraded-agrim');
     await R.shot(P2.page, 'upgraded-priya');
@@ -461,12 +455,12 @@ try {
   })) && allOk;
 
   // ── Meet on short windows (brief 11) ───────────────────────────────────────────────────────
-  // [width, height, code side]: the frame where it fits, meetLayout's sizes where it does not.
+  // [width, height, code side].
   const fits = [
-    [320, 568, 218],
-    [375, 553, 203],
-    [375, 667, 240],
-    [390, 844, 240],
+    [320, 568, 243],
+    [375, 553, 227],
+    [375, 667, 325],
+    [390, 844, 340],
   ];
   const meetBoxes = (p) =>
     p.page.evaluate(() => {
@@ -474,7 +468,7 @@ try {
       const r = (e) => (e ? (({ x, y, width, height }) => ({ x, y, w: width, h: height }))(e.getBoundingClientRect()) : null);
       const scanBox = vis('[data-testid="tour-meet-scan"]');
       let scroller = null;
-      for (let n = scanBox; n; n = n.parentElement) {
+      for (let n = vis('[data-testid="tour-meet-qr"]'); n; n = n.parentElement) {
         if (/(auto|scroll)/.test(getComputedStyle(n).overflowY)) {
           scroller = { sh: n.scrollHeight, ch: n.clientHeight };
           break;
@@ -504,10 +498,6 @@ try {
         expect(m.page.sh <= m.page.ch + 0.5, `the page scrolls: ${m.page.sh} over ${m.page.ch}`);
         expect(near(m.code.w, side) && near(m.code.h, side), `code ${m.code.w}x${m.code.h}, wanted ${side}`);
         expect(m.title.y + m.title.h < m.code.y && m.code.y + m.code.h < m.scan.y, 'title, code and Scan out of order or overlapping');
-        if (side === 240) {
-          // The frame (Meet.html): title at 64, the code at 182, Scan 498 to 554.
-          expect(near(m.title.y, 64) && near(m.code.y, 182) && near(m.scan.y, 498) && near(m.scan.h, 56), `not the frame: title ${m.title.y}, code ${m.code.y}, Scan ${m.scan.y}+${m.scan.h}`);
-        }
         return `title ${m.title.y}, code ${m.code.y}+${m.code.w}, Scan ${m.scan.y}..${m.scan.y + m.scan.h}, tab bar ${m.tabs.y} (${gap}px), scroll ${m.scroller.sh}/${m.scroller.ch}`;
       })) && allOk;
     }
@@ -518,8 +508,9 @@ try {
   await freshCode(A2, 1);
   await fitCheck(A2, 'chromium');
 
-  const wkBrowser = await webkit.launch();
-  try {
+  const wkBrowser = await webkit.launch().catch(() => null);
+  if (!wkBrowser) R.record('fit webkit', 'skip', 'WebKit is not installed');
+  else try {
     const W2 = new Person({ browser: wkBrowser, name: 'Sam', email: 'meetu.sam@meshfolk.test', password: 'meshfolk-dev', base, env, dark: true, label: 'wk-sam' });
     people.push(W2);
     await W2.open();
@@ -537,9 +528,9 @@ try {
     await wkBrowser.close().catch(() => {});
   }
 
-  // The smaller codes scan, at 320x568: Agrim (meetn, no connections yet: the first-run Meet,
-  // code at its floor) is scanned by Sam; then, connected, by Priya (code 218).
-  for (const [scanner, side] of [[S, 192], [P, 218]]) {
+  // The smaller codes scan, at 320x568: Agrim (meetn, no connections yet: the first-run Meet)
+  // is scanned by Sam; then, connected, by Priya.
+  for (const [scanner, side] of [[S, 215], [P, 243]]) {
     allOk = (await check(`fit-scan ${scanner.name} scans Agrim's ${side}px code at 320x568`, [scanner, A], async () => {
       await scanner.closePopups();
       if (scanner.path() !== '/meet') await scanner.goto('/meet');
