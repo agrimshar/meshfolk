@@ -4,7 +4,8 @@
 //
 // It fails when a page would break for a person: an address without its page, a page without a
 // title or without its plain text, an inline script that the Content-Security-Policy would block, a
-// header, a public file or a picture that is missing, a screen that comes as a download of its own.
+// header, a public file or a picture that is missing, a screen that comes as a download of its own,
+// a font that shares a slow line with the app's script.
 // It also lists what the owner still has to fill in. --release (before a deploy)
 // fails on the facts of src/features/legal/owner.ts too: a public page must not say
 // "[Help email address]". A placeholder in public/.well-known never fails: until it is filled in,
@@ -59,6 +60,7 @@ for (const page of pages) {
   const legal = /^(terms|privacy|help(\/[a-z-]+)?)(\/index)?\.html$/.test(page.replaceAll(path.sep, '/'));
   if (!plain.includes('<h1>')) problems.push(`${page} says nothing without JavaScript`);
   else if (legal && !plain.includes('<h2>')) problems.push(`${page} does not have its text without JavaScript`);
+  if (/<link[^>]*as="font"|@font-face/.test(html)) problems.push(`${page} names a font file: only the running app may (src/theme/useAppFonts.web.ts)`);
   for (const file of scripts) if (!html.includes(`/_expo/static/js/web/${file}"`) && !onDemand(file)) later.add(file);
   for (const [, attributes, script] of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)) {
     if (/\bsrc=/.test(attributes) || /type="application\/(ld\+)?json"/.test(attributes)) continue;

@@ -4,7 +4,9 @@
 // useAppLockRead()     The gate (app/_layout.tsx) waits for it, so a locked app never shows first.
 // useAppLock()         For <AppLock>, once at the root: { phase, unlock(), signOut(), busy }. Locked at
 //                      the start of the app and after a minute away; covered as it leaves the front.
-//                      It asks by itself once each time it locks; after that the button does.
+//                      It asks by itself once each time it locks; after that the button does. While it is
+//                      on, Android keeps the app out of its switcher and out of screenshots.
+//                      Behind it the app is not in front: state.ts.
 // useAppLockSetting()  The row in Settings: null where the phone cannot (the web, Expo Go), else
 //                      { on, sub, disabled, toggle() }. Turning it on or off asks for the unlock.
 import { useMutation } from '@tanstack/react-query';
@@ -13,14 +15,12 @@ import { AppState, Keyboard, Platform } from 'react-native';
 
 import { holdPopups } from '@/components/openPopups';
 import { signOut } from '@/features/auth/signIn';
-import { createStore, useStore } from '@/lib/store';
+import { useStore } from '@/lib/store';
 
 import { lockEngine } from './engine';
 import { lockCopy, lockNext, startState, type LockState } from './model';
+import { settingStore, stateStore } from './state';
 import type { LockMethod } from './types';
-
-const settingStore = createStore(false, { persistKey: 'app-lock' });
-const stateStore = createStore<LockState>(startState(false));
 
 const settingRead = settingStore.ready.then(() => {
   if (lockEngine) stateStore.set(startState(settingStore.get()));
@@ -63,10 +63,23 @@ export function useAppLock(): AppLockModel {
 
   useEffect(() => {
     if (!lockEngine) return undefined;
-    const follow = (next: string) => stateStore.set((s) => lockNext(s, settingStore.get(), next === 'active', Date.now()));
+    const follow = (next: string) => {
+      const now = { wall: Date.now(), run: performance.now() };
+      stateStore.set((s) => lockNext(s, settingStore.get(), next === 'active', now));
+    };
     const subscription = AppState.addEventListener('change', follow);
     return () => subscription.remove();
   }, []);
+
+  useEffect(() => {
+    // Without a window (the app is on its way out) it fails, and the next return says it again.
+    const hide = () => {
+      if (AppState.currentState === 'active') lockEngine?.hideScreen?.(on).catch(() => undefined);
+    };
+    hide();
+    const subscription = AppState.addEventListener('change', hide);
+    return () => subscription.remove();
+  }, [on]);
 
   useEffect(() => {
     if (state.phase !== 'open') Keyboard.dismiss();
@@ -122,9 +135,10 @@ export function useAppLockSetting(): AppLockSetting | null {
     },
   });
   if (!lockEngine) return null;
+  const way = method ? lockCopy.sub(Platform.OS === 'android' ? 'android' : 'ios', method) : '';
   return {
     on,
-    sub: method ? lockCopy.sub(Platform.OS === 'android' ? 'android' : 'ios', method) : method === null ? lockCopy.none : '',
+    sub: method === null ? lockCopy.none : way && lockEngine.hideScreen ? lockCopy.noScreenshots(way) : way,
     disabled: !method && !on,
     toggle: () => {
       if (!turn.isPending) turn.mutate(!on);

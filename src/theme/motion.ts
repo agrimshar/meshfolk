@@ -5,6 +5,7 @@
 // Reduce Motion (useReducedMotion from @/theme): replace every move with a `reduced` fade,
 // hold lines still, keep haptics. Lists: useListMotion(). Anything else that moves by one of
 // these names: moveTiming().
+import { Platform } from 'react-native';
 import {
   Easing,
   FadeIn,
@@ -60,7 +61,7 @@ export const durations = {
   tourGlide: 250,
   /** Network: a thread between two people I introduced draws itself, once: slow enough to follow the pencil. */
   threadDraw: 900,
-  /** A row, card, chip or bubble joins a list: it fades in and rises 8px. */
+  /** A row, card, chip or bubble joins a list: it fades in and rises 8px (web: fades in). A toast too. */
   listIn: 200,
   /** It leaves: it fades where it is. Quicker than arriving, so the list feels answered. */
   listOut: 160,
@@ -98,11 +99,19 @@ export const springs = {
 /** How far a new item rises (space-2). */
 const LIST_RISE = 8;
 
+/**
+ * Web: it fades in where it stands. Reanimated takes a view that enters with first values of its own
+ * out of the page's flow for good (`position: absolute`, a moment after it arrived).
+ */
+const arriving =
+  Platform.OS === 'web'
+    ? FadeIn.duration(durations.listIn).easing(easings.fade)
+    : FadeInDown.duration(durations.listIn)
+        .easing(easings.standard)
+        .withInitialValues({ transform: [{ translateY: LIST_RISE }] });
+
 const moving = {
-  entering: FadeInDown.duration(durations.listIn)
-    .easing(easings.standard)
-    .withInitialValues({ transform: [{ translateY: LIST_RISE }] })
-    .reduceMotion(ReduceMotion.Never),
+  entering: arriving.reduceMotion(ReduceMotion.Never),
   exiting: FadeOut.duration(durations.listOut).easing(easings.fade).reduceMotion(ReduceMotion.Never),
   layout: LinearTransition.duration(durations.reflow).easing(easings.standard).reduceMotion(ReduceMotion.Never),
 };

@@ -9,4 +9,10 @@ export type LockEngine = {
   method: () => Promise<LockMethod | null>;
   /** The system's own question, with the phone's code as the second way. True when it is the owner. */
   unlock: (reason: string) => Promise<boolean>;
+  /**
+   * Keep the app's picture out of the app switcher, and with it out of every screenshot. null where
+   * the cover of AppLock is up in time (iOS), and in a build that cannot. Said again at every return:
+   * Android can make the window anew.
+   */
+  hideScreen: ((hidden: boolean) => Promise<void>) | null;
 };

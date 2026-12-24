@@ -57,12 +57,6 @@ export const layout = {
    */
   compactWidth: 360,
   /**
-   * Under this window width a request row puts its time and status under the text (PersonRow
-   * `stackOnNarrow`, fixes F25 at 320). Beside the status, "You asked Priya" (115px) next to
-   * "Accepted" (102px) needs a 370px window; 375 keeps the frame's row on an iPhone SE.
-   */
-  rowStackWidth: 375,
-  /**
    * Meet on a short window: the code (240 in the frame) may shrink to this, and no further,
    * so Scan opens above the tab bar (src/features/meet/meetLayout.ts). 80% of the frame's code:
    * a link of up to 84 characters (EXPO_PUBLIC_WEB_URL up to 38, https://meshfolk.expo.app is
@@ -85,12 +79,13 @@ export const layout = {
   },
   /** End padding of lists that scroll under the tab bar (.mf-scroll, .mf-people-list). */
   tabBarClearance: 132,
-  /** Web only: the fade at the top and bottom of lists under the tab bar (.mf-scroll mask-image). A mask, not a visible gradient. */
-  listFadeMask:
-    'linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - 168px), transparent calc(100% - 72px))',
-  /** Web only: the same fade with no tab bar under the list (iOS Safari's keyboard is up, so the bar is hidden): the top only. */
+  /**
+   * Web only: the fade at the top and bottom of lists that run under something (.mf-scroll
+   * mask-image). A mask, not a visible gradient. All there `from` px above the bottom, gone `to` px
+   * above it. Under the tab bar the words are gone where the bar starts and whole 24px above it, so
+   * the last row on the screen is as strong as the others.
+   */
   listFadeMaskTop: 'linear-gradient(to bottom, transparent 0, #000 12px)',
-  /** Web only: the same for a chat, which runs under its composer: all there `from` px above the bottom, gone `to` px above it. */
   threadFadeMask: (from: number, to: number) =>
     `linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - ${from}px), transparent calc(100% - ${to}px))`,
   /** Network: the "All people" pill sits this far from the bottom of the frame (.mf-allpeople). */
@@ -98,12 +93,8 @@ export const layout = {
   /** Composer floats this far from the bottom (chat HTML: bottom 28px) and the thread ends this far above (padding-bottom 108px). */
   composerBottom: 28,
   composerClearance: 108,
-  /**
-   * decided: toasts float this far from the bottom of the frame: 12px (space-3) above the
-   * All people pill (bottom 108, Button sm 48px). That clears the tab bar and the chat
-   * composer too. If a later brief moves the pill, move this with it.
-   */
-  toastBottom: 168,
+  /** A toast stands this far from the bottom where nothing floats at the foot (toastPlace.ts). */
+  toastBottom: 28,
 } as const;
 
 /** Lucide icons: 24px, 1.75 stroke, round caps (README, Icons). */

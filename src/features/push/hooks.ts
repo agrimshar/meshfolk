@@ -1,5 +1,5 @@
 // Notifications on this phone. Everything here does nothing where pushes cannot arrive (the web,
-// Expo Go on Android): `pushEngine` is null there.
+// Expo Go on Android, an Android build without its Firebase file): `pushEngine` is null there.
 //
 // useNotificationAccess()   For Settings: { access: 'none' | 'loading' | 'ask' | 'granted' |
 //                           'blocked', request(), openSettings() }. 'none': hide it all.
@@ -9,7 +9,7 @@
 //     so an account that signed out offline tells it nothing more.
 //   - A tap opens the screen it is about once the gate lets the person in; signed out it is dropped.
 //   - A banner while the app is open stays away for the chat or the Inbox in front, and opening a
-//     chat clears its notifications from the phone's list.
+//     chat clears its notifications from the phone's list. Behind App lock nothing is in front.
 //   - Our own question: `card`, once per phone, after the first connection or the first ask.
 // useTimeZone()             Tells the server which time zone I am in (also on the web), so that a
 //                           reminder comes by day. At every start and when it changed.
@@ -20,6 +20,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { useAnyPopupOpen } from '@/components/openPopups';
 import { useSession } from '@/features/auth/session';
 import { useAboutDue } from '@/features/onboarding/useAboutAfterConnecting';
+import { useAppOpen } from '@/features/settings/lock/state';
 import { useTourStage } from '@/features/tour/hooks';
 import { api } from '@/lib/backend';
 import { isUnexpected } from '@/lib/errors';
@@ -141,11 +142,13 @@ export function usePushHost(): PushHostModel {
 
   usePushTaps(status, pathname);
 
-  const front = useRef(pathname);
+  // Behind App lock no screen is in front: its banners come, and nothing leaves the phone's list.
+  const appOpen = useAppOpen();
+  const front = useRef('');
   useEffect(() => {
-    front.current = pathname;
-    if (inFront) void pushEngine?.clear((data) => isAbout(data, pathname)).catch(() => undefined);
-  }, [pathname, inFront]);
+    front.current = appOpen ? pathname : '';
+    if (inFront && appOpen) void pushEngine?.clear((data) => isAbout(data, pathname)).catch(() => undefined);
+  }, [pathname, inFront, appOpen]);
   useEffect(() => {
     pushEngine?.showWhileOpen((data) => showsWhileOpen(data, front.current));
   }, []);

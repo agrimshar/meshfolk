@@ -1,4 +1,4 @@
-// Dynamic layer over app.json. Three jobs, each for one kind of build; everything else is app.json.
+// Dynamic layer over app.json. Four jobs, each for one kind of build; everything else is app.json.
 //
 // 1. A development server runs the web app without server rendering.
 //    app.json sets web.output "static" (each route is rendered to HTML at build time, which is
@@ -20,6 +20,10 @@
 // 3. A store build opens the links of its own web address.
 //    app.json names the hosted address; EXPO_PUBLIC_WEB_URL (what the QR codes hold) wins over
 //    it, so the two never differ. A plain http address (a local server) changes nothing.
+// 4. An Android build that can receive notifications.
+//    They come through Firebase, which wants its file inside the build: GOOGLE_SERVICES_JSON, a file
+//    variable of the EAS project, holds the path to it. Without it no notification can arrive, so
+//    that build has none of the app's questions and switches about them (src/features/push/engine.ts).
 const { webHeaders } = require('./scripts/web-headers');
 
 const setPluginOptions = (plugins, name, options) =>
@@ -62,6 +66,10 @@ module.exports = ({ config }) => {
         intentFilters: next.android.intentFilters.map((filter) => ({ ...filter, data: filter.data.map((d) => ({ ...d, host })) })),
       },
     };
+  }
+
+  if (env.GOOGLE_SERVICES_JSON) {
+    next = { ...next, android: { ...next.android, googleServicesFile: env.GOOGLE_SERVICES_JSON } };
   }
   return next;
 };

@@ -22,7 +22,7 @@ Every type below: linked to the person, used for **App Functionality** only, **n
 
 Expo also receives a random number that stands for the install with each check for an update. It is a Device ID too, but not linked to the person. Apple takes one answer per type, so the answer stays "linked".
 
-Not collected: location (the internet address is never used to find a place), the address book, photos, audio (the phone's or browser's own speech service turns speech into text; we never receive it), search history (search words are used for the answer and not stored), health, money, browsing, purchases, advertising data, crash data (the last 20 error codes stay on the phone).
+Not collected: location (the internet address is never used to find a place), the address book, photos, audio (the phone's or browser's own speech service turns speech into text; we never receive it), search history (search words are used for the answer and not stored), health, money, browsing, purchases, advertising data, crash data (the last 20 error codes stay on the phone). What the app keeps on the phone to work without a connection (a copy of the lists and chats, for 30 days without use, and what waits to be sent) is not collected either: it goes only to the server it came from, and signing out clears it.
 
 Tracking: **No.** No advertising identifier, no analytics or advertising code, so the app never shows Apple's tracking question.
 
@@ -35,6 +35,7 @@ Tracking: **No.** No advertising identifier, no analytics or advertising code, s
 | Notifications | after the first connection or the first ask, never at launch | fixed lines without names |
 | Motion | first tap on Bump (iPhone) | to feel the moment two phones touch |
 | Face ID | when App lock is turned on | to open the app |
+| Detect screenshots (Android 14 and later) | never: Android grants it by itself | it comes with the part that hides the app in the app switcher while App lock is on. The app does nothing with a screenshot, but the phone tells the person that meshfolk noticed it |
 
 ## Google Play: data safety
 

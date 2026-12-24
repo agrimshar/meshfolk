@@ -35,12 +35,12 @@ export const webViewport = 'width=device-width, initial-scale=1, viewport-fit=co
  *   applyWebTheme) wins over the system scheme (the media query: a page whose script did
  *   not run).
  * - .mf-loading (LoadingSign.web.tsx): seen only when the app takes more than a second to start. .mf-plain (PlainPage.web.tsx): the page without JavaScript. Both stand in the exported HTML, so their ink follows the scheme here; the app's fonts are not there yet.
- * - The keyboard focus ring (meshfolk.css :focus-visible): 2px accent, 2px offset, on every button, link, tab, radio and checkbox, in the accent of the chosen scheme. #root takes focus after a popup that changed screens (focusVisible.ts) and draws none.
+ * - The keyboard focus ring (meshfolk.css :focus-visible): 2px accent, 2px offset, on every button, link, tab, radio and checkbox, in the accent of the chosen scheme. A popup's card and the title of a screen take the focus when they open (focusVisible.ts) and draw none.
+ * - High contrast (forced-colors, a Windows setting): the browser takes every fill and shadow away, so each button, field and popup gets a line, and what is chosen a thick one in the system's own colour.
  */
 export const webRootCss = `
 html, body { height: 100%; height: 100dvh; overscroll-behavior: none; }
 #root { height: 100%; }
-[role="dialog"]:focus { outline: none; }
 :root { --mf-focus: ${colorTokens.light.accent}; }
 @media (prefers-color-scheme: dark) { :root { --mf-focus: ${colorTokens.dark.accent}; } }
 :root { --mf-ink: ${colorTokens.light.onSurface}; }
@@ -60,7 +60,12 @@ html[data-theme="dark"] { --mf-ink: ${colorTokens.dark.onSurface}; }
 html[data-theme="light"] { --mf-focus: ${colorTokens.light.accent}; }
 html[data-theme="dark"] { --mf-focus: ${colorTokens.dark.accent}; }
 :is(button, a, [role="button"], [role="link"], [role="tab"], [role="radio"], [role="checkbox"], [role="switch"], [role="menuitem"]):focus-visible { outline: 2px solid var(--mf-focus); outline-offset: 2px; }
-#root:focus, [role="heading"]:focus { outline: none; }
+[role="dialog"]:focus, [role="heading"]:focus { outline: none; }
+@media (forced-colors: active) {
+  :is(button, input, textarea, [role="button"], [role="dialog"], [role="radio"], [role="tab"], [role="switch"], [role="checkbox"]) { border: 1px solid ButtonBorder !important; }
+  :is([aria-checked="true"], [aria-selected="true"]) { border: 3px solid Highlight !important; }
+  :is(button, [role]):is([disabled], [aria-disabled="true"]) { border-color: GrayText !important; }
+}
 body { margin: 0; overflow: hidden; background-color: ${webGround.light}; }
 @media (prefers-color-scheme: dark) {
   body { background-color: ${webGround.dark}; }

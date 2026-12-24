@@ -10,7 +10,8 @@ import { useAppLock } from './hooks';
  * What stands in front of the app while App lock is on (rules: hooks.ts). Mounted once in
  * src/shell/AppProviders.tsx, over every screen and popup.
  *
- * covered: the paper and the wordmark, for the app switcher's picture. locked: a monster at a closed
+ * covered: the paper and the wordmark, for the app switcher's picture on iOS (Android takes none: the
+ * window is marked, engine.ts) and until the app is back. locked: a monster at a closed
  * door, "meshfolk is locked", "Unlock" (the phone's own question, asked once by itself) and "Sign
  * out", the way on for someone the phone does not know any more.
  */

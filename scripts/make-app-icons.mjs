@@ -1,8 +1,8 @@
-// Draws the app icon, the Android adaptive icon layers, the favicon, the splash marks and the
-// web manifest's icons from the meshfolk mark (the same shapes as src/components/MeshfolkMark.tsx,
+// Draws the app icon, the Android adaptive icon layers and notification icon, the favicon, the splash
+// marks and the web manifest's icons from the meshfolk mark (the same shapes as src/components/MeshfolkMark.tsx,
 // in the wordmark's proportions: a 26px disc holding a 14px mark).
 //
-//   node scripts/make-app-icons.mjs
+//   node scripts/make-app-icons.mjs [file.png ...]     (all of them, or only the named ones)
 //
 // It writes assets/images/*.png and public/icons/*.png. Run it again only when the mark or the two ground colours
 // change. It draws with the Chromium that the end-to-end tests install
@@ -53,6 +53,9 @@ const pictures = [
   { file: 'android-icon-background.png', size: 512, ground: CREAM, inner: '' },
   // Themed icons use the alpha only: the mark by itself.
   { file: 'android-icon-monochrome.png', size: 432, ground: null, inner: mark(210, '#000000') },
+  // Android's status bar and the head of a notification: the alpha only again, but with no launcher to
+  // crop it, so the mark fills the square. It is a little lower than its viewBox: 4px up centres it.
+  { file: 'notification-icon.png', size: 96, ground: null, inner: `<div style="margin-top:-8px">${mark(90, '#ffffff')}</div>` },
   { file: 'favicon.png', size: 48, ground: null, inner: disc(48, OLIVE_BLACK, CREAM) },
   // Splash: shown 76pt wide (app.json), so 228px is its 3x size. One per theme.
   { file: 'splash-icon.png', size: 228, ground: null, inner: disc(228, OLIVE_BLACK, CREAM) },
@@ -74,9 +77,11 @@ const pictures = [
   },
 ];
 
+const only = process.argv.slice(2);
 const browser = await chromium.launch();
 try {
   for (const { dir = images, file, size, height = size, ground, inner } of pictures) {
+    if (only.length > 0 && !only.includes(file)) continue;
     const page = await browser.newPage({ viewport: { width: size, height }, deviceScaleFactor: 1 });
     await page.setContent(
       `<body style="margin:0;width:${size}px;height:${height}px;display:flex;align-items:center;justify-content:center;background:${

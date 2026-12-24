@@ -14,6 +14,7 @@ import { MIN_PASSWORD } from '@/features/auth/model';
 import { useSession } from '@/features/auth/session';
 import { changePassword, signOut, signOutEverywhere } from '@/features/auth/signIn';
 import { capFirstName, MAX_FIRST_NAME, onboardingCopy } from '@/features/onboarding/model';
+import { nameProblem } from '@/features/profile/model';
 import { api } from '@/lib/backend';
 import { errorText } from '@/lib/errors';
 import { haptics } from '@/lib/haptics';
@@ -75,6 +76,8 @@ export function useChangeName({ onClose }: { onClose: () => void }): ChangeNameM
   const [value, setValue] = useState(profile?.first_name ?? '');
   const [tried, setTried] = useState(false);
   const change = nameChange(profile?.first_name ?? '', value);
+  // The name I have may be older than the rule.
+  const problem = change === 'same' ? null : nameProblem(value);
   const save = useMutation({
     // In line with the edits on Your profile, which put the whole profile into the cache too.
     scope: { id: 'update-profile' },
@@ -98,11 +101,11 @@ export function useChangeName({ onClose }: { onClose: () => void }): ChangeNameM
     },
     maxLength: MAX_FIRST_NAME,
     hint: onboardingCopy.name.hint,
-    fieldError: tried && change === 'missing' ? onboardingCopy.name.missing : null,
+    fieldError: tried ? problem : null,
     error: save.error ? errorText(save.error, 'name') : null,
     save: () => {
       setTried(true);
-      if (save.isPending || change === 'missing') return;
+      if (save.isPending || change === 'missing' || problem) return;
       if (change === 'same') onClose();
       else save.mutate(change.save);
     },

@@ -14,11 +14,18 @@ export type { TextVariant };
  */
 const webSmoothing = Platform.OS === 'web' ? ({ WebkitFontSmoothing: 'antialiased' } as TextStyle) : null;
 
+/**
+ * Web only: the browser's own fonts, for a letter that ours do not have and until our files are there
+ * (useAppFonts.web.ts). Without them a browser takes its page font, a Times. "System" is the name that
+ * react-native-web turns into the system's list.
+ */
+const standIn = Platform.OS === 'web' ? { serif: ', Georgia, serif', sans: ', System' } : { serif: '', sans: '' };
+
 function fontFamilyFor(spec: TypeSpec): string {
-  if (spec.family === 'serif') return serifFamily(spec.fontSize);
+  if (spec.family === 'serif') return serifFamily(spec.fontSize) + standIn.serif;
   const family = (sansFamilies as Record<number, string>)[spec.weight];
   if (!family) throw new Error(`No sans font file for weight ${spec.weight}`);
-  return family;
+  return family + standIn.sans;
 }
 
 function style(spec: TypeSpec, scale: number): TextStyle {

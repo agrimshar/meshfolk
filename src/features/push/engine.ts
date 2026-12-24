@@ -1,6 +1,7 @@
 // Notifications on iOS and Android, through expo-notifications. null where pushes cannot arrive:
-// a build without the module, and Expo Go on Android (the module throws there). Every feature that
-// needs them hides itself when `pushEngine` is null.
+// a build without the module, Expo Go on Android (the module throws there) and an Android build
+// without its Firebase file (app.config.js: the phone would get no address, while the switches said
+// "on"). Every feature that needs them hides itself when `pushEngine` is null.
 //
 // The module is loaded on first use, never at the top: importing it fails in a build without it.
 import type * as NotificationsModule from 'expo-notifications';
@@ -10,13 +11,17 @@ import { Linking, Platform } from 'react-native';
 
 import { isExpoGo } from '@/lib/platform';
 
+import { hasFirebase } from './model';
 import type { PushEngine, PushPermission } from './types';
 
 /** One Android channel for everything: the app's own switches say more than the phone's could. */
 const CHANNEL = 'default';
 
 function available(): boolean {
-  if (Platform.OS === 'android' && isExpoGo) return false;
+  if (Platform.OS === 'android') {
+    const build = requireOptionalNativeModule<{ manifest?: unknown }>('ExponentConstants');
+    if (isExpoGo || !hasFirebase(build?.manifest)) return false;
+  }
   return Boolean(requireOptionalNativeModule('ExpoPushTokenManager') && requireOptionalNativeModule('ExpoNotificationPermissionsModule'));
 }
 

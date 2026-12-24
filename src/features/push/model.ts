@@ -15,6 +15,20 @@ export const permissionCopy = {
   blocked: { label: 'Notifications are off', sub: "Turn them on in your phone's settings" },
 } as const;
 
+/**
+ * Can a push reach this Android build? Only with the Firebase file inside (app.config.js). `builtWith`
+ * is the app config packed with the build, a text on Android: the config of an update that came later
+ * says how the update was made, not what the phone holds.
+ */
+export function hasFirebase(builtWith: unknown): boolean {
+  try {
+    const config = (typeof builtWith === 'string' ? JSON.parse(builtWith) : builtWith) as { android?: { googleServicesFile?: unknown } } | null;
+    return Boolean(config?.android?.googleServicesFile);
+  } catch {
+    return false;
+  }
+}
+
 /** What the server puts in a push: `{ kind, path }`. Anything else is not ours. */
 export type PushData = { kind: string; path: string };
 

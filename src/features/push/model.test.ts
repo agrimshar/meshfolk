@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isCalmPlace, pushData, sessionIdOf, showsWhileOpen, tapTarget } from './model';
+import { hasFirebase, isCalmPlace, pushData, sessionIdOf, showsWhileOpen, tapTarget } from './model';
 
 const chat = '/chat/6f1c2a34-0000-4000-8000-000000000001';
 
@@ -49,5 +49,14 @@ describe('sessionIdOf', () => {
     expect(sessionIdOf(token({ sub: 'me' }))).toBeNull();
     expect(sessionIdOf('not a token')).toBeNull();
     expect(sessionIdOf(undefined)).toBeNull();
+  });
+});
+
+describe('an Android build', () => {
+  it('can be reached only with its Firebase file inside', () => {
+    const built = (android: object) => JSON.stringify({ name: 'meshfolk', android });
+    expect(hasFirebase(built({ package: 'x', googleServicesFile: '/build/google-services.json' }))).toBe(true);
+    expect(hasFirebase(built({ package: 'x' }))).toBe(false);
+    for (const odd of [undefined, null, '', 'not json', '{}', 'null']) expect(hasFirebase(odd)).toBe(false);
   });
 });

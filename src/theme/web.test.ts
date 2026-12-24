@@ -56,6 +56,11 @@ describe('webRootCss', () => {
     expect(webRootCss).toContain(`html[data-theme="dark"] { --mf-focus: ${colorTokens.dark.accent}; }`);
     expect(webRootCss).toContain(':focus-visible { outline: 2px solid var(--mf-focus); outline-offset: 2px; }');
   });
+  it('gives buttons, fields and what is chosen a line where the browser takes the fills away', () => {
+    const forced = webRootCss.slice(webRootCss.indexOf('@media (forced-colors: active)'));
+    expect(forced).toMatch(/button, input, textarea.*border: 1px solid ButtonBorder/);
+    expect(forced).toMatch(/\[aria-checked="true"\], \[aria-selected="true"\].*Highlight/);
+  });
 });
 
 describe('what stands on a page before the app runs', () => {

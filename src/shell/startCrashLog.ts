@@ -1,7 +1,5 @@
 // Gives the crash log (src/lib/report.ts) its storage and the name of this release, and sends it
 // the server answers that broke their contract. Called once in app/_layout.tsx.
-//
-// To attach Sentry or the like: setReportSink((failure) => ...) here.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requireOptionalNativeModule } from 'expo';
 import Constants from 'expo-constants';

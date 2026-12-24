@@ -24,6 +24,7 @@ const CARD: Partial<Record<string, string>> = {
   ask_found: 'Someone may help with an ask you keep',
   met: 'People you met the day before',
   thanks: 'Say how an introduction went',
+  ask_closed: 'Your ask has closed',
 };
 
 /** One entry: what it is, when, and what was written. */

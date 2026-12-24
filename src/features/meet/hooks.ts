@@ -34,10 +34,18 @@ export { useMeetPopups, type MeetPopupsModel } from './useMeetPopups';
 export { useMyCode, type MyCodeModel } from './useMyCode';
 export { useScanner, type ScannerModel } from './useScanner';
 
-/** Full brightness while Meet is open, restored on leaving (QRFrame README). Native only. */
+/**
+ * Full brightness while Meet is open, restored on leaving (QRFrame README). Native only. Android gives
+ * the screen back to the phone by itself; only iOS needs the brightness of before. Android is not asked
+ * for it either: with automatic brightness on that can fail, and the code would stay dim.
+ */
 function useFullBrightness(active: boolean) {
   useEffect(() => {
     if (!active || Platform.OS === 'web') return undefined;
+    if (Platform.OS === 'android') {
+      void Brightness.setBrightnessAsync(1).catch(() => undefined);
+      return () => void Brightness.restoreSystemBrightnessAsync().catch(() => undefined);
+    }
     let previous: number | null = null;
     let cancelled = false;
     void Brightness.getBrightnessAsync()
@@ -49,8 +57,7 @@ function useFullBrightness(active: boolean) {
       .catch(() => undefined);
     return () => {
       cancelled = true;
-      if (Platform.OS === 'android') void Brightness.restoreSystemBrightnessAsync().catch(() => undefined);
-      else if (previous !== null) void Brightness.setBrightnessAsync(previous).catch(() => undefined);
+      if (previous !== null) void Brightness.setBrightnessAsync(previous).catch(() => undefined);
     };
   }, [active]);
 }

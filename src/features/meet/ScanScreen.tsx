@@ -1,5 +1,4 @@
 import { CameraView } from 'expo-camera';
-import { useIsFocused } from 'expo-router';
 import { useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
@@ -10,6 +9,7 @@ import { useCameraAccess, useScanner, type CameraAccessModel, type ScannerModel 
 import { CodeProblemPopup } from './popups/CodeProblemPopup';
 import { ScannedCard } from './ScannedCard';
 import { SCAN_BAR, SCAN_CAPTION_HEIGHT, SCAN_GAP, SCAN_PILL_HEIGHT, SCAN_TITLE_HEIGHT, scanLayout } from './scanLayout';
+import { useActiveFocus } from './useActiveFocus';
 import { sharpenWebCamera } from './webCamera';
 
 /** Scan.html padding: 56 top, 40 bottom, 24 at the sides. */
@@ -31,8 +31,8 @@ const SHARPEN_AFTER_MS = 300;
  *   whole camera picture, not only the square. When a code is read the brackets move in and
  *   turn accent, and the square dims under the scrim with a spinner while the code is used.
  * - Read: the camera stays, the square stays dim, and a card says who it was, with "Next person"
- *   (ScannedCard). It takes the place of the words around the square. Under another screen the
- *   camera is off.
+ *   (ScannedCard). It takes the place of the words around the square. Under another screen, behind
+ *   App lock and while the app is not in front the camera is off.
  * - "That code has expired" (48) for a used, expired or foreign-world code; the same popup
  *   without a title for any other failure (offline, server). Both lead back to scanning.
  * - Camera access is off (47) when permission is refused; a browser has words of its own, and so
@@ -43,8 +43,9 @@ const SHARPEN_AFTER_MS = 300;
 export function ScanScreen() {
   const access = useCameraAccess();
   const scanner = useScanner();
-  // Only in front: under a chat that was opened from the card, a camera would go on reading codes.
-  const cameraOn = useIsFocused() && access.granted;
+  // Only in front: under a chat that was opened from the card, or behind App lock, a camera would go
+  // on reading codes, and each one connects.
+  const cameraOn = useActiveFocus().active && access.granted;
 
   return (
     <Screen camera top={TOP} bottom={BOTTOM} padX={SIDE}>
