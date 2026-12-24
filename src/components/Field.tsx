@@ -40,12 +40,12 @@ import { useLineHeight } from './useLineHeight';
  * - line (.mf-field--line): `surface-container` with an inset 1.5px `control-outline` ring.
  *   In popups: Ask message (20, rows 4), Add a tag (44, single line), Edit sentence
  *   (45, rows 3), Report note (39, rows 2). With `drafted` it also shows the draft's
- *   pencil (same place and size; `on-surface-variant`, opacity 0.6) and paddingRight 48:
+ *   pencil (same place and size; `on-surface-variant`, opacity 0.7) and paddingRight 48:
  *   the Ask message (20) is drafted text. Background, ring and text colour stay.
  *   In a popup, a single-line Field with no onSubmitEditing presses the popup's filled button on Return (returnKeyType "done").
  * - draft (.mf-field--draft in .mf-draft): `secondary-container` with
  *   on-secondary-container text, paddingRight 48, and icons.edit at 18px
- *   (on-secondary-container, opacity 0.6) absolute bottom 16 right 16 (the owner, 6 December: the pencil and the mic sit at the bottom right). While `drafted` is
+ *   (on-secondary-container, opacity 0.7) absolute bottom 16 right 16 (the owner, 6 December: the pencil and the mic sit at the bottom right). While `drafted` is
  *   true the tint shows; the parent sets drafted=false on the first keystroke and the
  *   field becomes `filled`. The Vouch note (23).
  *
@@ -66,6 +66,9 @@ import { useLineHeight } from './useLineHeight';
  * color="onSurfaceVariant">"Microphone access is off"</Text> and a text Button (size sm)
  * "Open Settings". The pencil and the mic never share a field: with `drafted` the pencil
  * shows and the mic does not.
+ *
+ * Return on the web: a single line keeps the focus (react-native-web would drop it on the page),
+ * unless `submitBehavior` says 'blurAndSubmit'.
  *
  * Accessibility labels from the frames, word for word: "First name",
  * "What can people come to you for", "Tag", "Your message to Sam, drafted for you. Edit
@@ -116,6 +119,9 @@ export type FieldProps = Pick<
 };
 
 export type TextInputRef = ComponentRef<typeof TextInput>;
+
+/** The least that keeps the pencil at 3:1 on its field in both schemes. */
+const PENCIL_OPACITY = 0.7;
 
 /**
  * Web only: a textarea does not grow with its text (iOS and Android multiline inputs do).
@@ -245,6 +251,8 @@ export function Field({
           returnKeyType={returnKeyType ?? (popupSubmit ? 'done' : undefined)}
           onSubmitEditing={onSubmitEditing ?? popupSubmit}
           submitBehavior={submitBehavior}
+          // react-native-web does not know submitBehavior: it reads this, and drops the focus on Enter unless told not to.
+          blurOnSubmit={Platform.OS === 'web' && !multiline ? submitBehavior === 'blurAndSubmit' : undefined}
           textContentType={textContentType}
           onBlur={(e) => {
             setFocused(false);
@@ -275,7 +283,7 @@ export function Field({
         {pencil ? (
           <View
             pointerEvents="none"
-            style={{ position: 'absolute', bottom: theme.space[4], right: theme.space[4], opacity: 0.6 }}
+            style={{ position: 'absolute', bottom: theme.space[4], right: theme.space[4], opacity: PENCIL_OPACITY }}
           >
             <Icon icon={icons.edit} size="sm" color={pencil} />
           </View>

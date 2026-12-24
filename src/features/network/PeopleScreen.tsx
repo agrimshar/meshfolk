@@ -1,6 +1,6 @@
-import { Platform, SectionList, View, type ViewStyle } from 'react-native';
+import { SectionList, View } from 'react-native';
 
-import { Avatar, EmptyState, PersonRow, Screen, ScreenHeader, ScreenState, SearchBar, SectionLabel, SegmentedControl, StatusText } from '@/components';
+import { Avatar, EmptyState, PersonRow, Screen, ScreenHeader, ScreenState, SearchBar, SectionLabel, SegmentedControl, StatusText, useTabListEdges } from '@/components';
 import { IntroductionsEntry } from '@/features/introduce/IntroductionsEntry';
 import { useFontScale, useTheme } from '@/theme';
 
@@ -52,7 +52,8 @@ export function PeopleScreen() {
 
 /** A SectionList, not TabScrollView: a network can hold hundreds of people. */
 function People({ m }: { m: PeopleModel }) {
-  const { layout, space } = useTheme();
+  const { space } = useTheme();
+  const edges = useTabListEdges();
   return (
     <>
       <StatusText spokenOnly>{m.found}</StatusText>
@@ -101,16 +102,11 @@ function People({ m }: { m: PeopleModel }) {
         initialNumToRender={12}
         style={[
           { flex: 1, minHeight: 0, marginHorizontal: -space[4], marginTop: space[1] },
-          Platform.OS === 'web' ? fadeMask(layout.listFadeMask) : null,
+          edges.ends,
         ]}
         // The first 12px are the web's fade: nothing rests under it.
-        contentContainerStyle={{ paddingTop: space[3], paddingHorizontal: space[6], paddingBottom: layout.tabBarClearance }}
+        contentContainerStyle={{ paddingTop: space[3], paddingHorizontal: space[6], paddingBottom: edges.paddingBottom }}
       />
     </>
   );
-}
-
-/** Web only: react-native-web passes mask-image through to CSS (as TabScrollView does). */
-function fadeMask(mask: string): ViewStyle {
-  return { maskImage: mask, WebkitMaskImage: mask } as unknown as ViewStyle;
 }

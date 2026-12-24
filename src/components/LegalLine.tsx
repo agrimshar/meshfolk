@@ -26,7 +26,8 @@ export function LegalLine({ links }: LegalLineProps) {
       <Text variant="caption" color="onSurfaceVariant" align="center">
         By continuing you agree to our
       </Text>
-      <View style={row}>
+      {/* It may be narrower than its links are together: then they wrap, and none is off the screen. */}
+      <View style={[row, { flexShrink: 1, maxWidth: '100%' }]}>
         {links.map(({ label, onPress }, i) => (
           <View key={label} style={[row, { flexWrap: 'nowrap' }]}>
             {i > 0 && i === links.length - 1 ? (

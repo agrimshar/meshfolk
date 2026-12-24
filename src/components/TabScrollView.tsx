@@ -3,6 +3,7 @@ import { Platform, ScrollView, type ScrollViewInstance, type ScrollViewProps, ty
 
 import { useTheme } from '@/theme';
 
+import { useClearOfToast } from './toastPlace';
 import { useWebKeyboardInset } from './useWebKeyboardInset';
 
 /**
@@ -14,17 +15,15 @@ import { useWebKeyboardInset } from './useWebKeyboardInset';
  *   content gets paddingHorizontal `padX`: 16 for card lists (Inbox, Past requests),
  *   24 for plain rows on the ground (All people).
  * - contentContainerStyle paddingBottom = theme.layout.tabBarClearance (132), so the last
- *   row rests fully above the bar.
- * - Fade (web only): style { maskImage: theme.layout.listFadeMask, WebkitMaskImage: same }
- *   (cast through ViewStyle like Glass's webBackdrop). While iOS Safari's keyboard is up
- *   (useWebKeyboardInset above 0) the tab bar is hidden, so the mask is
- *   theme.layout.listFadeMaskTop: the top fade only. Native: no fade; the glass bar
- *   is enough.
+ *   row rests fully above the bar; more while a toast stands over the bar.
+ * - Fade (web only): a mask at both ends (theme.layout.threadFadeMask). Native: no fade; the glass bar is
+ *   enough.
+ * - Web: a control reached with Tab is scrolled clear of the bar and of the fade (useTabListEdges).
  * - showsVerticalScrollIndicator false. keyboardShouldPersistTaps "handled".
  * - All other ScrollView props pass through (refreshControl, onScroll).
  * - `ref` reaches the React Native ScrollView (scrollTo, scrollToEnd). React 19: a plain prop.
- * For a list longer than about 50 rows use a FlatList with the same margins, padding
- * and `fadeMask` instead (All people with many people, Chats).
+ * For a list longer than about 50 rows use a FlatList with the same margins and padding and
+ * `useTabListEdges()` in its style instead (All people with many people, Chats).
  *
  * Used by: 08-People, 30-InboxBusy.
  */
@@ -40,9 +39,7 @@ export type TabScrollViewProps = Omit<ScrollViewProps, 'contentContainerStyle' |
 
 export function TabScrollView({ children, padX = 16, marginTop = 0, ref, ...rest }: TabScrollViewProps) {
   const theme = useTheme();
-  // Web: while iOS Safari's keyboard is up the tab bar is hidden (TabBar), so nothing is under
-  // the list's end to fade into. 0 on native.
-  const barHidden = useWebKeyboardInset() > 0;
+  const { ends, paddingBottom } = useTabListEdges();
   return (
     <ScrollView
       ref={ref}
@@ -51,16 +48,38 @@ export function TabScrollView({ children, padX = 16, marginTop = 0, ref, ...rest
       {...rest}
       style={[
         { flex: 1, minHeight: 0, marginHorizontal: -theme.space[4], marginTop },
-        Platform.OS === 'web' ? fadeMask(barHidden ? theme.layout.listFadeMaskTop : theme.layout.listFadeMask) : null,
+        ends,
       ]}
-      contentContainerStyle={{ paddingHorizontal: padX, paddingBottom: theme.layout.tabBarClearance }}
+      contentContainerStyle={{ paddingHorizontal: padX, paddingBottom }}
     >
       {children}
     </ScrollView>
   );
 }
 
-/** The same fade for a FlatList. Web only: react-native-web passes mask-image through to CSS (with the -webkit- prefix). */
+/**
+ * The two ends of a list that scrolls under the tab bar, for a FlatList too: `ends` for its style,
+ * `paddingBottom` for its content, so the last row rests above the bar, or above a toast while one
+ * shows. Web: it fades out before both, and the browser scrolls a control that takes the keyboard
+ * focus clear of them. While iOS Safari's keyboard is up the bar is hidden (TabBar), so the list has
+ * no foot to fade into.
+ */
+export function useTabListEdges(): { ends: ViewStyle | null; paddingBottom: number } {
+  const { layout, space } = useTheme();
+  const barHidden = useWebKeyboardInset() > 0;
+  const foot = useClearOfToast(barHidden ? 0 : layout.tabBar.bottom + layout.tabBar.height);
+  const paddingBottom = Math.max(layout.tabBarClearance, foot + space[10]);
+  if (Platform.OS !== 'web') return { ends: null, paddingBottom };
+  const ends = {
+    ...fadeMask(foot > 0 ? layout.threadFadeMask(foot + space[6], foot) : layout.listFadeMaskTop),
+    // react-native-web passes both through to CSS; React Native has no such style.
+    scrollPaddingTop: space[4],
+    scrollPaddingBottom: foot > 0 ? foot + space[10] : 0,
+  } as ViewStyle;
+  return { ends, paddingBottom };
+}
+
+/** A mask as a style. Web only: react-native-web passes mask-image through to CSS (with the -webkit- prefix). */
 export function fadeMask(mask: string): ViewStyle {
   return { maskImage: mask, WebkitMaskImage: mask } as unknown as ViewStyle;
 }

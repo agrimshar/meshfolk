@@ -22,6 +22,7 @@ function ToastSection() {
     <View style={{ gap: theme.space[3], alignItems: 'flex-start' }}>
       <Toast message="Removed Agrim." />
       <Toast message="Unblocked. Scan in person to connect again." />
+      <Toast message="Couldn't copy that." problem />
       <Toast message="Chat muted." action={{ label: 'Undo', onPress: noop }} />
       <Button label="Show toast" variant="tonal" onPress={() => toast.show('Removed Agrim.')} />
       <Button

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Button, CheckRow, ChoiceRow, Field, heading, Icon, icons, NoteBlock, Popup, StatusText, Text } from '@/components';
+import { Button, CheckRow, Field, heading, Icon, icons, NoteBlock, OptionGroup, Popup, StatusText, Text } from '@/components';
 import { useTheme } from '@/theme';
 
 import { useReport, type ReportedMessage } from '../hooks';
@@ -104,11 +104,13 @@ export function ReportPopup({ visible, person, message = null, onClose, onBlocke
           <Text variant="bodyStrong" {...heading(3)}>
             {m.question}
           </Text>
-          <View accessibilityRole="radiogroup" accessibilityLabel={m.question}>
-            {m.reasons.map((r, i) => (
-              <ChoiceRow key={r.key} first={i === 0} label={r.label} sub={r.sub} selected={r.selected} onPress={r.select} />
-            ))}
-          </View>
+          <OptionGroup
+            look="rows"
+            accessibilityLabel={m.question}
+            options={m.reasons.map((r) => ({ key: r.key, label: r.label, description: r.sub }))}
+            value={m.reasons.find((r) => r.selected)?.key ?? null}
+            onChange={(key) => m.reasons.find((r) => r.key === key)?.select()}
+          />
         </View>
         <Field
           variant="line"

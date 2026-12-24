@@ -1,4 +1,4 @@
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 
 import { useFontScale, useTheme } from '@/theme';
 
@@ -22,7 +22,8 @@ import { Touchable } from './Touchable';
  * the row it stands in.
  *
  * `lines`: how many lines of words the place has room for. With 2 the title has them both, and the
- * action is only said. From `layout.largeText` on, the face gives its place to the words.
+ * action is only said. From `layout.largeText` on the title has them all, and the face gives its
+ * place to the words, so the main word is never cut; on two lines it grows to 150% at most.
  */
 export type StepCardProps = {
   /** Where the step is about no one person. */
@@ -33,15 +34,21 @@ export type StepCardProps = {
   /** A verb, two or three words: "Write a line". */
   action: { label: string; onPress: () => void };
   onDismiss: () => void;
-  /** @default 'Dismiss' */
-  dismissLabel?: string;
   /** @default 3 */
   lines?: 2 | 3;
 };
 
-export function StepCard({ icon, face, title, action, onDismiss, dismissLabel = 'Dismiss', lines = 3 }: StepCardProps) {
-  const { layout, radius, space } = useTheme();
-  const large = useFontScale() >= layout.largeText;
+/** How far a title grows where it has two lines: as far as a serif title does. */
+const TWO_LINES_MAX = 1.5;
+
+export function StepCard({ icon, face, title, action, onDismiss, lines = 3 }: StepCardProps) {
+  const { layout, radius, space, type } = useTheme();
+  const scale = useFontScale();
+  const large = scale >= layout.largeText;
+  // A phone takes the limit as a prop, the web's text styles have the scale in them already.
+  const limit = lines === 2 ? TWO_LINES_MAX / scale : 1;
+  const { fontSize = 0, lineHeight = 0 } = type.label;
+  const limited = Platform.OS === 'web' && limit < 1 ? { fontSize: fontSize * limit, lineHeight: lineHeight * limit } : null;
   return (
     <Glass radius={radius.xl} role="group" aria-label={title} style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center' }}>
       <Touchable
@@ -68,10 +75,10 @@ export function StepCard({ icon, face, title, action, onDismiss, dismissLabel = 
           <Avatar face={face} size="sm" />
         )}
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text variant="label" numberOfLines={2}>
+          <Text variant="label" numberOfLines={large ? lines : 2} style={limited} {...(lines === 2 ? { maxFontSizeMultiplier: TWO_LINES_MAX } : null)}>
             {title}
           </Text>
-          {lines > 2 ? (
+          {lines > 2 && !large ? (
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <Text variant="bodySmall" color="onSurfaceVariant" numberOfLines={1} style={{ flexShrink: 1 }}>
                 {action.label}
@@ -81,7 +88,7 @@ export function StepCard({ icon, face, title, action, onDismiss, dismissLabel = 
           ) : null}
         </View>
       </Touchable>
-      <IconButton icon={icons.close} variant="close" accessibilityLabel={dismissLabel} onPress={onDismiss} style={{ marginHorizontal: large ? 0 : space[1] }} />
+      <IconButton icon={icons.close} variant="close" accessibilityLabel="Dismiss" onPress={onDismiss} style={{ marginHorizontal: large ? -space[1] : 0 }} />
     </Glass>
   );
 }

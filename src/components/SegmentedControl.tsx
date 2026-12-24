@@ -10,6 +10,8 @@ import { useQuietFill } from './ground';
 import { Icon, type LucideIcon } from './Icon';
 import { Text } from './Text';
 import { Touchable } from './Touchable';
+import { useLineHeight } from './useLineHeight';
+import { useRovingKeys } from './useRovingKeys';
 
 /**
  * Inbox's two segments (.mf-seg, .mf-seg__item, .mf-seg__item--on). 16px below the
@@ -27,12 +29,13 @@ import { Touchable } from './Touchable';
  *   stays the label.
  * The thumb slides to the new segment in 240ms (`reflow`). Reduce Motion: it is there at once
  * and fades in.
- * From `layout.largeText` on, three or more segments stand under each other, so no word is
- * broken. On a narrow phone they do so from any larger text, and two do from `largeText`.
+ * As soon as one label needs a second line at this width and text size, the segments stand under
+ * each other: a line in the middle of a pill is never cut by its curve.
  * Accessibility: the track is role tablist with `accessibilityLabel`; each item is role
  * tab with selected state, label "{label}" or "{label}, new" with the dot.
  * kind "choice" (Your profile, Appearance): the track is role radiogroup, each item role radio with checked state.
- * A press on a segment that is not selected plays the select haptic. Web: Enter and Space select.
+ * A press on a segment that is not selected plays the select haptic. Web: Enter and Space select,
+ * Tab reaches the selected one, the arrow keys go to the others (useRovingKeys).
  *
  * In the frames: accessibilityLabel "Inbox", segments "Requests" and "Chats". The dot
  * sits on the segment that is not selected when it has something new.
@@ -78,13 +81,21 @@ export function SegmentedControl<K extends string>({
   const [boxes, setBoxes] = useState<Record<string, LayoutRectangle>>({});
   const box = boxes[value];
   const choice = kind === 'choice';
-  const large = fontScale >= layout.largeText;
-  const narrow = width < layout.compactWidth;
-  const stacked = segments.length > 2 ? large || (narrow && fontScale > 1) : large && narrow;
+  const line = useLineHeight('label');
+  // The window and text size at which a label took two lines beside the others.
+  const room = `${width} ${fontScale}`;
+  const [wrappedAt, setWrappedAt] = useState('');
+  const stacked = wrappedAt === room;
+  const pick = (key: K) => {
+    if (key !== value) haptics.select();
+    onChange(key);
+  };
+  const { group, tabIndex } = useRovingKeys(segments, value, pick);
   const corner = stacked ? radius.lg : radius.pill;
 
   return (
     <View
+      {...group}
       accessibilityRole={choice ? 'radiogroup' : 'tablist'}
       accessibilityLabel={accessibilityLabel}
       style={{
@@ -102,10 +113,8 @@ export function SegmentedControl<K extends string>({
         return (
           <Touchable
             key={segment.key}
-            onPress={() => {
-              if (!selected) haptics.select();
-              onChange(segment.key);
-            }}
+            tabIndex={tabIndex(segment.key)}
+            onPress={() => pick(segment.key)}
             onLayout={(e) => {
               const next = e.nativeEvent.layout;
               setBoxes((now) => (sameBox(now[segment.key], next) ? now : { ...now, [segment.key]: next }));
@@ -132,7 +141,15 @@ export function SegmentedControl<K extends string>({
             ]}
           >
             {segment.icon ? <Icon icon={segment.icon} size="sm" color={color} /> : null}
-            <Text variant="label" color={color} style={{ flexShrink: 1, minWidth: 0 }}>
+            <Text
+              variant="label"
+              color={color}
+              align="center"
+              onLayout={(e) => {
+                if (e.nativeEvent.layout.height > line * 1.5) setWrappedAt(room);
+              }}
+              style={{ flexShrink: 1, minWidth: 0 }}
+            >
               {segment.label}
             </Text>
             {segment.dot ? <Dot /> : null}

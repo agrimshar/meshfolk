@@ -11,11 +11,13 @@ function TabBarSection() {
   return (
     <View style={{ gap: 20 }}>
       <Sample label="Tap a tab to see the glide. Inbox has the new dot.">
-        <TabBar floating={false}>
-          {(['network', 'meet', 'inbox'] as const).map((t) => (
-            <TabBarItem key={t} tab={t} isFocused={tab === t} dot={t === 'inbox'} onPress={() => setTab(t)} />
-          ))}
-        </TabBar>
+        <View style={{ height: 96, justifyContent: 'flex-end' }}>
+          <TabBar>
+            {(['network', 'meet', 'inbox'] as const).map((t) => (
+              <TabBarItem key={t} tab={t} isFocused={tab === t} dot={t === 'inbox'} onPress={() => setTab(t)} />
+            ))}
+          </TabBar>
+        </View>
       </Sample>
     </View>
   );

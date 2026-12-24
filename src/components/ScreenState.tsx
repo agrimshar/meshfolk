@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import type { MonsterSceneName } from '@/assets/monsters';
@@ -19,7 +19,7 @@ export type ScreenStateProps = {
   state: 'loading' | Problem;
   /** The hook's line (src/lib/errors.ts), under the title. Without it the state has words of its own. */
   message?: string | null;
-  /** "Try again". Give it whenever trying again can help. */
+  /** "Try again". Give it whenever trying again can help. Offline it cannot: the button is not there, and this is called once when the phone is back. */
   onRetry?: () => void;
   /** "Go back", the next step of `unavailable`. The other states have the screen's own back button. */
   onBack?: () => void;
@@ -44,7 +44,8 @@ export type ScreenStateProps = {
  * - loading: the shapes of what is coming (Skeleton), after a moment, so a fast load shows
  *   nothing. A load of more than a second is said aloud ("Loading").
  * - error: a tangled monster, what happened, "Try again".
- * - offline: a sleeping monster. The load goes on by itself when the phone is back.
+ * - offline: a sleeping monster and no "Try again", which could not help. The load goes on by itself
+ *   when the phone is back.
  * - unavailable: a monster at a closed door, the hook's line, "Go back". One line for every reason
  *   (gone, closed, blocked, never there): never say more than that line does.
  * The last three are announced when they appear, title first.
@@ -69,6 +70,7 @@ export function ScreenState({
   const theme = useTheme();
   const online = useIsOnline();
   const shown = !online && (state === 'loading' || state === 'error') ? 'offline' : state;
+  useRetryOnceBack(state === 'error', online, onRetry);
   const Shape = loadingShapes[shape];
   const clearance = { tabBar: theme.layout.tabBarClearance, composer: theme.layout.composerClearance, none: theme.space[12] }[foot];
 
@@ -87,7 +89,7 @@ export function ScreenState({
     );
   }
 
-  const retry = onRetry ? { label: 'Try again', onPress: onRetry } : undefined;
+  const retry = onRetry && shown !== 'offline' ? { label: 'Try again', onPress: onRetry } : undefined;
   const step = action ?? (shown === 'unavailable' && onBack ? { label: 'Go back', onPress: onBack } : undefined);
   // The hook's line was written for what it knew. Offline is what we know now.
   const { title, body } = problemCopy(shown, shown === state ? message : null);
@@ -107,6 +109,16 @@ export function ScreenState({
 }
 
 const SCENE: Record<Problem, MonsterSceneName> = { error: 'tangle', offline: 'sleepy', unavailable: 'knock' };
+
+/** A load that failed starts again when the phone comes back. One that still waits does so by itself (TanStack Query). */
+function useRetryOnceBack(failed: boolean, online: boolean, retry: (() => void) | undefined) {
+  const wasOffline = useRef(false);
+  const again = useEffectEvent(() => retry?.());
+  useEffect(() => {
+    if (online && wasOffline.current && failed) again();
+    wasOffline.current = !online;
+  }, [online, failed]);
+}
 
 /** "Loading", said once, when it takes longer than a moment. */
 function SlowLoad() {

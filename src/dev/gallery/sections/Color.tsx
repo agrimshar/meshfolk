@@ -10,7 +10,7 @@ import { Sample } from '../ui';
 const fills: ColorToken[] = ['surface', 'surfaceContainer', 'surfaceContainerHigh', 'fillOnGround', 'primaryContainer', 'secondaryContainer', 'accent', 'primary', 'inverseSurface'];
 const tones: Record<Tone, { icon: LucideIcon; words: string }> = {
   positive: { icon: icons.accepted, words: 'Accepted' },
-  caution: { icon: icons.waiting, words: 'Waiting' },
+  caution: { icon: icons.offline, words: 'No connection' },
   danger: { icon: icons.notSent, words: 'Not sent' },
   info: { icon: icons.private, words: 'Names stay private' },
 };

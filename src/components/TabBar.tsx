@@ -9,6 +9,7 @@ import { Dot } from './Dot';
 import { Glass } from './Glass';
 import { Icon } from './Icon';
 import { icons } from './icons';
+import { useToastFloor } from './toastPlace';
 import { Touchable } from './Touchable';
 import { useFrameInsets } from './useFrameInsets';
 import { useWebKeyboardInset } from './useWebKeyboardInset';
@@ -25,12 +26,6 @@ export const tabMeta = {
 export type TabBarProps = {
   /** Three <TabBarItem>s, in the order Network, Meet, Inbox. */
   children: ReactNode;
-  /**
-   * Pin the bar where the frames draw it: `space-6` from the sides, 28px from the
-   * bottom plus any home indicator taller than the frame's. Off in the gallery.
-   * @default true
-   */
-  floating?: boolean;
   /** Hidden (still mounted, so the tab routes stay registered): the camera. */
   hidden?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -38,40 +33,46 @@ export type TabBarProps = {
 
 /**
  * The tab bar (.mf-tabbar): a glass pill, 64px tall (up to 67 with larger text), 8px padding,
- * 4px between tabs, floating over content. On every top-level screen; hidden in chats, popups, the camera
+ * 4px between tabs, floating over content: `space-6` from the sides, 28px from the bottom plus any
+ * home indicator taller than the frame's. On every top-level screen; hidden in chats, popups, the camera
  * and onboarding (those routes live outside app/(tabs) or set `hidden`). Web: also hidden
  * while iOS Safari's keyboard is up (useWebKeyboardInset), as the keyboard covers it on
  * iOS: the page is then only as tall as what shows above the keyboard, and the bar would
  * sit over the search results.
  *
+ * Web: a navigation landmark around the tablist, so a screen reader can jump to it and past it.
+ *
  * Content scrolls under it: lists end with theme.layout.tabBarClearance (132px).
  */
-export function TabBar({ children, floating = true, hidden = false, style }: TabBarProps) {
+export function TabBar({ children, hidden = false, style }: TabBarProps) {
   const theme = useTheme();
   const frame = useFrameInsets();
   const webKeyboard = useWebKeyboardInset();
   const labelGrowth = useLabelGrowth();
-  const position: ViewStyle | null = floating
-    ? {
-        position: 'absolute',
-        left: theme.layout.tabBar.sideInset + frame.left,
-        right: theme.layout.tabBar.sideInset + frame.right,
-        bottom: frame.bottom(theme.layout.tabBar.bottom),
-      }
-    : null;
+  const away = hidden || webKeyboard > 0;
+  const height = theme.layout.tabBar.height + labelGrowth;
+  useToastFloor(away ? 0 : frame.bottom(theme.layout.tabBar.bottom) + height);
+  const position: ViewStyle = {
+    position: 'absolute',
+    left: theme.layout.tabBar.sideInset + frame.left,
+    right: theme.layout.tabBar.sideInset + frame.right,
+    bottom: frame.bottom(theme.layout.tabBar.bottom),
+  };
   return (
     // expo-router's <TabList asChild> passes a row style; the outer view stays a column so
     // the glass pill keeps its full width.
     <View
-      style={[position, style, styles.outer, hidden || webKeyboard > 0 ? { display: 'none' } : null]}
-      role="tablist"
-      aria-label="Tabs"
+      style={[position, style, styles.outer, away ? { display: 'none' } : null]}
+      role={Platform.OS === 'web' ? 'navigation' : undefined}
+      aria-label={Platform.OS === 'web' ? 'Tabs' : undefined}
     >
       <Glass
         float
+        role="tablist"
+        aria-label="Tabs"
         radius={theme.radius.pill}
         style={{
-          height: theme.layout.tabBar.height + labelGrowth,
+          height,
           padding: theme.space[2],
           gap: theme.space[1],
           flexDirection: 'row',

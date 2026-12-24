@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { View } from 'react-native';
 
 import { ScreenState } from '@/components';
@@ -6,6 +7,18 @@ import { defineSection } from '../types';
 import { Frame, Sample } from '../ui';
 
 const noop = () => {};
+
+/** Offline it says so and has no "Try again"; back online it tries once by itself. */
+function Failed() {
+  const [tries, setTries] = useState(0);
+  return (
+    <Sample label={`error, the hook's line and a retry. Tried again: ${tries}`}>
+      <Frame height={420}>
+        <ScreenState state="error" message="Something went wrong. Try again." onRetry={() => setTries((n) => n + 1)} foot="none" />
+      </Frame>
+    </Sample>
+  );
+}
 
 function ScreenStateSection() {
   return (
@@ -21,11 +34,7 @@ function ScreenStateSection() {
           ))}
         </View>
       </Sample>
-      <Sample label="error, the hook's line and a retry">
-        <Frame height={420}>
-          <ScreenState state="error" message="Something went wrong. Try again." onRetry={noop} foot="none" />
-        </Frame>
-      </Sample>
+      <Failed />
       <Sample label="error, no line, a retry and another way">
         <Frame height={440}>
           <ScreenState state="error" onRetry={noop} action={{ label: 'Back to Network', onPress: noop }} foot="none" />

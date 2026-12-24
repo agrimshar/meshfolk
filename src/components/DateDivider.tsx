@@ -34,7 +34,7 @@ export function DateDivider({ label }: DateDividerProps) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.space[3], marginVertical: theme.space[2] }}>
       {line('left')}
-      <Text variant="caption" color="onSurfaceVariant" align="center" {...heading(3)} style={{ flexShrink: 1 }}>
+      <Text variant="caption" color="onSurfaceVariant" align="center" {...heading(2)} style={{ flexShrink: 1 }}>
         {label}
       </Text>
       {line('right')}

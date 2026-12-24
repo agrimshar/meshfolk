@@ -49,7 +49,7 @@ export type ButtonProps = {
   /** text variant only: label in on-surface instead of on-surface-variant ("Continue with email" on Sign in). */
   strong?: boolean;
   disabled?: boolean;
-  /** Shows a spinner instead of the icon and blocks presses. The label stays. */
+  /** Shows a spinner instead of the icon and does nothing when pressed. The label, the colour and the keyboard focus stay. */
   loading?: boolean;
   /**
    * A light haptic on press. On by default for `primary` (the filled button); off for every
@@ -87,6 +87,9 @@ const looks: Record<ButtonVariant, Look> = {
  * @example <Button label="Message" size="sm" variant="outline" onPress={openChat} accessibilityLabel="Message Sam" />
  * @example <Button label="Scan" icon={icons.scan} block onPress={openScan} />
  */
+/** The mark keeps its size where the words need the room, as an Icon does. */
+const wholeGlyph = { flexShrink: 0 } as const;
+
 export function Button({
   label,
   onPress,
@@ -109,20 +112,19 @@ export function Button({
   const bg = variant === 'tonal' ? quietFill : look.bg;
   const fg: ColorToken = variant === 'text' && strong ? 'onSurface' : look.fg;
   const small = size === 'sm';
-  const inactive = disabled || loading;
   const buzz = haptic ?? variant === 'primary';
   const press = () => {
     if (buzz) haptics.light();
     onPress();
   };
   // In a popup, Enter on the card presses the filled button (Popup).
-  usePopupDefault(variant === 'primary' && !inactive, press);
+  usePopupDefault(variant === 'primary' && !disabled && !loading, press);
 
   let lead: ReactNode = null;
   if (loading) lead = <ActivityIndicator size="small" color={theme.colors[fg]} />;
   else if (icon) lead = <Icon icon={icon} color={fg} />;
-  else if (glyph === 'apple') lead = <AppleGlyph width={18} height={20} color={theme.colors[fg]} />;
-  else if (glyph === 'google') lead = <GoogleGlyph width={18} height={18} />;
+  else if (glyph === 'apple') lead = <AppleGlyph width={18} height={20} color={theme.colors[fg]} style={wholeGlyph} />;
+  else if (glyph === 'google') lead = <GoogleGlyph width={18} height={18} style={wholeGlyph} />;
 
   const content = (
     <>
@@ -148,12 +150,11 @@ export function Button({
   return (
     <Touchable
       onPress={press}
-      disabled={inactive}
-      dimWhenDisabled={disabled}
+      disabled={disabled}
+      busy={loading}
       feedback={variant === 'glass' ? 'glass' : 'filled'}
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ busy: loading || undefined }}
       style={
         variant === 'glass'
           ? [place, style]

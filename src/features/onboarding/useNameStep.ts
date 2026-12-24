@@ -9,6 +9,7 @@ import { applePrefillStore } from '@/features/auth/prefill';
 import { useSession } from '@/features/auth/session';
 import { signOut } from '@/features/auth/signIn';
 import { useClaimWaiting } from '@/features/auth/waitingClaim';
+import { nameProblem } from '@/features/profile/model';
 import { api } from '@/lib/backend';
 import { errorText } from '@/lib/errors';
 import { tidy } from '@/lib/format';
@@ -17,7 +18,7 @@ import { queryKeys } from '@/lib/queryKeys';
 import { useStore } from '@/lib/store';
 
 import { aboutStore, onboardingDraft } from './about';
-import { FACES, MAX_FIRST_NAME, capFirstName, faceOf, nameReady, onboardingCopy } from './model';
+import { FACES, MAX_FIRST_NAME, capFirstName, faceOf, onboardingCopy } from './model';
 
 /**
  * `face` and `nextFace()`; the field (`value`, `setValue`, `fieldError` in place of `hint`);
@@ -71,7 +72,7 @@ export function useNameStep() {
     },
     maxLength: MAX_FIRST_NAME,
     hint: copy.hint,
-    fieldError: pressed && !nameReady(value) ? copy.missing : null,
+    fieldError: pressed ? nameProblem(value) : null,
     adult: askAdult
       ? {
           label: signInCopy.adult,
@@ -81,10 +82,10 @@ export function useNameStep() {
         }
       : null,
     continueLabel: onboardingCopy.continue,
-    /** False: the name is missing. */
+    /** False: the name is missing, or is none (nameProblem). */
     next: (): boolean => {
       setPressed(true);
-      if (!nameReady(value)) return false;
+      if (nameProblem(value)) return false;
       if (adultStore.get() && !save.isPending) save.mutate();
       return true;
     },

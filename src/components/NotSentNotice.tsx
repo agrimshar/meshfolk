@@ -55,7 +55,7 @@ export function NotSentNotice({ line, actions }: NotSentNoticeProps): ReactNode 
             onPress={onPress}
             feedback="quiet"
             accessibilityLabel={label}
-            style={{ minHeight: layout.minTouch, justifyContent: 'center', paddingHorizontal: space[2] }}
+            style={{ minWidth: layout.minTouch, minHeight: layout.minTouch, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space[2] }}
           >
             <Text variant="label" style={{ textDecorationLine: 'underline' }}>
               {label}

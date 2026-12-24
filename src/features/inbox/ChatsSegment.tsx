@@ -1,7 +1,7 @@
 import { memo } from 'react';
-import { ActivityIndicator, FlatList, Platform, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native';
 
-import { Avatar, AvatarStack, CardGround, EmptyState, fadeMask, PersonRow, ScreenState } from '@/components';
+import { Avatar, AvatarStack, CardGround, EmptyState, PersonRow, ScreenState, useTabListEdges } from '@/components';
 import type { ChatRowVM } from '@/features/chat/chatList';
 import { useTheme } from '@/theme';
 
@@ -21,7 +21,8 @@ const CHATS_TOP = 20;
  */
 export function ChatsSegment() {
   const c = useChatsSegment();
-  const { colors, layout, space } = useTheme();
+  const { colors, space } = useTheme();
+  const edges = useTabListEdges();
   if (c.status === 'loading') return <ScreenState state="loading" shape="card" />;
   if (c.status === 'error') return <ScreenState state="error" message={c.error} onRetry={c.retry} />;
   if (c.empty?.action) return <EmptyState scene="coffee" title={c.empty.title} body={c.empty.body} primaryAction={c.empty.action} />;
@@ -38,8 +39,8 @@ export function ChatsSegment() {
       initialNumToRender={12}
       windowSize={9}
       showsVerticalScrollIndicator={false}
-      style={[styles.list, { marginHorizontal: -space[4] }, Platform.OS === 'web' ? fadeMask(layout.listFadeMask) : null]}
-      contentContainerStyle={{ paddingTop: CHATS_TOP, paddingHorizontal: space[4], paddingBottom: layout.tabBarClearance }}
+      style={[styles.list, { marginHorizontal: -space[4] }, edges.ends]}
+      contentContainerStyle={{ paddingTop: CHATS_TOP, paddingHorizontal: space[4], paddingBottom: edges.paddingBottom }}
     />
   );
 }

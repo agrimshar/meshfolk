@@ -63,7 +63,7 @@ export function StatusText({
   const line = useLineHeight(variant);
   const words = children || null;
   useAnnounce(words, urgent);
-  const settled = useSettled(words !== null);
+  const settled = useSettled(words !== null && !spokenOnly && !urgent);
 
   if (spokenOnly ? !web : words === null) return null;
 
@@ -95,8 +95,10 @@ export function StatusText({
 const web = Platform.OS === 'web';
 
 /**
- * Web: a live region speaks what is added to it, not what it arrived with. So a moment after
- * the region is in the page its words are put in again (a new key), and only then are they news.
+ * Web: a role=status region speaks what is added to it, not what it arrived with. So a moment after
+ * one is in the page its words are put in again (a new key), and only then are they news. Not for
+ * an alert, which speaks as it arrives, nor for `spokenOnly`, which is in the page before its words:
+ * those would be said twice.
  */
 function useSettled(present: boolean): boolean {
   const [settled, setSettled] = useState(false);

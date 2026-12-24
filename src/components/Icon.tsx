@@ -9,7 +9,7 @@ export type { LucideIcon };
 export type IconProps = {
   /** A Lucide icon component from src/components/icons.ts. */
   icon: LucideIcon;
-  /** md 24 (default, .mf-icon), sm 18 (.mf-icon--sm: chips, hints, status pills, link buttons), close 20 (popup close), empty 36 (.mf-empty__icon), ai 20 (icons.ai in the search bar, fixes handoff F8). */
+  /** md 24 (default, .mf-icon), sm 18 (.mf-icon--sm: chips, hints, link buttons), close 20 (popup close), empty 36 (.mf-empty__icon), ai 20 (icons.ai in the search bar, fixes handoff F8). */
   size?: 'md' | 'sm' | 'close' | 'empty' | 'ai';
   /** Colour token. @default 'onSurface' */
   color?: ColorToken;

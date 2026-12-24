@@ -60,7 +60,7 @@ export function Timeline({ entries, seed, accessibilityLabel, draw = false }: Ti
   const theme = useTheme();
   const { colors, space, stroke } = theme;
   const line = useLineHeight('bodyStrong');
-  /** Height of each entry, by id. Not its top: on the web an entry that only moves does not report it. */
+  /** Height of each entry, by id, without the space under it: on the web an entry reports a new height of what is in it, and nothing else. */
   const [heights, setHeights] = useState<Record<string, number>>({});
   const firstLine = (entry: TimelineEntry) => (entry.face === undefined ? line : Math.max(line, RAIL));
 
@@ -69,7 +69,7 @@ export function Timeline({ entries, seed, accessibilityLabel, draw = false }: Ti
     let top = 0;
     for (const entry of entries) {
       beads.push([X, top + firstLine(entry) / 2]);
-      top += heights[entry.id];
+      top += heights[entry.id] + space[5];
     }
   }
   const last = beads[beads.length - 1];
@@ -119,7 +119,7 @@ export function Timeline({ entries, seed, accessibilityLabel, draw = false }: Ti
             style={{
               flexDirection: 'row',
               gap: space[3],
-              paddingBottom: isLast ? 0 : space[5],
+              marginBottom: isLast ? 0 : space[5],
               minHeight: isLast ? first / 2 + LOOSE_END + stroke.selected : undefined,
             }}
           >

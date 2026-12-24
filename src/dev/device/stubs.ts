@@ -8,7 +8,7 @@
 //   }
 // While the app runs, the script reads and changes the same object: `push.forgotten` counts,
 // `push.cleared` counts, `push.tap(data)` taps a notification, `push.arrives(data)` says whether
-// its banner would show.
+// its banner would show, `lock.hidden` whether Android would keep the app out of its switcher.
 import type { PushEngine, PushPermission } from '@/features/push/types';
 import type { LockEngine, LockMethod } from '@/features/settings/lock/types';
 
@@ -24,7 +24,7 @@ type StubPush = {
   tap?: (data: unknown) => void;
   arrives?: (data: unknown) => boolean;
 };
-type StubLock = { method: LockMethod | null; opens: boolean; asked?: number };
+type StubLock = { method: LockMethod | null; opens: boolean; asked?: number; hidden?: boolean };
 type Device = { push?: StubPush; lock?: StubLock };
 
 const device = (): Device | null =>
@@ -71,6 +71,9 @@ export function stubLockEngine(): LockEngine | null {
     async unlock() {
       lock.asked = (lock.asked ?? 0) + 1;
       return lock.opens;
+    },
+    async hideScreen(hidden) {
+      lock.hidden = hidden;
     },
   };
 }

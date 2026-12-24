@@ -18,7 +18,7 @@ export type IconButtonProps = {
    * - glass (.mf-iconbtn): 48px glass circle, on-surface icon. Back in chats, onboarding, All people, Past requests; More and Back on a Connection profile; Close camera.
    * - plain (.mf-iconbtn with no glass): 48px, transparent, on-surface icon. Back on Your profile and Introduced contact; More in a group chat header.
    * - solid (.mf-iconbtn--solid): 48px `accent` circle with the onAccent icon. The send button in the composer.
-   * - close (.mf-popup__close, search clear): 40px, transparent, on-surface-variant icon at 20px.
+   * - close (.mf-popup__close): 48px, transparent, on-surface-variant icon at 20px. Close on a popup, Dismiss on a step.
    * @default 'glass'
    */
   variant?: IconButtonVariant;
@@ -34,9 +34,8 @@ export type IconButtonProps = {
 };
 
 /**
- * A round button with one icon (.mf-iconbtn). 48px, except `close`: 40px as drawn in popups and
- * the search bar, with a 48px target. It keeps its size when text grows; on iOS a long press
- * then shows the icon's name large.
+ * A round button with one icon (.mf-iconbtn), 48px. It keeps its size when text grows; on iOS a
+ * long press then shows the icon's name large.
  */
 export function IconButton({
   icon,
@@ -49,7 +48,7 @@ export function IconButton({
 }: IconButtonProps) {
   const theme = useTheme();
   const close = variant === 'close';
-  const size = close ? theme.space[10] : theme.space[12];
+  const size = theme.layout.minTouch;
   const color: ColorToken = variant === 'solid' ? 'onAccent' : close ? 'onSurfaceVariant' : 'onSurface';
   const shape: ViewStyle = {
     width: size,

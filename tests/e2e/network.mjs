@@ -134,6 +134,8 @@ await R.check('step: Sam may be able to help, without a word of the ask', async 
   const step = await waitFor(async () => (await ada.seen('Sam may be able to help')) && (await ada.seen('See the ask')) && ada.button(found).count(), { timeout: 20000 });
   expect(step, `no step; the server says ${JSON.stringify((await ada.rpc('get_next_step')).body)}`);
   expect(!(await ada.bodyText()).includes(WANT), 'the words of the ask are on the map');
+  // "Kept." stands in the row's place for 8 seconds, on no face; then the step is there.
+  expect(await waitFor(async () => (await ada.page.getByText(/^Kept\./).count()) === 0, { timeout: 15000 }), 'the toast stays');
   await sleep(500);
   await R.shot(ada.page, 'step-found');
   await ada.tap(ada.button(found), 'See the ask');

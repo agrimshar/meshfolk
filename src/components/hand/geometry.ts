@@ -1,9 +1,8 @@
 // The app's drawing hand, as pure functions: the thread of the Network bloom, a pencil loop
-// round a word, the hatched blob behind every monster, the torn edge of the profile band.
+// round a word, the hatched blob behind every monster.
 // Nothing here is random: the same `seed` always draws the same line. No React Native, so
 // geometry.test.ts runs it in Node.
 import { closedCurve, hash01, openCurve } from '../network-graph/geometry';
-import { BAND_PATH, BAND_TOP, BAND_WIDTH } from '../paperBandArt';
 
 export type Point = readonly [x: number, y: number];
 
@@ -134,34 +133,4 @@ export function hatchedBlob(width: number, height: number, seed: string): { blob
     if (root > 0) lines.push(`M${end(-1)}L${end(1)}`);
   }
   return { blob: closedCurve(blob), hatch: lines.join('') };
-}
-
-/** The torn edge is drawn this wide and stretched to the screen, as the profile band is. */
-export const TEAR_WIDTH = BAND_WIDTH;
-
-/** The band's own torn edge, left to right, its highest point at 0. */
-const tear: readonly Point[] = (() => {
-  const numbers = (BAND_PATH.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
-  // "M0 -400 H390 V181.9 L380.2 186.8 ... L0 164.9 V-400": after the first three numbers (0,
-  // -400, 390) comes the y at 390, then x y pairs, then the way back up.
-  const [, , width, first, ...rest] = numbers;
-  const points: Point[] = [[width, first]];
-  for (let i = 0; i + 1 < rest.length; i += 2) if (rest[i + 1] !== BAND_TOP) points.push([rest[i], rest[i + 1]]);
-  const top = Math.min(...points.map((p) => p[1]));
-  return points.reverse().map(([x, y]) => [x, y - top] as const);
-})();
-
-/** Height of the torn strip. */
-export const TEAR_HEIGHT = Math.ceil(Math.max(...tear.map((p) => p[1])));
-
-/**
- * A torn strip `TEAR_WIDTH` by `TEAR_HEIGHT`: `fill` is the paper, `line` its edge. `top`: the
- * paper is below the edge (the strip opens a sheet); `bottom`: above it. The two are not
- * mirror images, and neither is the band's edge as it stands, so a screen never repeats one.
- */
-export function tornStrip(edge: 'top' | 'bottom'): { fill: string; line: string } {
-  const points = edge === 'top' ? tear.map(([x, y]) => [x, TEAR_HEIGHT - y] as const) : tear.map(([x, y]) => [TEAR_WIDTH - x, y] as const).reverse();
-  const line = points.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join('');
-  const paper = edge === 'top' ? TEAR_HEIGHT : 0;
-  return { fill: `${line}L${TEAR_WIDTH} ${paper}L0 ${paper}Z`, line };
 }

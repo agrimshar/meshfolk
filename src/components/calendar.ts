@@ -1,4 +1,4 @@
-// Rules of the date and time parts (MonthGrid, DateField, TimeField, DateDivider). Pure.
+// Rules of the date and time parts (MonthGrid, DateDivider, the clock of a chat). Pure.
 //
 // A day is the string "2026-12-24" (`DayKey`), a time is "09:30" on the 24-hour clock: what
 // the person means, with no time zone that could move it. Keys sort and compare as text.
@@ -168,15 +168,6 @@ export function monthTitle(key: DayKey): string {
   return `${MONTHS[month]} ${year}`;
 }
 
-/** In a field: "Thu, Dec 24" or "Thu, 24 Dec"; with the year when it is not today's. */
-export function dayShort(key: DayKey, region: Region, today: DayKey): string {
-  const { year, month, day, weekday } = dayParts(key);
-  const name = MONTHS[month].slice(0, 3);
-  const date = region.dayFirst ? `${day} ${name}` : `${name} ${day}`;
-  const text = `${WEEKDAYS[weekday].slice(0, 3)}, ${date}`;
-  return year === dayParts(today).year ? text : `${text}${region.dayFirst ? '' : ','} ${year}`;
-}
-
 /** For a screen reader: "Thursday, December 24, 2026" or "Thursday, 24 December 2026". */
 export function dayLong(key: DayKey, region: Region): string {
   const { year, month, day, weekday } = dayParts(key);
@@ -187,22 +178,6 @@ export function dayLong(key: DayKey, region: Region): string {
 // Times
 
 const minutesOf = (time: TimeKey) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
-
-/**
- * The times to choose from, every `step` minutes from midnight, inside `min` and `max`. `keep` (the
- * value now) is always among them, also when it is not on a step.
- */
-export function timeChoices({ step = 30, min, max, keep }: { step?: number; min?: TimeKey; max?: TimeKey; keep?: TimeKey | null }): TimeKey[] {
-  const all = Array.from({ length: Math.ceil((24 * 60) / step) }, (_, i) => `${pad(Math.floor((i * step) / 60))}:${pad((i * step) % 60)}`);
-  const times = all.filter((time) => inRange(time, min, max));
-  return keep && !times.includes(keep) ? [...times, keep].sort() : times;
-}
-
-/** The place in a list that a key moves to, or null for a key the list leaves alone. */
-export function movedIndex(from: number, key: string, count: number): number | null {
-  const to = { ArrowUp: from - 1, ArrowDown: from + 1, Home: 0, End: count - 1, PageUp: from - 6, PageDown: from + 6 }[key];
-  return to === undefined ? null : Math.min(count - 1, Math.max(0, to));
-}
 
 /** "9:05 AM", or "09:05". */
 export function timeLabel(time: TimeKey, region: Pick<Region, 'hour12'>): string {

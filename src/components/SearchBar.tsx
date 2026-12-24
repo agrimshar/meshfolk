@@ -1,16 +1,16 @@
 import { useRef, useState, type ReactNode, type RefObject } from 'react';
-import { Pressable, TextInput, View, type LayoutChangeEvent } from 'react-native';
+import { Platform, Pressable, TextInput, View, type LayoutChangeEvent } from 'react-native';
 import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
 
 import { useFontScale, useReducedMotion, useTheme } from '@/theme';
 
-import { Avatar } from './Avatar';
 import { Button } from './Button';
 import { useWebAutoGrow, type TextInputRef } from './Field';
+import { isKeyboardFocus } from './focusVisible';
 import { Glass } from './Glass';
 import { Icon } from './Icon';
 import { icons } from './icons';
-import { Touchable } from './Touchable';
+import { Touchable, useFieldRing } from './Touchable';
 import { useLineHeight } from './useLineHeight';
 
 /**
@@ -21,12 +21,8 @@ import { useLineHeight } from './useLineHeight';
  * 2. TextInput, flex 1, body (16/24) on-surface, placeholder on-surface-variant,
  *    returnKeyType "search", calls `onSubmit` on submit.
  * 3. Trailing, by state:
- *    - value is empty and `myFace` is set (not passed by Network, which opens Your profile from
- *      your face in the bloom): a Pressable with 4px padding holding
- *      <Avatar size="sm" face={myFace} />, accessibilityLabel "Edit your tags", calling
- *      `onPressAvatar` (opens Your profile).
- *    - value is not empty and `onClear` is set: a 40 by 40 Touchable (pill radius, a 48px
- *      target) holding icons.close at 24px in on-surface-variant, "Clear search".
+ *    - value is not empty and `onClear` is set: a 48 by 48 Touchable (pill radius) holding
+ *      icons.close at 24px in on-surface-variant, "Clear search".
  *    - otherwise nothing (All people "Find by name" before typing).
  *
  * `ask` set (Network, fixes handoff F8): the bar that opens on focus.
@@ -37,14 +33,16 @@ import { useLineHeight } from './useLineHeight';
  *   new line. While the field is one line the radius is pill; taller, `radius-lg`. The
  *   icon and the trailing items sit in 56px slots centred on the first line.
  * - Collapsed (`ask.expanded` false): after the field, unless `ask.ai` is false, icons.ai (Sparkles) 20px in
- *   `accent`, centred in a 40 by 40 Pressable (pill radius, hit slop 4, pressed opacity
- *   0.7): a tap focuses the field, which opens the bar. Its centre is 28px from the bar's
- *   right edge, as the search icon's is from the left. Screen readers and the keyboard skip
- *   it: the field is the control. Then the avatar (as above). No clear button.
- * - Expanded: the avatar and Sparkles go; a text Button "Cancel" (size sm) fades in over
+ *   `accent`, centred in a 48 by 48 Pressable (pill radius, pressed opacity 0.7): a tap focuses
+ *   the field, which opens the bar. Its centre is 28px from the bar's right edge, as the search
+ *   icon's is from the left. Screen readers and the keyboard skip it: the field is the control. No
+ *   clear button.
+ * - Expanded: Sparkles goes; a text Button "Cancel" (size sm) fades in over
  *   theme.motion.durations.standard with easings.standard (Reduce Motion: a `reduced`
  *   fade). It calls `ask.onCancel`.
  * - Focusing the field calls `ask.onFocus`. `inputRef` lets the screen focus it.
+ *
+ * Web: a field reached with a key draws the focus ring round the bar.
  *
  * Placeholders and labels, word for word: Network: placeholder "What do you need help with?" (on
  * a narrow phone or at large text "Ask for help…"), label "Search your network". All people: placeholder "Find by name", label
@@ -60,9 +58,6 @@ export type SearchBarProps = {
   accessibilityLabel: string;
   onSubmit?: () => void;
   onClear?: () => void;
-  /** My avatar face, shown at the right while the field is empty (Network only). */
-  myFace?: number;
-  onPressAvatar?: () => void;
   autoFocus?: boolean;
   /** Network: the bar that opens on focus (fixes handoff F8). See above. */
   ask?: {
@@ -80,8 +75,6 @@ export type SearchBarProps = {
 
 /** The field grows to this many lines, then scrolls. */
 const MAX_LINES = 3;
-/** The trailing buttons (Sparkles, Clear search): 40 by 40. */
-const TRAILING = 40;
 
 export function SearchBar({
   value,
@@ -90,8 +83,6 @@ export function SearchBar({
   accessibilityLabel,
   onSubmit,
   onClear,
-  myFace,
-  onPressAvatar,
   autoFocus,
   ask,
   inputRef,
@@ -104,6 +95,7 @@ export function SearchBar({
   const grow = useWebAutoGrow(ref, value, multiline);
   const [wrapped, setWrapped] = useState(false);
   const empty = value.length === 0;
+  const { ring, field: focus } = useFieldRing();
   const line = useLineHeight('body');
   /** Large text next to "Cancel" needs the icon's room more than the icon. */
   const iconless = useFontScale() >= theme.layout.largeText && ask?.expanded === true;
@@ -111,16 +103,15 @@ export function SearchBar({
   const inset = theme.space[4];
   const barHeight = Math.max(theme.space[14], line + 2 * inset);
 
-  const avatar =
-    empty && myFace !== undefined ? (
-      <Touchable
-        onPress={onPressAvatar}
-        accessibilityLabel="Edit your tags"
-        style={{ padding: theme.space[1], borderRadius: theme.radius.pill }}
-      >
-        <Avatar size="sm" face={myFace} />
-      </Touchable>
-    ) : null;
+  /** Sparkles and Clear search: a full press target whose icon stands 28px from the end of the bar. */
+  const button = {
+    width: theme.layout.minTouch,
+    height: theme.layout.minTouch,
+    marginHorizontal: -theme.space[1],
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: theme.radius.pill,
+  } as const;
 
   // `ask`: a slot as tall as the one-line bar, centred on the field's first line. Its
   // negative margins cancel the bar's padding, so the slot's own bounds hold the touches.
@@ -136,48 +127,31 @@ export function SearchBar({
         <Button label={ask.cancelLabel} variant="text" size="sm" onPress={ask.onCancel} />
       </Animated.View>
     ) : (
-      <Animated.View
-        key="collapsed"
-        entering={fade}
-        style={[slot, { flexDirection: 'row', alignItems: 'center', gap: theme.space[3] }]}
-      >
+      <Animated.View key="collapsed" entering={fade} style={slot}>
         {ask.ai === false ? null : (
           <Pressable
             accessible={false}
             aria-hidden
             tabIndex={-1}
             onPress={() => ref.current?.focus()}
-            hitSlop={4}
-            style={({ pressed }) => ({
-              width: TRAILING,
-              height: TRAILING,
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderRadius: theme.radius.pill,
-              opacity: pressed ? theme.state.pressedQuiet : 1,
-            })}
+            style={({ pressed }) => [button, { opacity: pressed ? theme.state.pressedQuiet : 1 }]}
           >
             <Icon icon={icons.ai} size="ai" color="accent" />
           </Pressable>
         )}
-        {avatar}
       </Animated.View>
     );
-  } else if (avatar) {
-    trailing = avatar;
   } else if (!empty && onClear) {
     trailing = (
       <Touchable
-        onPress={onClear}
+        onPress={() => {
+          onClear();
+          // The button goes with the words: a person on the keyboard goes on typing.
+          if (Platform.OS === 'web' && isKeyboardFocus()) ref.current?.focus();
+        }}
         feedback="quiet"
         accessibilityLabel="Clear search"
-        style={{
-          width: TRAILING,
-          height: TRAILING,
-          alignItems: 'center',
-          justifyContent: 'center',
-          borderRadius: theme.radius.pill,
-        }}
+        style={button}
       >
         <Icon icon={icons.close} color="onSurfaceVariant" />
       </Touchable>
@@ -200,7 +174,11 @@ export function SearchBar({
         accessibilityLabel={accessibilityLabel}
         returnKeyType="search"
         onSubmitEditing={onSubmit}
-        onFocus={ask?.onFocus}
+        onFocus={() => {
+          focus.onFocus();
+          ask?.onFocus();
+        }}
+        onBlur={focus.onBlur}
         autoFocus={autoFocus}
         maxFontSizeMultiplier={theme.maxFontScale}
         multiline={multiline}
@@ -215,7 +193,7 @@ export function SearchBar({
             minWidth: 0,
             padding: 0,
             color: theme.colors.onSurface,
-            // The design draws no focus outline on the search bar.
+            // The ring is round the bar.
             outlineStyle: 'solid',
             outlineWidth: 0,
           },
@@ -237,15 +215,18 @@ export function SearchBar({
   return (
     <Glass
       radius={multiline && wrapped ? theme.radius.lg : theme.radius.pill}
-      style={{
-        flexDirection: 'row',
-        alignItems: multiline ? 'flex-start' : 'center',
-        gap: iconless ? 0 : theme.space[3],
-        minHeight: barHeight,
-        paddingLeft: theme.space[4],
-        paddingRight: theme.space[2],
-        paddingVertical: multiline ? inset : 0,
-      }}
+      style={[
+        {
+          flexDirection: 'row',
+          alignItems: multiline ? 'flex-start' : 'center',
+          gap: iconless ? 0 : theme.space[3],
+          minHeight: barHeight,
+          paddingLeft: theme.space[4],
+          paddingRight: theme.space[2],
+          paddingVertical: multiline ? inset : 0,
+        },
+        ring,
+      ]}
     >
       {iconless ? null : multiline ? (
         <View style={slot}>

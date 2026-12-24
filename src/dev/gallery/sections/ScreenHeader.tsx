@@ -5,8 +5,6 @@ import { ScreenHeader } from '@/components';
 import { defineSection } from '../types';
 import { Sample } from '../ui';
 
-const noop = () => {};
-
 function ScreenHeaderSection() {
   return (
     <View style={{ gap: 20 }}>
@@ -16,17 +14,11 @@ function ScreenHeaderSection() {
       <Sample label="back-title (All people)">
         <ScreenHeader kind="back-title" title="All people" titleVariant="title" backLabel="Back to Network" />
       </Sample>
-      <Sample label="back-step (onboarding)">
-        <ScreenHeader kind="back-step" step="Step 2 of 3" />
-      </Sample>
-      <Sample label="back-more (Connection profile)">
-        <ScreenHeader kind="back-more" onMore={noop} />
+      <Sample label="back-title, a long title: Back stays where it is">
+        <ScreenHeader kind="back-title" title="Who do you want to introduce?" titleVariant="screenTitle" backLabel="Back" />
       </Sample>
       <Sample label="topbar (Your profile)">
         <ScreenHeader kind="topbar" title="Your profile" />
-      </Sample>
-      <Sample label="close-camera (Scan)">
-        <ScreenHeader kind="close-camera" onClose={noop} />
       </Sample>
     </View>
   );

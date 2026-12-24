@@ -2,11 +2,11 @@
 //
 // The name makes the account's profile, alone. What people can come to you for (the sentence and
 // the tags) follows right after, or, for someone who joined by scanning a code, once they have met.
+import { MAX_FIRST_NAME, MAX_SENTENCE } from '@/features/profile/model';
 import { joinNames, tidy } from '@/lib/format';
 import { cleanTags } from '@/lib/tags';
 
-export const MAX_FIRST_NAME = 40;
-export const MAX_SENTENCE = 120;
+export { MAX_FIRST_NAME, MAX_SENTENCE };
 /** The faces of "Pick your monster". */
 export const FACES = 8;
 
@@ -18,7 +18,6 @@ export const onboardingCopy = {
     title: 'What should people call you?',
     fieldLabel: 'First name',
     hint: 'First name only.',
-    missing: 'Type your first name.',
     /** Someone's code was scanned: what comes next. */
     next: 'Then you can connect.',
     changeFace: 'Another monster',
@@ -102,11 +101,6 @@ export function capFirstName(text: string): string {
 /** The sentence as typed: one line, at most 120 characters. */
 export function capSentence(text: string): string {
   return text.replace(/[\r\n]+/g, ' ').slice(0, MAX_SENTENCE);
-}
-
-/** Any first name that is not only spaces. */
-export function nameReady(name: string): boolean {
-  return tidy(name).length > 0;
 }
 
 /** Something to say: the tags come from it. */

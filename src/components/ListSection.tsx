@@ -24,7 +24,7 @@ import { Text } from './Text';
  * @example
  * <ListSection title="Notifications" footer="A lock screen never shows a name.">
  *   <ListRow icon={icons.message} label="Messages" on={m.on} onChange={m.set} />
- *   <ListRow icon={icons.waiting} label="Take a break" sub="Pause all of these for a while" onPress={openBreak} />
+ *   <ListRow icon={icons.mute} label="Take a break" sub="Pause all of these for a while" onPress={openBreak} />
  * </ListSection>
  */
 export type ListSectionProps = {

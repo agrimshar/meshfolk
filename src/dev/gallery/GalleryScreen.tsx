@@ -50,7 +50,7 @@ function GalleryBody({ choice, only }: { choice: SchemeChoice; only?: string }) 
             </Text>
           </View>
         </View>
-        <View style={{ flexDirection: 'row', gap: theme.space[1] }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.space[1] }}>
           {(['system', 'light', 'dark'] as const).map((c) => (
             <Button
               key={c}

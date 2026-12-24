@@ -18,7 +18,9 @@
 // ai         The AI helper: on, off, and what the page says.
 // download   The page and the file hold my own words; offline it says so.
 // lock       App lock: only a phone that says yes turns it on; locked after a restart, nothing shows
-//            behind it, no popup over it, Unlock, Sign out.
+//            behind it, no popup over it, Unlock, Sign out. Locked, nobody uses the app from outside
+//            it: Scan opened by a link starts no camera and connects with nobody, and a chat opened by
+//            a notification stays unread. Both go on after Unlock.
 // report     Report with a reason and a block; Blocked people, unblock, nobody.
 // name       First name: a missing one, one the filter stops, a new one. A group chat that somebody else
 //            has open shows it within the minute, in its line and its header; the 4th change is told.
@@ -40,8 +42,9 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 
 import { call, session } from './lib/asks.mjs';
+import { fakeCameraArgs, writeY4m } from './lib/camera.mjs';
 import { localDbUrl, parseArgs, readEnv, repoRoot } from './lib/env.mjs';
-import { sendMessage, signIn } from './lib/flows.mjs';
+import { sendMessage, signIn, videoOn } from './lib/flows.mjs';
 import { Person, sleep, waitFor } from './lib/person.mjs';
 import { createReport, expect } from './lib/report.mjs';
 
@@ -54,6 +57,7 @@ const PASSWORD = 'meshfolk-dev';
 const seed = (world, mode) => execSync(`npm --prefix tests/backend run seed -- --world=${world} ${mode}`, { cwd: repoRoot, stdio: 'pipe' });
 
 const pg = createRequire(path.join(repoRoot, 'tests/backend/package.json'))('pg');
+const QR = createRequire(path.join(repoRoot, 'package.json'))('qrcode');
 const db = new pg.Client({ connectionString: localDbUrl() ?? 'postgresql://postgres:postgres@127.0.0.1:55322/postgres' });
 await db.connect();
 const sql = async (text, values = []) => (await db.query(text, values)).rows;
@@ -356,9 +360,12 @@ await part('lock: only a yes of the phone turns it on; locked after a restart; U
   await lock.click();
   await sleep(600);
   expect((await lock.getAttribute('aria-checked')) === 'false', 'on without a yes');
+  expect(!(await device(agrim, '(d) => d.lock.hidden')), 'no screenshots while it is off');
   await device(agrim, '(d) => { d.lock.opens = true; }');
   await lock.click();
   expect(await waitFor(async () => (await lock.getAttribute('aria-checked')) === 'true'), 'not on after a yes');
+  expect(await waitFor(() => device(agrim, '(d) => d.lock.hidden === true')), 'the app switcher still shows the app');
+  expect(await agrim.seen('Screenshots are off while it is on.', { exact: false }), 'no word about screenshots');
   await device(agrim, '(d) => { d.lock.opens = false; }');
   await agrim.goto('/settings', { ready: () => agrim.seen('meshfolk is locked') });
   await sleep(800);
@@ -380,6 +387,64 @@ await part('lock: only a yes of the phone turns it on; locked after a restart; U
   await agrim.waitSeen('Privacy and data');
   await toggle(agrim, /^App lock/).click();
   expect(await waitFor(async () => (await toggle(agrim, /^App lock/).getAttribute('aria-checked')) === 'false'), 'not off');
+  expect(await waitFor(() => device(agrim, '(d) => d.lock.hidden === false')), 'screenshots stay off');
+});
+
+await part('lock: locked, no camera, no connection, nothing read; all of it after Unlock', async () => {
+  const world = 'setlock';
+  seed(world, '');
+  const [me, sam, priya] = await Promise.all(['agrim', 'sam', 'priya'].map((name) => session(env, `${world}.${name}@meshfolk.test`, PASSWORD)));
+  const code = async (owner) => (await call(env, owner, 'create_qr_token')).token;
+  await call(env, me, 'redeem_qr_token', { p_token: await code(sam) });
+  // Only a browser with a camera can show that it stays off, and that it would have connected.
+  const camFile = path.join(R.out, 'lock-camera.y4m');
+  writeY4m(camFile, null);
+  const withCamera = await chromium.launch({ channel: 'chromium', args: fakeCameraArgs(camFile) });
+  try {
+    const p = await open('Agrim', world, { browser: withCamera, camera: true, device: phone('setlock_agrim_001') });
+    await settings(p);
+    await toggle(p, /^App lock/).click();
+    expect(await waitFor(async () => (await toggle(p, /^App lock/).getAttribute('aria-checked')) === 'true'), 'not on');
+    await device(p, '(d) => { d.lock.opens = false; }');
+    await p.ctx.addInitScript(() => {
+      window.__cameras = 0;
+      const media = navigator.mediaDevices;
+      const start = media?.getUserMedia.bind(media);
+      if (start) media.getUserMedia = (...a) => ((window.__cameras += 1), start(...a));
+    });
+    const people = async () => (await call(env, me, 'get_network')).map((c) => c.first_name);
+
+    writeY4m(camFile, await QR.toBuffer(`${base}/c/${await code(priya)}`, { width: 360, margin: 2 }));
+    await p.goto('/meet/scan', { ready: () => p.seen('meshfolk is locked') });
+    await sleep(6000);
+    const cameras = await p.page.evaluate(() => window.__cameras);
+    expect(!(await videoOn(p)) && cameras === 0, `the camera started ${cameras} times behind the lock`);
+    expect(!(await people()).includes('Priya'), 'connected with a code behind the lock');
+    await R.shot(p.page, 'locked-scan');
+    await device(p, '(d) => { d.lock.opens = true; }');
+    await p.tap(p.button('Unlock'), 'Unlock');
+    expect(await p.waitGone('meshfolk is locked'), 'still locked');
+    expect(await waitFor(async () => (await people()).includes('Priya'), { timeout: 20000 }), 'the camera does not scan after Unlock');
+    writeY4m(camFile, null);
+
+    const chat = await call(env, sam, 'open_direct_chat', { p_contact: me.userId });
+    await sql('insert into public.messages (conversation_id, sender_id, body) values ($1, $2, $3)', [chat, sam.userId, 'Are you there?']);
+    const unread = async () => (await call(env, me, 'get_chats')).find((c) => c.id === chat)?.unread;
+    expect((await unread()) === true, 'the message is not new');
+    await device(p, '(d) => { d.lock.opens = false; }');
+    await p.goto(`/chat/${chat}`, { ready: () => p.seen('meshfolk is locked') });
+    await sleep(4000);
+    expect((await unread()) === true, 'marked read behind the lock');
+    const banner = () => device(p, "(d, path) => d.push.arrives({ kind: 'message', path })", `/chat/${chat}`);
+    expect((await banner()) === true, 'no banner for the chat behind the lock');
+    await device(p, '(d) => { d.lock.opens = true; }');
+    await p.tap(p.button('Unlock'), 'Unlock');
+    expect(await waitFor(async () => (await unread()) === false, { timeout: 8000 }), 'not read after Unlock');
+    expect((await banner()) === false, 'a banner for the chat in front');
+    await p.close();
+  } finally {
+    await withCamera.close();
+  }
 });
 
 await part('report: a reason, what happens next, a block; then Blocked people', async () => {

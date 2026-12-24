@@ -2,7 +2,7 @@ import { useEffect, useRef, type ComponentRef } from 'react';
 import { Platform, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { Button, IconButton, icons, StepCard, useFrameInsets } from '@/components';
+import { Button, IconButton, icons, StepCard, useFrameInsets, useToastTop } from '@/components';
 import { isKeyboardFocus } from '@/components/focusVisible';
 import { useTourTarget } from '@/features/tour/targets';
 import { useTheme } from '@/theme';
@@ -15,6 +15,8 @@ import type { NextStepModel } from './hooks';
  * The row over the tab bar, over the map: "All people" as a glass pill in the middle
  * (.mf-allpeople). A next step takes the room at its start, and the pill becomes a round button
  * beside it. `allPeople` null: nobody met yet, so the step has the row to itself.
+ *
+ * A toast stands in this place, over the map it would lie on a face: the row makes way while it shows.
  *
  * Web: a step put away with the keyboard hands the focus to "All people".
  */
@@ -30,6 +32,7 @@ export function HomeRow({
   const { layout, space } = useTheme();
   const frame = useFrameInsets();
   const { entering } = useFade();
+  const toast = useToastTop() > 0;
   const pillRef = useTourTarget('networkAllPeople');
   const { step } = next;
   const key = step ? `${step.kind} ${step.ref}` : '';
@@ -48,6 +51,8 @@ export function HomeRow({
   return (
     <View
       ref={row}
+      // The prop: in `style` the web does not know "box-none", and stays at "none".
+      pointerEvents={toast ? 'none' : 'box-none'}
       style={{
         position: 'absolute',
         left: space[4],
@@ -55,7 +60,7 @@ export function HomeRow({
         bottom: frame.bottom(layout.allPeopleBottom),
         height: home.row,
         zIndex: 1,
-        pointerEvents: 'box-none',
+        opacity: toast ? 0 : 1,
         flexDirection: 'row',
         alignItems: 'flex-end',
         justifyContent: 'center',

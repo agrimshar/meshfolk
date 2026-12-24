@@ -18,12 +18,12 @@ function ListSectionSection() {
         <ListSection title="Notifications" footer="A lock screen never shows a name.">
           <ListRow icon={icons.message} label="Messages" on={messages} onChange={setMessages} />
           <ListRow icon={icons.unmute} label="Asks and introductions" sub="When someone needs an answer from you" on={requests} onChange={setRequests} />
-          <ListRow icon={icons.waiting} label="Quiet hours" value="22:00 to 07:00" chevron onPress={() => {}} />
+          <ListRow icon={icons.appearanceDark} label="Take a break" value="Until Dec 28" chevron onPress={() => {}} />
         </ListSection>
       </Sample>
       <Sample label="Rows that open, act, and only say; danger last">
         <ListSection title="Account">
-          <ListRow icon={icons.signInEmail} label="Signed in with email" sub="Use the same method on every device" />
+          <ListRow icon={icons.viewProfile} label="Signed in with email" sub="Use the same method on every device" />
           <ListRow icon={icons.block} label="Blocked" value="2" chevron onPress={() => {}} />
           <ListRow icon={icons.signOut} label="Sign out" onPress={() => {}} />
           <ListRow icon={icons.deleteAccount} label="Delete account" danger onPress={() => {}} />

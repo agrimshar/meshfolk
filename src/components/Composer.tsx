@@ -8,6 +8,8 @@ import { useWebAutoGrow, type TextInputRef } from './Field';
 import { Glass } from './Glass';
 import { IconButton } from './IconButton';
 import { icons } from './icons';
+import { useToastFloor } from './toastPlace';
+import { useFieldRing } from './Touchable';
 import { useFrameInsets } from './useFrameInsets';
 import { useLineHeight } from './useLineHeight';
 
@@ -31,7 +33,8 @@ import { useLineHeight } from './useLineHeight';
  *    onSend(trimmed text). The parent clears `value`. Web: the input keeps focus after Send,
  *    so the next message can be typed at once; native leaves the keyboard alone.
  * Web: Enter sends and Shift+Enter makes a new line, also with a phone's on-screen keyboard
- * (its Return key reads "send"; a new line cannot be typed there). The Enter that confirms
+ * (its Return key reads "send"; a new line cannot be typed there). A field reached with Tab draws the
+ * focus ring round the pill. The Enter that confirms
  * IME characters (Japanese, Chinese, Korean) never sends (src/lib/keys.ts). Native: Return
  * makes a new line; the Send button sends.
  *
@@ -65,7 +68,9 @@ export function Composer({ value, onChangeText, onSend, onTyping, autoFocus, foc
   const inputRef = useRef<TextInputRef>(null);
   const grow = useWebAutoGrow(inputRef, value, true);
   const [wrapped, setWrapped] = useState(false);
-  const lastHeight = useRef<number | null>(null);
+  const { ring, field } = useFieldRing();
+  const [height, setHeight] = useState(0);
+  useToastFloor(height > 0 ? insets.bottom(theme.layout.composerBottom) + height : 0, true);
 
   const line = useLineHeight('body');
   const { height: windowHeight } = useWindowDimensions();
@@ -91,10 +96,10 @@ export function Composer({ value, onChangeText, onSend, onTyping, autoFocus, foc
   };
 
   const onRootLayout = (e: LayoutChangeEvent) => {
-    const height = Math.round(e.nativeEvent.layout.height);
-    if (height === lastHeight.current) return;
-    lastHeight.current = height;
-    onHeightChange?.(height);
+    const next = Math.round(e.nativeEvent.layout.height);
+    if (next === height) return;
+    setHeight(next);
+    onHeightChange?.(next);
   };
 
   const send = () => {
@@ -120,16 +125,19 @@ export function Composer({ value, onChangeText, onSend, onTyping, autoFocus, foc
       float
       onLayout={onRootLayout}
       radius={wrapped ? theme.radius.lg : theme.radius.pill}
-      style={{
-        position: 'absolute',
-        left: theme.space[4],
-        right: theme.space[4],
-        bottom: insets.bottom(theme.layout.composerBottom),
-        flexDirection: 'row',
-        alignItems: wrapped ? 'flex-end' : 'center',
-        gap: theme.space[2],
-        padding: theme.space[2],
-      }}
+      style={[
+        {
+          position: 'absolute',
+          left: theme.space[4],
+          right: theme.space[4],
+          bottom: insets.bottom(theme.layout.composerBottom),
+          flexDirection: 'row',
+          alignItems: wrapped ? 'flex-end' : 'center',
+          gap: theme.space[2],
+          padding: theme.space[2],
+        },
+        ring,
+      ]}
     >
       <TextInput
         ref={inputRef}
@@ -144,6 +152,7 @@ export function Composer({ value, onChangeText, onSend, onTyping, autoFocus, foc
         multiline
         maxLength={2000}
         autoFocus={autoFocus}
+        {...field}
         onKeyPress={Platform.OS === 'web' ? onKeyPress : undefined}
         enterKeyHint={Platform.OS === 'web' ? 'send' : undefined}
         maxFontSizeMultiplier={theme.fontScaleCaps.body}
@@ -159,7 +168,7 @@ export function Composer({ value, onChangeText, onSend, onTyping, autoFocus, foc
             paddingHorizontal: theme.space[4],
             paddingVertical: theme.space[3],
             color: theme.colors.onSurface,
-            // The design draws no focus outline on the composer.
+            // The ring is round the pill.
             outlineStyle: 'solid',
             outlineWidth: 0,
           },

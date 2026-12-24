@@ -5,8 +5,8 @@
 // useReport(person, { onClose, onBlocked?, message? })   Report popup (39), from the profile menu
 //   (38), the group chat menu (41, 42), the direct chat menu (F14), and with `message` ({ id, text })
 //   from one message in a chat. Form: { title, body, quote ({ by, text } of the message, or null),
-//   question, reasons ({ key, label, sub, selected, select() }[]: one ChoiceRow each, first={index
-//   0}; none is picked at first, and none is needed), noteLabel, note, setNote, alsoBlockLabel, alsoBlock,
+//   question, reasons ({ key, label, sub, selected, select() }[]: an OptionGroup of
+//   rows; none is picked at first, and none is needed), noteLabel, note, setNote, alsoBlockLabel, alsoBlock,
 //   toggleAlsoBlock() (CheckRow), sendLabel ("Send report"; "Try again" after a failure that the
 //   same press can repair), canSend, sending, error, send() }. After the
 //   report is stored the popup changes in place (F6): sent ({ title "Report sent", body,
@@ -21,7 +21,7 @@
 //   and takes them out of every cached list (forgetBlocked): /person/<id> then shows
 //   "This person isn't in your network." with no extra work in the screen.
 // useRemoveConnection(person, { onClose, onRemoved? })  Remove from network (F20). { title,
-//   modes ({ key, label, sub, selected, select() }[]: ChoiceRow with sub, first={index 0}),
+//   modes ({ key, label, sub, selected, select() }[]: an OptionGroup of rows),
 //   confirmLabel "Remove", cancelLabel, confirm(), pending, error }. On success: warning
 //   haptic, onClose(), onRemoved() (the caller's way out), the person leaves every cached
 //   list (forgetRemoved; direct chats stay), then the toast "Removed Sam.".

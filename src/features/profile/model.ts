@@ -2,12 +2,12 @@
 // Copy is word for word from the frames; lines marked "decided" are not drawn anywhere and were
 // chosen here.
 import type { MyProfile } from '@/lib/api.types';
-import { charCount } from '@/lib/format';
-import { MAX_TAG_LENGTH, MAX_TAGS, formatTag, normalizeTag } from '@/lib/tags';
+import { charCount, tidy } from '@/lib/format';
+import { MAX_TAG_LENGTH, MAX_TAGS, formatTag, isTagValid, normalizeTag } from '@/lib/tags';
 
 /** The one sentence: 120 characters (profiles_bio_check). */
 export const MAX_SENTENCE = 120;
-/** First name: 40 characters (profiles_first_name_check). */
+/** First name: 40 characters (profiles_first_name_check). What it may hold: nameProblem(). */
 export const MAX_FIRST_NAME = 40;
 /** "Add a tag" shows this many suggestions (frame 44 shows three). */
 export const MAX_SUGGESTIONS = 3;
@@ -52,6 +52,45 @@ export const addTagCopy = {
   /** decided */
   tooMany: `You can have up to ${MAX_TAGS} tags. Remove one first.`,
 } as const;
+
+/** decided: under the first name field, in the name step and in "Change first name". */
+export const nameProblemCopy = {
+  missing: 'Type your first name.',
+  signs: 'Only letters, please. No numbers or signs.',
+  words: 'First name only.',
+  notYours: 'Use the name people call you.',
+} as const;
+
+/** Dropped by the server without a word: they never show, or turn the text around. */
+const HIDDEN = /[\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff]/g;
+/** The signs that belong to names: spaces, hyphens, apostrophes, full stops, and what Hebrew, Catalan, Japanese, Tibetan and Persian write there. */
+const NAME_SIGN = /^[ .'\u2018\u2019\u05f3\u2010\u05be\u00b7\u30fb\u0f0b\u200c\u200d-]$/;
+/** Digits, also those of Arabic, Persian, Hindi, Bengali, Thai, Burmese and Khmer. */
+const DIGIT = /[0-9\u0660-\u0669\u06f0-\u06f9\u0966-\u096f\u09e6-\u09ef\u0e50-\u0e59\u1040-\u1049\u17e0-\u17e9]/;
+/** Names that would speak for us on a stranger's phone. */
+const OURS = ['admin', 'administrator', 'helpdesk', 'moderator', 'official', 'staff', 'support', 'team'];
+
+const isLetter = (char: string) => isTagValid(char.toLowerCase());
+/** (After a letter a tag may hold a mark. It may also hold + and #, which no name does.) */
+const isMark = (char: string) => char !== '+' && char !== '#' && isTagValid(`a${char}`);
+
+/**
+ * The line for the field, or null for a name that can be saved. The rule of private.name_ok(),
+ * with the letters of the tag rule. The server has the last word: it also refuses crude words and
+ * threats (text_not_allowed), which nobody needs to read here.
+ */
+export function nameProblem(typed: string): string | null {
+  const name = tidy(typed.replace(HIDDEN, '').replace(/[´`]/g, "'").normalize('NFKC'));
+  if (!name) return nameProblemCopy.missing;
+  const chars = Array.from(name);
+  if (DIGIT.test(name) || !chars.some(isLetter) || !chars.every((c) => NAME_SIGN.test(c) || isLetter(c) || isMark(c))) {
+    return nameProblemCopy.signs;
+  }
+  if (name.split(' ').length > 5) return nameProblemCopy.words;
+  const words = name.toLowerCase().split(/[ .'\u2019-]+/);
+  if (words.join('').includes('meshfolk') || words.some((word) => OURS.includes(word))) return nameProblemCopy.notYours;
+  return null;
+}
 
 /** "Monster 1" to "Monster 8" (frame 43). face is 0 to 7. */
 export function monsterLabel(face: number): string {

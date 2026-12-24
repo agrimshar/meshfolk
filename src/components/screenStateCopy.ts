@@ -6,7 +6,7 @@ export type ProblemCopy = { title: string; body: string };
 
 const COPY: Record<Problem, ProblemCopy> = {
   error: { title: 'Something went wrong', body: "This didn't load." },
-  // Lists load again by themselves (TanStack Query resumes a load when the phone is online).
+  // True of a load that waits (TanStack Query goes on with it) and of one that failed (ScreenState asks again).
   offline: { title: "You're offline", body: "This loads when you're back." },
   unavailable: { title: 'Nothing to see here', body: "This isn't available." },
 };

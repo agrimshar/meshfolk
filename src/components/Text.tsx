@@ -1,5 +1,5 @@
 import { Children, type ReactNode } from 'react';
-import { Text as RNText, type TextProps as RNTextProps } from 'react-native';
+import { Platform, Text as RNText, type TextProps as RNTextProps } from 'react-native';
 
 import { useTheme, type ColorToken, type TextVariant } from '@/theme';
 
@@ -31,9 +31,17 @@ export type TextProps = Omit<RNTextProps, 'style'> & {
   style?: RNTextProps['style'];
 };
 
+const web = Platform.OS === 'web';
+
 const tabularStyle: RNTextProps['style'] = { fontVariant: ['tabular-nums'] };
 
-/** Only the digits: the font's tabular set also widens spaces and commas. Nested elements stay as they are. */
+/**
+ * Web: the whole line in one piece, or a screen reader stops at every number in it. The font's
+ * tabular set also widens the space, by this much of the font size: taken off again.
+ */
+const tabularLine = { ...tabularStyle, wordSpacing: '-0.0975em' } as RNTextProps['style'];
+
+/** iOS and Android read nested text as one line. Only the digits: the tabular set also widens spaces and commas. */
 function tabularDigits(children: ReactNode): ReactNode {
   const parts = Children.toArray(children);
   if (!parts.every((part) => typeof part === 'string' || typeof part === 'number')) return children;
@@ -75,10 +83,11 @@ export function Text({ variant = 'body', color = 'onSurface', align, tabular = f
         theme.type[variant],
         { color: theme.colors[color] },
         align ? { textAlign: align } : null,
+        tabular && web ? tabularLine : null,
         style,
       ]}
     >
-      {tabular ? tabularDigits(children) : children}
+      {tabular && !web ? tabularDigits(children) : children}
     </RNText>
   );
 }

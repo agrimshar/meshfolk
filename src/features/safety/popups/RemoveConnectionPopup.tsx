@@ -1,6 +1,6 @@
 import { View } from 'react-native';
 
-import { Button, ChoiceRow, Popup } from '@/components';
+import { Button, OptionGroup, Popup } from '@/components';
 import { useTheme } from '@/theme';
 
 import { useRemoveConnection } from '../hooks';
@@ -20,8 +20,8 @@ export type RemoveConnectionPopupProps = {
  * the profile menu (38) and the direct chat menu (F14). This popup is the confirm: nothing
  * else stacks on it.
  *
- * Serif title "Remove Sam?", then two radio rows 12px below it (ChoiceRow with `sub`, in a
- * radiogroup; the first is selected): "Only from my network" / "You stop seeing Sam. Sam
+ * Serif title "Remove Sam?", then two radio rows 12px below it (<OptionGroup look="rows">, named by
+ * the title; the first is selected): "Only from my network" / "You stop seeing Sam. Sam
  * still sees you and can message you." and "For both of us" / "You leave each other's
  * networks. Sam isn't told, but you'll be gone from theirs. Scan in person to reconnect."
  * Then "Remove" (danger: it takes something away, as Block; a filled button) and "Cancel" (text).
@@ -49,17 +49,14 @@ export function RemoveConnectionPopup({ visible, person, onClose, onRemoved }: R
         </>
       }
     >
-      <View accessibilityRole="radiogroup" style={{ marginTop: theme.space[3] }}>
-        {m.modes.map((mode, i) => (
-          <ChoiceRow
-            key={mode.key}
-            first={i === 0}
-            label={mode.label}
-            sub={mode.sub}
-            selected={mode.selected}
-            onPress={mode.select}
-          />
-        ))}
+      <View style={{ marginTop: theme.space[3] }}>
+        <OptionGroup
+          look="rows"
+          accessibilityLabel={m.title}
+          options={m.modes.map((mode) => ({ key: mode.key, label: mode.label, description: mode.sub }))}
+          value={m.modes.find((mode) => mode.selected)?.key ?? null}
+          onChange={(key) => m.modes.find((mode) => mode.key === key)?.select()}
+        />
       </View>
       {/* Popup puts no space above its actions; 16px as in Report (.mf-popup__actions margin-top). */}
       <View style={{ height: theme.space[4] }} />

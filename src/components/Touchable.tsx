@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import {
   Platform,
   Pressable,
@@ -33,8 +33,13 @@ export type TouchableProps = Omit<PressableProps, 'children' | 'style' | 'disabl
    */
   feedback?: 'filled' | 'quiet' | 'row' | 'glass';
   disabled?: boolean;
-  /** A disabled control is drawn at `state.disabled`. False keeps its full colour (a button that is loading). @default true */
+  /** A disabled control is drawn at `state.disabled`. False keeps its full colour (Send with nothing to send). @default true */
   dimWhenDisabled?: boolean;
+  /**
+   * It works on the last press: presses do nothing and a screen reader hears "busy, dimmed", but it
+   * keeps its full colour and, on the web, the keyboard focus, which a disabled element would drop.
+   */
+  busy?: boolean;
   ref?: Ref<PressableInstance>;
 };
 
@@ -44,7 +49,7 @@ export type TouchableProps = Omit<PressableProps, 'children' | 'style' | 'disabl
  * - a target of at least 48 by 48 (`layout.minTouch`) around a smaller shape, on the web too,
  *   where hitSlop does nothing: an empty child reaches past the shape, so the shape keeps its
  *   size and its place. Pass no hitSlop. Two targets that overlap are not 48px: 36px chips need 12px between lines.
- * - the pressed and disabled looks, and the focus ring after a key press.
+ * - the pressed, disabled and busy looks, and the focus ring after a key press.
  * - role `button` unless you give another, and `accessibilityState` as aria-* as well, which is
  *   what react-native-web reads. Space presses a tab, radio, checkbox or switch, as Enter does; Enter presses a link.
  *
@@ -58,11 +63,14 @@ export function Touchable({
   feedback = 'filled',
   disabled = false,
   dimWhenDisabled = true,
+  busy = false,
   accessibilityRole = 'button',
   accessibilityState,
   hitSlop,
   onLayout,
   onKeyDown,
+  onPress,
+  ref,
   ...rest
 }: TouchableProps) {
   const theme = useTheme();
@@ -77,14 +85,27 @@ export function Touchable({
     setReach((now) => (now?.top === next?.top && now?.left === next?.left ? now : next));
   };
 
+  const node = useRef<PressableInstance>(null);
+  useImperativeHandle(ref, () => node.current as PressableInstance, []);
+  // Web: react-native-web turns aria-disabled into a real `disabled`, and the browser then blurs the
+  // element. So a busy control gets the attribute alone.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || disabled) return;
+    const element = node.current as unknown as HTMLElement | null;
+    if (busy) element?.setAttribute('aria-disabled', 'true');
+    else element?.removeAttribute('aria-disabled');
+  }, [busy, disabled]);
+
   return (
     <Pressable
-      aria-busy={accessibilityState?.busy}
+      ref={node}
+      aria-busy={busy || accessibilityState?.busy}
       aria-checked={accessibilityState?.checked}
       aria-expanded={accessibilityState?.expanded}
       aria-selected={accessibilityState?.selected}
       {...rest}
-      disabled={disabled}
+      onPress={busy ? undefined : onPress}
+      disabled={Platform.OS === 'web' ? disabled : disabled || busy}
       accessibilityRole={accessibilityRole}
       hitSlop={hitSlop ?? reach}
       onLayout={Platform.OS === 'web' ? onLayout : measure}
@@ -101,7 +122,7 @@ export function Touchable({
         focusRing(theme, (state as { focused?: boolean }).focused),
         disabled
           ? dimWhenDisabled && { opacity: theme.state.disabled }
-          : state.pressed && !washes && { opacity: feedback === 'quiet' ? theme.state.pressedQuiet : theme.state.pressed },
+          : state.pressed && !busy && !washes && { opacity: feedback === 'quiet' ? theme.state.pressedQuiet : theme.state.pressed },
       ]}
     >
       {(state) => (
@@ -136,8 +157,29 @@ export function Touchable({
  */
 export function focusRing(theme: Theme, focused: boolean | undefined): ViewStyle | null {
   if (!focused || !isKeyboardFocus()) return null;
-  return { outlineColor: theme.colors.accent, outlineWidth: theme.stroke.selected, outlineStyle: 'solid', outlineOffset: 2 };
+  return ringStyle(theme);
 }
+
+/**
+ * The same ring for a pill around a text field (SearchBar, Composer): drawn while the field has the
+ * focus and a key brought it there. A tap or a click into it draws none, nor does typing after one.
+ * Spread `field` on the TextInput, put `ring` on the pill.
+ */
+export function useFieldRing(): { ring: ViewStyle | null; field: { onFocus: () => void; onBlur: () => void } } {
+  const theme = useTheme();
+  const [byKey, setByKey] = useState(false);
+  return {
+    ring: byKey ? ringStyle(theme) : null,
+    field: { onFocus: () => setByKey(Platform.OS === 'web' && isKeyboardFocus()), onBlur: () => setByKey(false) },
+  };
+}
+
+const ringStyle = (theme: Theme): ViewStyle => ({
+  outlineColor: theme.colors.accent,
+  outlineWidth: theme.stroke.selected,
+  outlineStyle: 'solid',
+  outlineOffset: 2,
+});
 
 const WEB_REACH = webReach(layout.minTouch);
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { EMPTY_DRAFT, draftTags, nameReady, sentenceReady, tagsReady } from '../onboarding/model';
+import { EMPTY_DRAFT, draftTags, sentenceReady, tagsReady } from '../onboarding/model';
 import {
   blockCopy,
   directChatsWith,
@@ -13,11 +13,14 @@ import {
 } from '../safety/model';
 
 import {
+  MAX_FIRST_NAME,
   capTagInput,
   checkNewTag,
   editableTags,
   mergeTagEdit,
   monsterLabel,
+  nameProblem,
+  nameProblemCopy,
   sentenceCard,
   sentenceCounter,
   suggestionList,
@@ -61,6 +64,29 @@ describe('Your profile', () => {
   });
 });
 
+// The database has the same rule and the same examples: private.name_ok(), tests/backend/people-safety.test.ts.
+describe('a first name', () => {
+  it('may be a name from anywhere', () => {
+    for (const name of [
+      'Kike', 'Dick', 'Fanny', 'Jong-gook', 'Goo Hara', 'Phuc', 'Niger', 'Cockburn', "D'Angelo", 'D’Angelo', 'D´Angelo', 'J.R.', 'St. John', 'Mary-Ann', 'Will', 'Essex', 'Stafford',
+      'Juan Carlos de la Cruz', 'Zoë', 'Zoë'.normalize('NFD'), 'Nguyễn', 'İbrahim', 'Åsa', 'Иван', 'محمد', 'عبد الله', 'علی\u200cرضا', 'विकास', 'श्रेया', '志明', '민국', 'ジャン・ポール', 'ג׳ורג׳',
+      'בן־ציון', 'བསྟན་འཛིན་', 'สมชาย', 'ณัฐวุฒิ', 'ខេម', 'თამარ', 'Gal·la', 'X', 'x'.repeat(MAX_FIRST_NAME), ' Priya ', '\u202eSam\u200b', 'Ａｎｎａ',
+    ]) {
+      expect(nameProblem(name), name).toBeNull();
+    }
+  });
+  it('is not empty, not a number, a sign or a picture, not a sentence, and not our name', () => {
+    for (const none of ['', '  ', '\u200b', '\u202e\u2066 ']) expect(nameProblem(none)).toBe(nameProblemCopy.missing);
+    for (const name of ['Call me 555 0133', '+4915112345', '@evil', 'ig: hotgirl', 'a/b', 'Sam1', 'Sam²', 'Sam٣', 'Sam५', 'สม๕', 'Sam 😀', 'C#', '...', '-', 'Sam!']) {
+      expect(nameProblem(name), name).toBe(nameProblemCopy.signs);
+    }
+    expect(nameProblem('one two three four five six')).toBe(nameProblemCopy.words);
+    for (const name of ['Meshfolk Support', 'meshfolk', 'TheMeshfolkTeam', 'Mesh.folk', 'mesh folk', 'Admin', 'Official Sam', 'ＳＴＡＦＦ']) {
+      expect(nameProblem(name), name).toBe(nameProblemCopy.notYours);
+    }
+  });
+});
+
 describe('safety words (frames 38 to 40)', () => {
   it('puts the name in every line', () => {
     expect(profileMenuCopy('Sam').block.sub).toBe("Sam leaves your network and can't reach you.");
@@ -72,9 +98,7 @@ describe('safety words (frames 38 to 40)', () => {
 });
 
 describe('onboarding draft', () => {
-  it('needs a name, a sentence and one tag', () => {
-    expect(nameReady('  ')).toBe(false);
-    expect(nameReady('Priya')).toBe(true);
+  it('needs a sentence and one tag', () => {
     expect(sentenceReady('')).toBe(false);
     expect(tagsReady([])).toBe(false);
     expect(tagsReady(['fundraising'])).toBe(true);

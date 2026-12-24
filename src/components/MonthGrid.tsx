@@ -14,8 +14,8 @@ import { focusRing } from './Touchable';
 import { useLineHeight } from './useLineHeight';
 
 /**
- * One month of a wall calendar, in our own code: the picked day is circled in pencil. Part of
- * <DateField>; use it alone where the month should stay open.
+ * One month of a wall calendar, in our own code: the picked day is circled in pencil (Take a break,
+ * "Until a day I pick").
  *
  * - Head: the month as <Text variant="popupTitle"> (a header; a screen reader hears it change),
  *   then "Previous month" and "Next month", 48px each, off where `min` or `max` ends. Where the
@@ -43,8 +43,6 @@ export type MonthGridProps = {
   max?: DayKey;
   today?: DayKey;
   locale?: string;
-  /** Web: take keyboard focus when it opens (DateField, after a key press). @default false */
-  autoFocus?: boolean;
 };
 
 const web = Platform.OS === 'web';
@@ -94,7 +92,7 @@ function useHead(width: number) {
 /** React Native has no gridcell role; the web needs it inside a grid. */
 const cellRole = web ? ({ role: 'gridcell' } as object) : null;
 
-export function MonthGrid({ value, onChange, min, max, today = dayKey(new Date()), locale, autoFocus = false }: MonthGridProps) {
+export function MonthGrid({ value, onChange, min, max, today = dayKey(new Date()), locale }: MonthGridProps) {
   const theme = useTheme();
   const { space } = theme;
   const region = useMemo(() => regionOf(locale ?? deviceLocale()), [locale]);
@@ -104,7 +102,7 @@ export function MonthGrid({ value, onChange, min, max, today = dayKey(new Date()
   const digits = useDigits(width / 7);
   const head = useHead(width);
   /** Set by a key: once the day is drawn, focus follows it. */
-  const follow = useRef(autoFocus);
+  const follow = useRef(false);
   const cell = useRef<HTMLElement | null>(null);
   /** The day picked here, while this month was open: its loop draws itself. */
   const [picked, setPicked] = useState<DayKey | null>(null);

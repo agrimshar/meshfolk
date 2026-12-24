@@ -11,7 +11,10 @@ import {
   View,
   type KeyDownEvent,
   type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   type ScrollViewInstance,
+  type ViewStyle,
 } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,11 +24,13 @@ import { useReducedMotion, useTheme } from '@/theme';
 
 import { focusInto, lastFocusOutsidePopup, restoreFocusAfterPopup, wrapTab } from './focusVisible';
 import { Glass } from './Glass';
+import { Icon } from './Icon';
 import { IconButton } from './IconButton';
 import { heading } from './heading';
 import { icons } from './icons';
 import { useCountsAsPopup, useOwnScreenInFront, usePopupsHeld } from './openPopups';
 import { footerIsPinned } from './popupFit';
+import { keepScrim, scrimIsUp } from './popupHandover';
 import { PopupKeysProvider, usePopupKeysRegistry } from './popupKeys';
 import { StatusText } from './StatusText';
 import { Text } from './Text';
@@ -56,7 +61,7 @@ export type PopupProps = {
   error?: string | null;
   /** Stacked buttons (.mf-popup__actions: column, 8px gap). The action first, then the way out as a text button. */
   actions?: ReactNode;
-  /** Show the close button (top right, 40px, "Close"). @default true */
+  /** Show the close button (top right, 48px, "Close"). @default true */
   showClose?: boolean;
   /** Scrim tap and Android back close the popup. Turn off only while a send is in flight. @default true */
   dismissable?: boolean;
@@ -85,12 +90,15 @@ export type PopupProps = {
  * edge, `radius-xl`, 24px padding, over a `scrim`. The screen behind stays visible.
  *
  * Opens and closes in 240ms (fade + 0.96 to 1 scale, ease out). Connected opens with
- * `entrance="celebrate"` (fix F12). With Reduce Motion: a 120ms fade.
+ * `entrance="celebrate"` (fix F12). With Reduce Motion: a 120ms fade. A popup that opens another
+ * (usePopupSwitch) hands it the scrim, so the page behind does not flash bright.
  *
  * Too tall for the window (large text, a small phone, a keyboard up): the header, title, body
- * and `children` scroll inside the card, a hairline shows there is more, and the actions stay
- * where they are, in reach. When the actions themselves leave no room to read, they scroll
- * with the rest. There is only ever one thing that scrolls.
+ * and `children` scroll inside the card, and the actions stay where they are, in reach. When the
+ * actions themselves leave no room to read, they scroll with the rest. There is only ever one thing
+ * that scrolls. A hairline means there is more: over the actions, or over an arrow at the foot of a
+ * card without actions, until its end is reached; and, once scrolled, under the close button, whose
+ * strip nothing shows through.
  *
  * Screen readers: a dialog named by its title and described by its `body`. On a phone, focus
  * moves to the title once the card has arrived; it stays inside the popup, and the VoiceOver
@@ -99,7 +107,7 @@ export type PopupProps = {
  * On-screen keyboard: the card sits in what is left above it. When the keyboard comes up the
  * inside scrolls to its end, then back to the focused field if that hid it. Web: also each time
  * the inside grows while the keyboard is up (the Ask draft appears). Native:
- * KeyboardAvoidingView. Web (iOS Safari, where the keyboard and Safari's bars do not shrink the
+ * KeyboardAvoidingView, on Android too: its window draws under the keyboard. Web (iOS Safari, where the keyboard and Safari's bars do not shrink the
  * window): the room for the card ends where they begin (useWebKeyboardInset); the scrim still
  * covers the whole window.
  *
@@ -147,6 +155,9 @@ export function Popup({
   const duration = reduceMotion ? theme.motion.durations.reduced : theme.motion.durations.standard;
   const [mounted, setMounted] = useState(visible);
   const progress = useSharedValue(0);
+  // The page behind may be dimmed already, by the popup this one takes the place of.
+  const [takesOver] = useState(scrimIsUp);
+  const dim = useSharedValue(takesOver ? 1 : 0);
   const pop = useSharedValue(1);
   const keys = usePopupKeysRegistry();
   const bodyId = useId();
@@ -161,20 +172,28 @@ export function Popup({
   useCountsAsPopup(mounted);
   useEffect(() => {
     if (visible) return undefined;
-    progress.set(withTiming(0, { duration, easing: theme.motion.easings.standard }));
+    const leave = withTiming(0, { duration, easing: theme.motion.easings.standard });
+    progress.set(leave);
+    // The next popup waits: the scrim stays until that one stands in its place, which unmounts this one.
+    if (keepScrim()) return undefined;
+    dim.set(leave);
     const t = setTimeout(() => setMounted(false), duration);
     return () => clearTimeout(t);
-  }, [visible, duration, progress, theme.motion.easings.standard]);
+  }, [visible, duration, progress, dim, theme.motion.easings.standard]);
 
   useEffect(() => {
     if (!(mounted && visible)) return;
     progress.set(withTiming(1, { duration, easing: theme.motion.easings.standard }));
+    dim.set(withTiming(1, { duration, easing: theme.motion.easings.standard }));
+    // Brought back while it was leaving: what had the focus may be gone.
+    if (Platform.OS === 'web') focusInto(element(cardRef.current));
     if (entrance === 'celebrate' && !reduceMotion) {
       pop.set(withSequence(withTiming(0, { duration: 0 }), withSpring(1, theme.motion.springs.popupPop)));
     }
-  }, [mounted, visible, duration, progress, pop, entrance, reduceMotion, theme.motion]);
+  }, [mounted, visible, duration, progress, dim, pop, entrance, reduceMotion, theme.motion]);
 
   const fade = useAnimatedStyle(() => ({ opacity: progress.get() }));
+  const scrimFade = useAnimatedStyle(() => ({ opacity: dim.get() }));
   // Only the scale is on the card: the glass and what is on it fade side by side (Glass, `fade`).
   const cardScale = useAnimatedStyle(() => {
     const scale = entrance === 'celebrate' && visible ? 0.92 + 0.08 * pop.get() : 0.96 + 0.04 * progress.get();
@@ -240,6 +259,15 @@ export function Popup({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusKey]);
 
+  // Web: react-native-web shows a Modal in an effect after its first paint. The one that takes over
+  // is shown before it: React runs the effects at once when a layout effect sets a state.
+  const [, showNow] = useState(false);
+  useLayoutEffect(() => {
+    // The second render is the point: it pulls the Modal's effect before the paint.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (takesOver && Platform.OS === 'web') showNow(true);
+  }, [takesOver]);
+
   if (!mounted) return null;
 
   const close = () => {
@@ -304,13 +332,13 @@ export function Popup({
               onPress={onClose}
               style={{
                 position: 'absolute',
-                top: theme.space[3],
-                right: theme.space[3],
-                zIndex: 1,
-                backgroundColor: fit.overflows ? theme.glass.flat.strong : undefined,
+                top: theme.space[2],
+                right: theme.space[2],
+                zIndex: 2,
               }}
             />
           ) : null}
+          {showClose && fit.overflows && fit.scrolled ? <Edge at="top" /> : null}
           <ScrollView
             ref={scroll}
             onLayout={fit.onViewportLayout}
@@ -320,7 +348,9 @@ export function Popup({
               if (endWanted.current) scroll.current?.scrollToEnd({ animated: !reduceMotion });
               endWanted.current = false;
             }}
-            style={[styles.scroller, fit.overflows ? null : styles.unclipped]}
+            onScroll={fit.onScroll}
+            scrollEventThrottle={32}
+            style={[styles.scroller, fit.overflows ? scrollRoom : styles.unclipped]}
             contentContainerStyle={{ padding: pad, paddingBottom: pinnedFooter ? 0 : pad }}
             alwaysBounceVertical={false}
             keyboardShouldPersistTaps="handled"
@@ -354,14 +384,14 @@ export function Popup({
             {children}
             {fit.pinned ? null : footer}
           </ScrollView>
-          {pinnedFooter}
+          {pinnedFooter ?? (fit.overflows && !fit.atEnd ? <Edge at="bottom" /> : null)}
         </Animated.View>
       </Glass>
     </Animated.View>
   );
 
   const scrim = (
-    <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { backgroundColor: theme.colors.scrim }, fade]}>
+    <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { backgroundColor: theme.colors.scrim }, scrimFade]}>
       <Pressable
         style={StyleSheet.absoluteFill}
         onPress={close}
@@ -407,7 +437,7 @@ export function Popup({
             {/* Centred between the status bar and the home indicator, or the keyboard when it is up. */}
             <View style={[styles.fill, { paddingTop: insets.top, paddingBottom: insets.bottom }]} pointerEvents="box-none">
               <KeyboardAvoidingView
-                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                behavior="padding"
                 style={styles.fill}
                 pointerEvents="box-none"
               >
@@ -421,9 +451,39 @@ export function Popup({
   );
 }
 
+/** How tall the strips are that what scrolls goes under: the close button with its margin, the arrow. */
+const EDGE = { top: 56, bottom: 28 } as const;
+
+/** Web: a control that takes the focus is scrolled clear of both. React Native has no such style. */
+const scrollRoom = (Platform.OS === 'web' ? { scrollPaddingTop: EDGE.top, scrollPaddingBottom: EDGE.bottom } : null) as ViewStyle | null;
+
+/** The end of the card that what scrolls goes under: at the top once it has moved, at the foot until its end. */
+function Edge({ at }: { at: 'top' | 'bottom' }) {
+  const { colors, glass, radius, stroke } = useTheme();
+  const top = at === 'top';
+  return (
+    <View
+      pointerEvents="none"
+      aria-hidden
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[
+        styles.edge,
+        { height: EDGE[at], backgroundColor: glass.flat.strong, borderColor: colors.outline },
+        top
+          ? { top: 0, borderBottomWidth: stroke.hairline, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl }
+          : { bottom: 0, borderTopWidth: stroke.hairline, borderBottomLeftRadius: radius.xl, borderBottomRightRadius: radius.xl },
+      ]}
+    >
+      {top ? null : <Icon icon={icons.moreBelow} size="sm" color="onSurfaceVariant" />}
+    </View>
+  );
+}
+
 /**
  * How the card fits its room. `overflows`: what is in it is taller than what shows, so it
- * scrolls. `pinned`: the footer stays put below what scrolls (popupFit.ts).
+ * scrolls. `pinned`: the footer stays put below what scrolls (popupFit.ts). `scrolled` and `atEnd`:
+ * is there more above, and nothing more below.
  */
 function usePopupFit() {
   const theme = useTheme();
@@ -431,10 +491,18 @@ function usePopupFit() {
   const [footer, setFooter] = useState(0);
   const [viewport, setViewport] = useState(0);
   const [content, setContent] = useState(0);
+  const [scrolled, setScrolled] = useState(false);
+  const [atEnd, setAtEnd] = useState(false);
   const heightOf = (e: LayoutChangeEvent) => Math.round(e.nativeEvent.layout.height);
   return {
     overflows: viewport > 0 && content > viewport + 1,
     pinned: footerIsPinned(room - 2 * theme.space[2], footer),
+    scrolled,
+    atEnd,
+    onScroll: ({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }: NativeSyntheticEvent<NativeScrollEvent>) => {
+      setScrolled(contentOffset.y > 1);
+      setAtEnd(contentOffset.y + layoutMeasurement.height >= contentSize.height - 1);
+    },
     onRoomLayout: (e: LayoutChangeEvent) => setRoom(heightOf(e)),
     onFooterLayout: (e: LayoutChangeEvent) => setFooter(heightOf(e)),
     onViewportLayout: (e: LayoutChangeEvent) => setViewport(heightOf(e)),
@@ -483,4 +551,5 @@ const styles = StyleSheet.create({
   // While nothing scrolls nothing is cut: the Connected confetti and focus rings may pass the edge.
   unclipped: { overflow: 'visible' },
   footer: { flexShrink: 0 },
+  edge: { position: 'absolute', left: 0, right: 0, zIndex: 1, alignItems: 'center', justifyContent: 'center' },
 });

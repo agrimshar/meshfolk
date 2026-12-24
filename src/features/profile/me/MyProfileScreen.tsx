@@ -68,7 +68,7 @@ export function MyProfileScreen() {
             <Avatar face={m.face} size="xl" />
           </View>
           <LinkButton icon={icons.changeAvatar} label={m.changeAvatarLabel} onPress={m.openAvatar} />
-          <Text variant="profileName" align="center" accessibilityRole="header" style={{ marginTop: space[3] }}>
+          <Text variant="profileName" align="center" {...heading(2)} style={{ marginTop: space[3] }}>
             {m.name}
           </Text>
         </View>

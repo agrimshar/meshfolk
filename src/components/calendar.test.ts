@@ -8,15 +8,12 @@ import {
   dayKey,
   dayLong,
   dayParts,
-  dayShort,
   inRange,
   monthTitle,
   monthWeeks,
   movedDay,
-  movedIndex,
   regionOf,
   startsDay,
-  timeChoices,
   timeLabel,
   weekdayHeads,
 } from './calendar';
@@ -102,37 +99,15 @@ describe('days', () => {
 
   it('words', () => {
     expect(monthTitle('2026-12-24')).toBe('December 2026');
-    expect(dayShort('2026-12-24', us, '2026-01-01')).toBe('Thu, Dec 24');
-    expect(dayShort('2026-12-24', de, '2026-01-01')).toBe('Thu, 24 Dec');
-    expect(dayShort('2027-01-01', us, '2026-01-01')).toBe('Fri, Jan 1, 2027');
-    expect(dayShort('2027-01-01', de, '2026-01-01')).toBe('Fri, 1 Jan 2027');
     expect(dayLong('2026-12-24', us)).toBe('Thursday, December 24, 2026');
     expect(dayLong('2026-12-24', de)).toBe('Thursday, 24 December 2026');
   });
 });
 
 describe('times', () => {
-  it('every step of the day, inside the range', () => {
-    expect(timeChoices({})).toHaveLength(48);
-    expect(timeChoices({ step: 15, min: '09:10', max: '10:00' })).toEqual(['09:15', '09:30', '09:45', '10:00']);
-  });
-
-  it('keeps a value between two steps in its place', () => {
-    expect(timeChoices({ min: '09:00', max: '10:00', keep: '09:41' })).toEqual(['09:00', '09:30', '09:41', '10:00']);
-    expect(timeChoices({ min: '09:00', max: '10:00', keep: '09:30' })).toHaveLength(3);
-  });
-
   it('reads on both clocks', () => {
     expect(['00:00', '09:05', '12:00', '23:30'].map((t) => timeLabel(t, us))).toEqual(['12:00 AM', '9:05 AM', '12:00 PM', '11:30 PM']);
     expect(timeLabel('09:05', de)).toBe('09:05');
-  });
-
-  it('keys move through the list and stop at its ends', () => {
-    expect(movedIndex(0, 'ArrowUp', 10)).toBe(0);
-    expect(movedIndex(4, 'ArrowDown', 10)).toBe(5);
-    expect(movedIndex(4, 'End', 10)).toBe(9);
-    expect(movedIndex(4, 'PageDown', 10)).toBe(9);
-    expect(movedIndex(4, 'Enter', 10)).toBeNull();
   });
 });
 

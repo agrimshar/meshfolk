@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { hatchedBlob, LOOSE_END, looseEnd, pencilLine, pencilLoop, pencilUnderline, TEAR_HEIGHT, TEAR_WIDTH, threadThrough, tornStrip, type Point } from './geometry';
+import { hatchedBlob, LOOSE_END, looseEnd, pencilLine, pencilLoop, pencilUnderline, threadThrough, type Point } from './geometry';
 
 /** The points a path passes or steers by, as [x, y] pairs. */
 const pointsOf = (d: string): Point[] => {
@@ -89,26 +89,5 @@ describe('hatched blob', () => {
         expect(y).toBeLessThanOrEqual(61);
       }
     }
-  });
-});
-
-describe('torn strip', () => {
-  it.each(['top', 'bottom'] as const)('%s: runs from side to side inside its height', (edge) => {
-    const { line, fill } = tornStrip(edge);
-    const points = pointsOf(line);
-    expect(points[0][0]).toBe(0);
-    expect(points[points.length - 1][0]).toBe(TEAR_WIDTH);
-    for (const [i, [x, y]] of points.entries()) {
-      if (i > 0) expect(x).toBeGreaterThan(points[i - 1][0]);
-      expect(y).toBeGreaterThanOrEqual(0);
-      expect(y).toBeLessThanOrEqual(TEAR_HEIGHT);
-    }
-    expect(fill.endsWith(edge === 'top' ? `L0 ${TEAR_HEIGHT}Z` : 'L0 0Z')).toBe(true);
-  });
-
-  it('the two edges differ', () => {
-    const ys = (edge: 'top' | 'bottom') => pointsOf(tornStrip(edge).line).map((p) => p[1]);
-    expect(ys('top')).not.toEqual(ys('bottom'));
-    expect(ys('top')).not.toEqual(ys('bottom').map((y) => TEAR_HEIGHT - y));
   });
 });

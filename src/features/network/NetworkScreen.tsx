@@ -94,7 +94,7 @@ export function NetworkScreen() {
   const atRest = ready && !search.expanded;
 
   return (
-    <Screen top={56} padX={16}>
+    <Screen title="Network" top={56} padX={16}>
       <View ref={searchBarRef} collapsable={false} testID="network-search-bar" onLayout={(e) => setBarHeight(e.nativeEvent.layout.height)} style={styles.searchBar}>
         <SearchBar
           value={search.text}

@@ -26,8 +26,6 @@ export type ConfirmPopupProps = {
   children?: ReactNode;
   /** Why the action did not go through, right above the buttons, announced. The popup stays open. */
   error?: string | null;
-  /** Light haptic on confirm. Default: the Button rule (on for primary, off for the rest). */
-  confirmHaptic?: boolean;
   /** The confirm is in flight: spinner on the confirm button, scrim and Android back stop closing. */
   loading?: boolean;
 };
@@ -56,7 +54,6 @@ export function ConfirmPopup({
   cancelLabel,
   children,
   error,
-  confirmHaptic,
   loading = false,
 }: ConfirmPopupProps) {
   return (
@@ -73,7 +70,6 @@ export function ConfirmPopup({
             label={confirmLabel}
             variant={confirmVariant}
             block
-            haptic={confirmHaptic}
             loading={loading}
             onPress={onConfirm}
           />

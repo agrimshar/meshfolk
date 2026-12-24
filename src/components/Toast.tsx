@@ -1,12 +1,14 @@
+import { View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
 import { useTheme } from '@/theme';
 
-import { Glass } from './Glass';
-import { useQuietFill } from './ground';
+import { Icon } from './Icon';
+import { icons } from './icons';
 import { StatusText } from './StatusText';
 import { Text } from './Text';
 import { Touchable } from './Touchable';
+import { useLineHeight } from './useLineHeight';
 
 export type ToastAction = {
   /** One word: "Undo". */
@@ -17,6 +19,8 @@ export type ToastAction = {
 export type ToastProps = {
   /** One short line: "Removed Agrim.", "Unblocked. Scan in person to connect again." */
   message: string;
+  /** Something did not work: an exclamation mark in place of the check. */
+  problem?: boolean;
   /** One way back: "Undo". Never the only way to something. */
   action?: ToastAction;
   /** 0 to 1, from ToastProvider. */
@@ -24,67 +28,57 @@ export type ToastProps = {
 };
 
 /**
- * A note after an action that needs no answer (not drawn; handoff F7, F20, F22). Glass
- * strong with float (a panel people read), radius lg (24), at least 48px tall
- * (layout.minTouch), 12px by 24px padding, the message in <Text variant="label"> on-surface,
- * left aligned. An action sits at the end as a quiet pill, 36px drawn and 48px to press. No
- * close button: it leaves by itself. Announced when it appears (StatusText), with where to
- * find the action.
+ * A note after an action that needs no answer: a slip of ink, so nobody takes it for a card or a
+ * button of the screen under it. `primary`, `radius.sm` (12), padding 12 by 16, a 20px check (or an
+ * exclamation mark, `problem`) and the message in <Text variant="body" color="onPrimary">, which
+ * wraps. An action stands at the end: its word underlined, 48px to press. No close button: it
+ * leaves by itself. Announced when it appears (StatusText), with where to find the action.
  *
- * Never render it yourself (the gallery does): show it with useToast() from
- * ToastProvider, which places it, times it and fades it.
+ * Never render it yourself (the gallery does): show it with useToast() from ToastProvider, which
+ * places it, times it and moves it.
  */
-export function Toast({ message, action, fade }: ToastProps) {
-  const theme = useTheme();
+export function Toast({ message, problem = false, action, fade }: ToastProps) {
+  const { colors, layout, radius, space } = useTheme();
+  const line = useLineHeight('body');
   const shown = useAnimatedStyle(() => ({ opacity: fade ? fade.get() : 1 }));
   return (
-    <Glass strength="strong" float radius={theme.radius.lg} fade={fade}>
-      <Animated.View
-        style={[
-          {
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: theme.space[4],
-            minHeight: theme.layout.minTouch,
-            paddingLeft: theme.space[6],
-            paddingRight: action ? theme.space[1.5] : theme.space[6],
-          },
-          shown,
-        ]}
-      >
-        <StatusText variant="label" color="onSurface" style={{ flexShrink: 1, paddingVertical: theme.space[3] }}>
-          {message}
-        </StatusText>
-        {action ? (
-          <>
-            <ActionPill {...action} />
-            <StatusText spokenOnly>{`${action.label} is at the bottom of the screen.`}</StatusText>
-          </>
-        ) : null}
-      </Animated.View>
-    </Glass>
-  );
-}
-
-/** Its own component, so the fill is the one for this glass (ground.tsx). */
-function ActionPill({ label, onPress }: ToastAction) {
-  const theme = useTheme();
-  const fill = useQuietFill();
-  return (
-    <Touchable
-      onPress={onPress}
-      accessibilityLabel={label}
-      style={{
-        flexShrink: 0,
-        justifyContent: 'center',
-        minHeight: 36,
-        paddingHorizontal: theme.space[4],
-        paddingVertical: theme.space[1.5],
-        borderRadius: theme.radius.lg,
-        backgroundColor: theme.colors[fill],
-      }}
+    <Animated.View
+      style={[
+        {
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: space[2],
+          maxWidth: '100%',
+          minHeight: layout.minTouch,
+          paddingLeft: space[4],
+          paddingRight: action ? 0 : space[4],
+          borderRadius: radius.sm,
+          backgroundColor: colors.primary,
+        },
+        shown,
+      ]}
     >
-      <Text variant="label">{label}</Text>
-    </Touchable>
+      <View style={{ alignSelf: 'flex-start', height: line, justifyContent: 'center', marginTop: space[3] }}>
+        <Icon icon={problem ? icons.notSent : icons.accepted} size="close" color="onPrimary" />
+      </View>
+      <StatusText variant="body" color="onPrimary" style={{ flexShrink: 1, paddingVertical: space[3] }}>
+        {message}
+      </StatusText>
+      {action ? (
+        <>
+          <Touchable
+            onPress={action.onPress}
+            feedback="quiet"
+            accessibilityLabel={action.label}
+            style={{ flexShrink: 0, minHeight: layout.minTouch, justifyContent: 'center', paddingLeft: space[2], paddingRight: space[4], borderRadius: radius.sm }}
+          >
+            <Text variant="bodyStrong" color="onPrimary" style={{ textDecorationLine: 'underline' }}>
+              {action.label}
+            </Text>
+          </Touchable>
+          <StatusText spokenOnly>{`${action.label} is at the bottom of the screen.`}</StatusText>
+        </>
+      ) : null}
+    </Animated.View>
   );
 }
