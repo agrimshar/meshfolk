@@ -8,12 +8,14 @@ export type ConnectedEvent = {
   source: 'scan' | 'notification';
   /** What the scan did (F22). A reconnection arrives as 'connected'. */
   outcome: 'connected' | 'upgraded' | 'already';
+  /** Only with 'already', from a notification: the two of us met again today. */
+  metAgain?: boolean;
   /** True when it arrived live; false when catch-up replayed it. */
   live: boolean;
 };
 
 /**
- * A `connected` notification replayed by catch-up (src/lib/realtime.ts) still opens the popup if
+ * A `connected` notification replayed by catch-up (src/lib/realtime/) still opens the popup if
  * it is this recent; src/features/meet/connected.ts ignores a second one for the same person
  * inside the same window.
  */
@@ -38,4 +40,10 @@ function emitter<T>() {
 
 export const appEvents = {
   connected: emitter<ConnectedEvent>(),
+  /** Somebody's phone camera opened my code as a link, just now (src/lib/realtime/codes.ts). */
+  codeHeld: emitter<void>(),
+  /** They said yes to my ask through a link while the app was closed (src/lib/realtime/connections.ts). */
+  linkYes: emitter<void>(),
+  /** I sent an ask (src/features/push asks about notifications after the first one). */
+  asked: emitter<void>(),
 };

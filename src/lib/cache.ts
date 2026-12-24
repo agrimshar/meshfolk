@@ -1,4 +1,4 @@
-// Small, shared edits to cached server data, used by Realtime (src/lib/realtime.ts) and the
+// Small, shared edits to cached server data, used by Realtime (src/lib/realtime/) and the
 // queued message send (src/features/chat/offline.ts).
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 

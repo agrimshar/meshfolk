@@ -1,6 +1,7 @@
-// The offline queue's registry: mutation keys and default functions. Kept apart from
-// src/lib/offline.ts so that feature files can import it without an import cycle
-// (offline.ts imports every feature's offline.ts).
+// The offline queue's registry: mutation keys and default functions, and how a person's own
+// step takes an unsent item out of the queue. Kept apart from src/lib/offline.ts so that
+// feature files can import it without an import cycle (offline.ts imports every feature's
+// offline.ts).
 import type { MutationOptions, QueryClient } from '@tanstack/react-query';
 
 import { retryIfRetryable } from './query';
@@ -10,7 +11,10 @@ export const offlineKeys = {
   respondToIntro: ['offline', 'respond_to_intro'],
   submitVouch: ['offline', 'submit_vouch'],
   passOnRequest: ['offline', 'pass_on_request'],
+  helpDirectly: ['offline', 'help_directly'],
   sendMessage: ['offline', 'send_message'],
+  setNote: ['offline', 'set_note'],
+  answerIntroduction: ['offline', 'answer_introduction'],
 } as const;
 
 export type OfflineKey = (typeof offlineKeys)[keyof typeof offlineKeys];
@@ -22,6 +26,11 @@ export type OfflineMutationOptions<TData, TVariables> = Pick<
 > & {
   /** Retries for a network or server failure (never for not_allowed etc.). Default 3. */
   retries?: number;
+  /**
+   * How long it may wait offline and still be sent by itself (default WAIT_DAYS, 7). Older: it
+   * fails with the code too_old. Infinity for something that is never too late, like a note.
+   */
+  waitDays?: number;
 };
 
 type Entry = {
@@ -49,13 +58,37 @@ export function registerOfflineMutation<TData, TVariables>(
 /** Attach every registered function to the client. Called once, before the cache is restored. */
 export function applyOfflineMutations(client: QueryClient) {
   for (const [key, { fn, options }] of registry) {
-    const { retries = 3, ...callbacks } = options;
+    const { retries = 3, waitDays, ...callbacks } = options;
     client.setMutationDefaults(key, {
       mutationFn: fn as (v: unknown) => Promise<unknown>,
-      // Offline: pause, persist, resume on reconnect (the queue).
+      // Offline: pause, keep on the device, resume on reconnect (the queue).
       networkMode: 'online',
+      // A failed one stays until it is sent, refused for good or discarded by the person. The
+      // queue store takes out what went through (src/lib/queueStore.ts).
+      gcTime: Infinity,
+      meta: { waitDays },
       retry: retryIfRetryable(retries),
       ...(callbacks as Pick<MutationOptions<unknown, unknown, unknown>, 'onSuccess' | 'onError' | 'onSettled'>),
     });
   }
+}
+
+/**
+ * The person gives up one unsent item, or the place it belongs to: `matches` gets the variables
+ * of each queued mutation with this key. Out of memory now, and off the device with the next save.
+ *
+ *   discardQueued(client, offlineKeys.sendMessage, (v) => v.client_id === clientId)
+ *   discardQueued(client, offlineKeys.sendMessage, (v) => v.conversation_id === chatId)
+ */
+export function discardQueued(client: QueryClient, key: OfflineKey, matches: (variables: Record<string, unknown>) => boolean) {
+  const cache = client.getMutationCache();
+  for (const m of cache.findAll({ mutationKey: key })) {
+    if (matches((m.state.variables ?? {}) as Record<string, unknown>)) cache.remove(m);
+  }
+}
+
+/** Is something of mine not sent yet, waiting or failed? Signing out deletes it (session.tsx). */
+export function hasUnsent(client: QueryClient): boolean {
+  const unsent = client.getMutationCache().findAll({ mutationKey: ['offline'] });
+  return unsent.some(({ state }) => state.status === 'pending' || state.status === 'error');
 }

@@ -28,6 +28,9 @@ export const env = {
   supabaseAnonKey: required('EXPO_PUBLIC_SUPABASE_ANON_KEY', process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY),
   /** Base of the https link inside the QR code: `${webUrl}/c/<token>`. No trailing slash. */
   webUrl: required('EXPO_PUBLIC_WEB_URL', process.env.EXPO_PUBLIC_WEB_URL).replace(/\/+$/, ''),
+  /** Optional: the app's pages in the two stores. Without one, /c/<token> offers no "Get the app" on that phone. */
+  appStoreIos: process.env.EXPO_PUBLIC_APP_STORE_IOS || null,
+  appStoreAndroid: process.env.EXPO_PUBLIC_APP_STORE_ANDROID || null,
   /**
    * Optional, development only: force the gate to signedOut, needsOnboarding or ready so
    * screens can be built without signing in. Data calls still need a real session.

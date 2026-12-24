@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  dayAhead,
   charCount,
   clock12,
   clockSpoken,
@@ -122,6 +123,10 @@ describe('request times (fixes F25)', () => {
     expect(laterSpoken('2026-12-05T21:40:00Z', NOW)).toBe('9:40 PM today');
     expect(laterSpoken('2026-12-06T02:40:00Z', NOW)).toBe('2:40 AM tomorrow');
     expect(laterSpoken('2026-12-08T02:40:00Z', NOW)).toBe('2:40 AM Dec 8');
+  });
+  it('names a coming day, a week away as "next"', () => {
+    const days = ['2026-12-05T23:00:00Z', '2026-12-06T01:00:00Z', '2026-12-11T09:00:00Z', '2026-12-12T09:00:00Z', '2026-12-13T09:00:00Z'];
+    expect(days.map((d) => dayAhead(d, NOW))).toEqual(['today', 'tomorrow', 'Friday', 'next Saturday', 'Dec 13']);
   });
 });
 

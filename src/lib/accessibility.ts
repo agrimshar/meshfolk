@@ -4,7 +4,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AccessibilityInfo, Platform, type ViewProps } from 'react-native';
 
-export { useReducedMotion } from 'react-native-reanimated';
+export { useReducedMotion } from '@/theme/reducedMotion';
 
 const transparencyQuery = '(prefers-reduced-transparency: reduce)';
 const canMatchMedia = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function';

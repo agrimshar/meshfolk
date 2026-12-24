@@ -112,6 +112,20 @@ export function laterSpoken(value: DateInput, now: DateInput = new Date()): stri
   return `${clockSpoken(value)} ${day}`;
 }
 
+/**
+ * A day that is coming, inside a sentence ("Answer by Thursday", "Closes Sunday"): "today",
+ * "tomorrow", the weekday for the 5 days after that, "next Thursday" for the same weekday a week
+ * from now, then "Nov 28". A time that has passed reads "today".
+ */
+export function dayAhead(value: DateInput, now: DateInput = new Date()): string {
+  const days = -calendarDaysAgo(value, now);
+  if (days <= 0) return 'today';
+  if (days === 1) return 'tomorrow';
+  const weekday = WEEKDAYS[toDate(value).getDay()];
+  if (days < 7) return weekday;
+  return days === 7 ? `next ${weekday}` : shortDate(value, now);
+}
+
 /** 24-hour local clock time: "12:41", "09:05" (read receipts). */
 export function clockTime(value: DateInput): string {
   const d = toDate(value);

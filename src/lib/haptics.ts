@@ -4,6 +4,7 @@
 //
 // select   a tab switch (a tab that is not selected yet): TabBarItem
 //          a segmented control change (Inbox, Appearance): SegmentedControl
+//          a setting switched on or off: Switch, ListRow
 // light    a filled (primary) Button press: Button (Continue, Accept, Vouch, Ask, Send to
 //          Sam, Say hello, Save)
 //          a message sent: chat sendText
