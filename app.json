@@ -21,7 +21,7 @@
       "usesAppleSignIn": true,
       "associatedDomains": ["applinks:meshfolk.expo.app"],
       "infoPlist": {
-        "NSPhotoLibraryUsageDescription": "Meshfolk does not use your photo library."
+        "NSPhotoLibraryUsageDescription": "meshfolk does not use your photo library."
       },
       "config": {
         "usesNonExemptEncryption": false
@@ -55,7 +55,6 @@
         "android.permission.WRITE_SETTINGS",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
-        "android.permission.READ_MEDIA_IMAGES",
         "android.permission.ACTIVITY_RECOGNITION"
       ]
     },
@@ -89,8 +88,8 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Meshfolk uses the camera to scan a code when you meet someone in person.",
-          "microphonePermission": "Meshfolk uses the microphone so you can say your sentence or your ask instead of typing it.",
+          "cameraPermission": "meshfolk uses the camera to scan a code when you meet someone in person.",
+          "microphonePermission": "meshfolk uses the microphone so you can say your sentence or your ask instead of typing it.",
           "recordAudioAndroid": false
         }
       ],
@@ -106,14 +105,14 @@
       [
         "expo-speech-recognition",
         {
-          "microphonePermission": "Meshfolk uses the microphone so you can say your sentence or your ask instead of typing it.",
-          "speechRecognitionPermission": "Meshfolk turns your voice into text for your sentence or your ask."
+          "microphonePermission": "meshfolk uses the microphone so you can say your sentence or your ask instead of typing it.",
+          "speechRecognitionPermission": "meshfolk turns your voice into text for your sentence or your ask."
         }
       ],
       [
         "expo-sensors",
         {
-          "motionPermission": "Meshfolk uses motion to feel a bump when you connect with someone."
+          "motionPermission": "meshfolk uses motion to feel a bump when you connect with someone."
         }
       ],
       [
@@ -127,15 +126,16 @@
       [
         "expo-secure-store",
         {
-          "faceIDPermission": "Meshfolk uses Face ID to open the app when App lock is on.",
+          "faceIDPermission": "meshfolk uses Face ID to open the app when App lock is on.",
           "configureAndroidBackup": false
         }
       ],
       "./scripts/with-no-transfer",
+      "./scripts/with-no-extras",
       [
         "expo-local-authentication",
         {
-          "faceIDPermission": "Meshfolk uses Face ID to open the app when App lock is on."
+          "faceIDPermission": "meshfolk uses Face ID to open the app when App lock is on."
         }
       ]
     ],

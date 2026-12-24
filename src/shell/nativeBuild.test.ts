@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -18,28 +18,58 @@ const configWith = (env: Record<string, string>) =>
     }),
   );
 
+/** The app's own manifest as prebuild writes it, before Gradle merges in those of the packages. */
+const { manifest } = JSON.parse(
+  execFileSync('npx', ['expo', 'config', '--type', 'introspect', '--json'], {
+    cwd: root,
+    env: { ...process.env, CI: '1', EXPO_NO_TELEMETRY: '1' },
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  }),
+)._internal.modResults.android.manifest;
+
 describe('an Android build', () => {
-  it('asks for no permission that nobody has looked at, whatever a package brings along', () => {
-    const asked = Object.keys(json('package.json').dependencies)
-      .map((name) => path.join(root, 'node_modules', name, 'android/src/main/AndroidManifest.xml'))
+  it('asks for no permission that nobody has looked at, whatever a package or a plugin brings along', () => {
+    const folders = [
+      ...Object.keys(json('package.json').dependencies).map((name) => `node_modules/${name}`),
+      ...readdirSync(path.join(root, 'modules')).map((name) => `modules/${name}`),
+    ];
+    const asked = folders
+      .map((folder) => path.join(root, folder, 'android/src/main/AndroidManifest.xml'))
       .filter((file) => existsSync(file))
-      .flatMap((file) => [...readFileSync(file, 'utf8').matchAll(/<uses-permission[^>]*?"android\.permission\.(\w+)"/g)].map((m) => m[1]));
-    const blocked: string[] = expo.android.blockedPermissions.map((name: string) => name.replace('android.permission.', ''));
-    // A new one? Say why in store/privacy.md, or block it in app.json.
-    expect([...new Set(asked)].filter((name) => !blocked.includes(name)).sort()).toEqual([
-      'ACCESS_NETWORK_STATE',
-      'ACCESS_WIFI_STATE',
-      'CAMERA',
-      // expo-screen-capture (App lock) registers for screenshots at every start, and without this it crashes.
-      'DETECT_SCREEN_CAPTURE',
-      'INTERNET',
-      'MODIFY_AUDIO_SETTINGS',
-      'POST_NOTIFICATIONS',
-      'RECEIVE_BOOT_COMPLETED',
-      'USE_BIOMETRIC',
-      'USE_FINGERPRINT',
-      'VIBRATE',
-    ]);
+      .flatMap((file) => [...readFileSync(file, 'utf8').matchAll(/<uses-permission[^>]*?android:name="([\w.]+)"/g)].map((m) => m[1]));
+    const entries: { $: Record<string, string> }[] = manifest['uses-permission'];
+    const names = (blocked: boolean) => entries.filter((e) => (e.$['tools:node'] === 'remove') === blocked).map((e) => e.$['android:name']);
+    // A new one? Say why in store/privacy.md, or block it in app.json. Three more come only with Gradle,
+    // for notifications: WAKE_LOCK, Firebase's RECEIVE and one that the app gives itself.
+    expect([...new Set([...asked, ...names(false)])].filter((name) => !names(true).includes(name)).sort()).toEqual(
+      [
+        'ACCESS_NETWORK_STATE',
+        'ACCESS_WIFI_STATE',
+        'CAMERA',
+        'INTERNET',
+        'MODIFY_AUDIO_SETTINGS',
+        'POST_NOTIFICATIONS',
+        'RECEIVE_BOOT_COMPLETED',
+        'RECORD_AUDIO',
+        'USE_BIOMETRIC',
+        'USE_FINGERPRINT',
+        'VIBRATE',
+      ].map((name) => `android.permission.${name}`),
+    );
+  });
+
+  it('tells Google nothing about how the scanner is used', () => {
+    const reports = 'com.google.android.datatransport.runtime.backends.TransportBackendDiscovery';
+    expect(manifest.application[0].service).toContainEqual({ $: { 'android:name': reports, 'tools:node': 'remove' } });
+  });
+
+  it('holds our own module, under the name that App lock looks for', () => {
+    const module = path.join(root, 'modules/hide-screen');
+    const { android } = JSON.parse(readFileSync(path.join(module, 'expo-module.config.json'), 'utf8'));
+    const file = path.join(module, 'android/src/main/java', `${android.modules[0].replaceAll('.', '/')}.kt`);
+    const name = /Name\("(\w+)"\)/.exec(readFileSync(file, 'utf8'))?.[1];
+    expect(readFileSync(path.join(root, 'src/features/settings/lock/engine.ts'), 'utf8')).toContain(`}>('${name}')`);
   });
 
   it('lets nothing go to a backup or to a new phone', () => {

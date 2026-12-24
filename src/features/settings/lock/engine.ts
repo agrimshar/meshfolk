@@ -3,7 +3,6 @@
 // does not exist in Settings. The module is loaded on first use (importing it fails without it).
 import type * as LocalAuthenticationModule from 'expo-local-authentication';
 import { requireOptionalNativeModule } from 'expo';
-import { Platform } from 'react-native';
 
 import { isExpoGo } from '@/lib/platform';
 
@@ -11,12 +10,10 @@ import type { LockEngine } from './types';
 
 /**
  * Android stops drawing the app before it tells JavaScript that it left, so our cover comes too late
- * for the switcher's picture. Marking the window (FLAG_SECURE, expo-screen-capture) is in time. The
- * native module itself: the package's own functions remember what they set, and a window made anew
- * has forgotten it.
+ * for the switcher's picture. Marking the window is in time: modules/hide-screen, our own native
+ * module, in Android builds only (null on iOS and in Expo Go).
  */
-type ScreenCapture = { preventScreenCapture: () => Promise<void>; allowScreenCapture: () => Promise<void> };
-const screenCapture = Platform.OS === 'android' ? requireOptionalNativeModule<ScreenCapture>('ExpoScreenCapture') : null;
+const hideScreen = requireOptionalNativeModule<{ setHidden: (hidden: boolean) => Promise<void> }>('HideScreen');
 
 function createEngine(): LockEngine {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -35,7 +32,7 @@ function createEngine(): LockEngine {
       const result = await module.authenticateAsync({ promptMessage: reason, cancelLabel: 'Cancel' });
       return result.success;
     },
-    hideScreen: screenCapture && ((hidden) => (hidden ? screenCapture.preventScreenCapture() : screenCapture.allowScreenCapture())),
+    hideScreen: hideScreen && ((hidden) => hideScreen.setHidden(hidden)),
   };
 }
 

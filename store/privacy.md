@@ -26,6 +26,8 @@ Not collected: location (the internet address is never used to find a place), th
 
 Tracking: **No.** No advertising identifier, no analytics or advertising code, so the app never shows Apple's tracking question.
 
+On Android, Google's part that reads the codes (ML Kit) would tell Google how it is used and on what phone. Our build takes out the address it reports to (`scripts/with-no-extras.js`), so none of [what Google lists for it](https://developers.google.com/ml-kit/android-data-disclosure) belongs in the Play form.
+
 ### Permissions and why
 
 | Permission | When it is asked | Why |
@@ -35,7 +37,7 @@ Tracking: **No.** No advertising identifier, no analytics or advertising code, s
 | Notifications | after the first connection or the first ask, never at launch | fixed lines without names |
 | Motion | first tap on Bump (iPhone) | to feel the moment two phones touch |
 | Face ID | when App lock is turned on | to open the app |
-| Detect screenshots (Android 14 and later) | never: Android grants it by itself | it comes with the part that hides the app in the app switcher while App lock is on. The app does nothing with a screenshot, but the phone tells the person that meshfolk noticed it |
+| Network and Wi-Fi state, vibration, sound settings, start with the phone, stay awake (Android) | never: Android grants them by itself | to know that there is no connection, to tap and chime when two people connect, to bring notifications |
 
 ## Google Play: data safety
 
