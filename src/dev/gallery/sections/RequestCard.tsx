@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { View } from 'react-native';
 
 import { RequestCard } from '@/components';
@@ -7,66 +6,59 @@ import { defineSection } from '../types';
 import { Sample } from '../ui';
 
 const noop = () => {};
-
-const CANDIDATES = [
-  { id: 'priya', firstName: 'Priya', face: 2, tags: ['fundraising', 'angel-investing'] },
-  { id: 'jun', firstName: 'Jun', face: 6, tags: ['startups'] },
-  { id: 'dev', firstName: 'Dev', face: 4, tags: ['ml-hiring'] },
-  { id: 'leo', firstName: 'Leo', face: 5, tags: ['product-design'] },
-];
-
-/** The mutual's card with live toggles (fixes F26): the 4th pick is refused here as the hook refuses it. */
-function MutualSample({ initial }: { initial: string[] }) {
-  const [picked, setPicked] = useState<string[]>(initial);
-  const toggle = (id: string) =>
-    setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length < 3 ? [...p, id] : p));
-  return (
-    <RequestCard
-      role="mutual"
-      requester={{ id: 'agrim', firstName: 'Agrim', face: 0 }}
-      ask="Hi Sam, I am looking for someone who has raised a seed round. Would you introduce me to someone you trust?"
-      candidates={CANDIDATES}
-      picked={picked}
-      onToggle={toggle}
-      vouchLabel={picked.length > 1 ? `Vouch for Agrim (${picked.length})` : 'Vouch for Agrim'}
-      onVouch={noop}
-      onPass={noop}
-    />
-  );
-}
+const agrim = { id: 'agrim', firstName: 'Agrim', face: 0 };
+const sam = { id: 'sam', firstName: 'Sam', face: 1 };
+const ask = 'Hi Sam, I need someone who has raised a seed round. Could you help, or do you know someone who can?';
+const mutual = {
+  id: 'one',
+  role: 'mutual' as const,
+  title: 'Agrim asks you',
+  answerBy: 'Answer by Thursday',
+  ask,
+  requester: agrim,
+  sending: null,
+  queued: null,
+  onIntroduce: noop,
+  onHelp: noop,
+  onPass: noop,
+};
+const target = {
+  id: 'two',
+  role: 'target' as const,
+  title: 'Sam wants you to meet Agrim',
+  answerBy: 'Answer by Sunday',
+  ask,
+  mutual: sam,
+  requester: agrim,
+  note: 'Agrim is sharp and easy to work with. Worth twenty minutes.',
+  sending: null,
+  queued: null,
+  onMeet: noop,
+  onNotNow: noop,
+};
 
 function RequestCardSection() {
   return (
     <View style={{ gap: 20 }}>
-      <Sample label="target (Priya)">
+      <Sample label="mutual: somebody asks me">
+        <RequestCard {...mutual} />
+      </Sample>
+      <Sample label="mutual: I can help is on its way">
+        <RequestCard {...mutual} sending="help" />
+      </Sample>
+      <Sample label="mutual: the answer waits for the network">
+        <RequestCard {...mutual} queued="You said you can help. It sends when you're back online." />
+      </Sample>
+      <Sample label="target: a short note">
+        <RequestCard {...target} />
+      </Sample>
+      <Sample label="target: a long note, long names">
         <RequestCard
-          role="target"
-          mutual={{ id: 'sam', firstName: 'Sam', face: 1 }}
-          requester={{ firstName: 'Agrim' }}
-          ask="Hi Sam, I am looking for someone who has raised a seed round. Would you introduce me to someone you trust?"
-          note="Agrim is sharp and easy to work with. Worth twenty minutes."
-          sentAgo="2 min ago"
-          onAccept={noop}
-          onIgnore={noop}
-        />
-      </Sample>
-      <Sample label="mutual (Sam), nobody picked: Vouch for Agrim disabled">
-        <MutualSample initial={[]} />
-      </Sample>
-      <Sample label="mutual (Sam), two picked">
-        <MutualSample initial={['priya', 'dev']} />
-      </Sample>
-      <Sample label="mutual (Sam), no candidates: only Pass">
-        <RequestCard
-          role="mutual"
-          requester={{ id: 'agrim', firstName: 'Agrim', face: 0 }}
-          ask="Hi Sam, could you introduce me to a patent lawyer?"
-          candidates={[]}
-          picked={[]}
-          onToggle={noop}
-          vouchLabel="Vouch for Agrim"
-          onVouch={noop}
-          onPass={noop}
+          {...target}
+          title="Maximiliane wants you to meet Christopher"
+          mutual={{ ...sam, firstName: 'Maximiliane' }}
+          requester={{ ...agrim, firstName: 'Christopher' }}
+          note="Christopher and I worked on the same team for two years. He asks good questions, writes everything down, and he has the kind of patience this needs. Give him twenty minutes."
         />
       </Sample>
     </View>

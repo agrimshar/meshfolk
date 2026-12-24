@@ -1,15 +1,22 @@
 import { View } from 'react-native';
 
-import { Button, EmptyState, icons } from '@/components';
+import { EmptyState, icons } from '@/components';
 
 import { defineSection } from '../types';
 import { Frame } from '../ui';
+
+const noop = () => {};
 
 function EmptyStateSection() {
   return (
     <View style={{ gap: 16 }}>
       <Frame height={420}>
-        <EmptyState scene="alone" title="No connections yet" body="Meet someone in person and scan each other's code." />
+        <EmptyState
+          scene="alone"
+          title="No connections yet"
+          body="Meet someone in person and scan each other's code."
+          bottomPadding={0}
+        />
       </Frame>
       <Frame height={300}>
         <EmptyState
@@ -24,7 +31,17 @@ function EmptyStateSection() {
           scene="airplane"
           title="Nothing here yet"
           body="Requests for intros land here. Check back later."
-          action={<Button variant="text" size="sm" label="Past requests" onPress={() => {}} />}
+          quietAction={{ label: 'Past requests', onPress: noop }}
+          bottomPadding={0}
+        />
+      </Frame>
+      <Frame height={440}>
+        <EmptyState
+          scene="wave"
+          title="Your people show up here once you meet"
+          primaryAction={{ label: 'Show my code', onPress: noop }}
+          quietAction={{ label: "Write down what you're looking for", onPress: noop }}
+          bottomPadding={0}
         />
       </Frame>
     </View>

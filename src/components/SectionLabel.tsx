@@ -1,10 +1,11 @@
 import { useTheme } from '@/theme';
 
+import { heading } from './heading';
 import { Text } from './Text';
 
 /**
  * A section label (.mf-section): <Text variant="label" color="onSurfaceVariant">
- * (14/20, 500). Not a header role; it labels the group that follows.
+ * (14/20, 500). A heading, so a screen reader can jump from group to group.
  *
  * `spacing` sets the margins drawn in the frames:
  * - list:      24px top, 8px left/right, 12px bottom. Inbox ("Needs an answer", "Your
@@ -34,7 +35,7 @@ export function SectionLabel({ text, spacing }: SectionLabelProps) {
     popup: { marginTop: 0, marginBottom: space[2] },
   } as const;
   return (
-    <Text variant="label" color="onSurfaceVariant" style={margins[spacing]}>
+    <Text variant="label" color="onSurfaceVariant" {...heading(spacing === 'popup' ? 3 : 2)} style={margins[spacing]}>
       {text}
     </Text>
   );

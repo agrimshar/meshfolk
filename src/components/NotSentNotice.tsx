@@ -1,57 +1,68 @@
 import type { ReactNode } from 'react';
-import { Pressable } from 'react-native';
+import { View } from 'react-native';
 
 import { useTheme } from '@/theme';
 
-import { focusRing } from './Button';
 import { Icon } from './Icon';
 import { icons } from './icons';
 import { Text } from './Text';
+import { Touchable } from './Touchable';
+import { useLineHeight } from './useLineHeight';
 
 /**
- * Under a message that failed to send (.mf-fail): alignSelf flex-end, margin -2px 4px 0 0,
- * a row with 6px gap: icons.notSent 18px and <Text variant="captionStrong"
- * color="error"> "Not sent. Tap to try again." The whole line is a button (label the
- * same words, minimum 48px touch area via hitSlop) that resends the message.
+ * Under a message that did not go (.mf-fail): what happened, in `danger` with its icon, then what
+ * can be done about it as quiet words in the label type, 48px targets each: "Not sent." with "Try
+ * again" and "Discard". At the right, under the bubble. They wrap under the line when it is long or
+ * the text is large. The message stays until one of them is pressed.
+ *
+ * The line is drawn and not announced: the thread says it once for all of them.
  *
  * Used by: 49-MessageFailed.
  */
 export type NotSentNoticeProps = {
-  onRetry: () => void;
+  line: string;
+  actions: readonly { label: string; onPress: () => void }[];
 };
 
-/** Words and accessibility label, the same (49-MessageFailed). */
-const label = 'Not sent. Tap to try again.';
-
-export function NotSentNotice({ onRetry }: NotSentNoticeProps): ReactNode {
-  const theme = useTheme();
-  // The line is 18px tall; hitSlop brings the target to 48 (theme.layout.minTouch).
-  const slop = Math.max(0, (theme.layout.minTouch - theme.icon.size.sm) / 2);
+export function NotSentNotice({ line, actions }: NotSentNoticeProps): ReactNode {
+  const { layout, space } = useTheme();
+  const row = useLineHeight('captionStrong');
   return (
-    <Pressable
-      onPress={onRetry}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      hitSlop={{ top: slop, bottom: slop }}
-      style={(state) => [
-        {
-          alignSelf: 'flex-end',
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 6,
-          marginTop: -2,
-          marginRight: theme.space[1],
-          marginBottom: 0,
-          marginLeft: 0,
-          opacity: state.pressed ? 0.7 : 1,
-        },
-        focusRing(theme, (state as { focused?: boolean }).focused),
-      ]}
+    <View
+      style={{
+        alignSelf: 'flex-end',
+        maxWidth: '100%',
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'flex-end',
+        columnGap: space[2],
+        paddingLeft: space[1],
+      }}
     >
-      <Icon icon={icons.notSent} size="sm" color="error" />
-      <Text variant="captionStrong" color="error">
-        {label}
-      </Text>
-    </Pressable>
+      <View style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'flex-start', gap: space[1.5], paddingVertical: space[1.5] }}>
+        <View style={{ height: row, justifyContent: 'center' }}>
+          <Icon icon={icons.notSent} size="sm" color="danger" />
+        </View>
+        <Text variant="captionStrong" color="danger" style={{ flexShrink: 1 }}>
+          {line}
+        </Text>
+      </View>
+      <View style={{ flexDirection: 'row', marginRight: -space[2] }}>
+        {actions.map(({ label, onPress }) => (
+          <Touchable
+            key={label}
+            onPress={onPress}
+            feedback="quiet"
+            accessibilityLabel={label}
+            style={{ minHeight: layout.minTouch, justifyContent: 'center', paddingHorizontal: space[2] }}
+          >
+            <Text variant="label" style={{ textDecorationLine: 'underline' }}>
+              {label}
+            </Text>
+          </Touchable>
+        ))}
+      </View>
+    </View>
   );
 }

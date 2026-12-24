@@ -15,15 +15,18 @@ export type ConfirmPopupProps = {
   confirmLabel: string;
   onConfirm: () => void;
   /**
-   * ink (inverse-surface) for an action that takes something away: Ignore, Pass, Block,
-   * Leave chat. primary for one that gives: Vouch. @default 'ink'
+   * danger for what cannot be undone and takes something of your own away: Block, Leave chat,
+   * Delete chat, Delete account. ink for an answer that closes a request: Ignore, Pass (no
+   * alarm for saying no). primary for one that gives: Vouch, Connect. @default 'ink'
    */
-  confirmVariant?: 'ink' | 'primary';
+  confirmVariant?: 'danger' | 'ink' | 'primary';
   /** The text button under it: "Keep it" (Ignore), "Not yet" (Vouch, Pass), "Cancel" (Block, Leave chat). */
   cancelLabel: string;
   /** Between the body and the buttons: the Vouch note draft field. */
   children?: ReactNode;
-  /** Light haptic on confirm. Default: the Button rule (on for primary, off for ink). */
+  /** Why the action did not go through, right above the buttons, announced. The popup stays open. */
+  error?: string | null;
+  /** Light haptic on confirm. Default: the Button rule (on for primary, off for the rest). */
   confirmHaptic?: boolean;
   /** The confirm is in flight: spinner on the confirm button, scrim and Android back stop closing. */
   loading?: boolean;
@@ -35,7 +38,7 @@ export type ConfirmPopupProps = {
  * between a person and an action.
  *
  * Layout: title, body, optional children, then two stacked full-width buttons: the
- * action, then the way out as a text button.
+ * action, then the way out as a text button. Enter presses only a `primary` confirm.
  *
  * @example
  * <ConfirmPopup visible={open} onClose={close} title="Ignore this introduction?"
@@ -52,6 +55,7 @@ export function ConfirmPopup({
   confirmVariant = 'ink',
   cancelLabel,
   children,
+  error,
   confirmHaptic,
   loading = false,
 }: ConfirmPopupProps) {
@@ -62,6 +66,7 @@ export function ConfirmPopup({
       title={title}
       body={body}
       dismissable={!loading}
+      error={error}
       actions={
         <>
           <Button

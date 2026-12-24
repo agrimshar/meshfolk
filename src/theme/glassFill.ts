@@ -1,4 +1,5 @@
-// Glass fills where glass blurs (iOS, web with backdrop-filter). Handoff F2.
+// Glass fills where glass blurs (iOS, web with backdrop-filter). Handoff F2. Where nothing
+// blurs the fill is flatGlassTokens (tokens.extended.ts).
 //
 // tokens.json's glass (light 0.66, dark 0.08) and glass-strong (dark 0.82) assume the
 // blur always draws. Where it does not (a browser that reports support but draws none,
@@ -7,14 +8,15 @@
 // step at which on-surface-variant keeps 4.5:1 over the worst screen behind with no blur
 // at all (glassFill.test.ts). The hue comes from the tokens:
 // - light: glass and glass-strong keep their colour.
-// - dark regular: surface-container-high, the flat fallback's colour. Dark `glass` is a
-//   cream veil that turns solid cream at this opacity.
+// - dark regular: surface-container-high. Dark `glass` is a cream veil that turns solid
+//   cream at this opacity.
 // - dark strong: glass-strong's colour.
-import { colorTokens } from './tokens.generated';
+import { colorTokens } from './tokens.extended';
 
 export const GLASS_FILL_ALPHA = 0.86;
 
-type Rgba = { r: number; g: number; b: number; a: number };
+export type Rgb = { r: number; g: number; b: number };
+type Rgba = Rgb & { a: number };
 
 /** Reads '#rrggbb' or 'rgb(a)(r, g, b[, a])'. */
 export function parseColor(color: string): Rgba {

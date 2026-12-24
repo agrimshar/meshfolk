@@ -24,7 +24,7 @@ import { useWebKeyboardInset } from './useWebKeyboardInset';
  * - All other ScrollView props pass through (refreshControl, onScroll).
  * - `ref` reaches the React Native ScrollView (scrollTo, scrollToEnd). React 19: a plain prop.
  * For a list longer than about 50 rows use a FlatList with the same margins, padding
- * and mask instead (All people with many people).
+ * and `fadeMask` instead (All people with many people, Chats).
  *
  * Used by: 08-People, 30-InboxBusy.
  */
@@ -60,7 +60,7 @@ export function TabScrollView({ children, padX = 16, marginTop = 0, ref, ...rest
   );
 }
 
-/** Web only: react-native-web passes mask-image through to CSS (with the -webkit- prefix). */
-function fadeMask(mask: string): ViewStyle {
+/** The same fade for a FlatList. Web only: react-native-web passes mask-image through to CSS (with the -webkit- prefix). */
+export function fadeMask(mask: string): ViewStyle {
   return { maskImage: mask, WebkitMaskImage: mask } as unknown as ViewStyle;
 }

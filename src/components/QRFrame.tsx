@@ -18,7 +18,7 @@ import { Text } from './Text';
  * A column, centred:
  * 1. <Figure scene="peeker-head" height={64}/> with marginBottom -26, drawn behind the
  *    code (zIndex 0; the code zIndex 1), so the monster peeks over its top edge.
- * 2. <QRCode value={link}/> at `size` (240 as drawn; Meet passes less on a short window,
+ * 2. <QRCode value={link}/> at `size` (240 as drawn; Meet passes what its window has room for,
  *    never under layout.meetCodeMin, see src/features/meet/meetLayout.ts). When `link`
  *    changes, cross-fade the old code out and the new one in over 240ms
  *    (durations.qrCrossFade; Reduce Motion: 120ms fade). The screen never shows an expired
@@ -41,6 +41,8 @@ export type QRFrameProps = {
   secondsLeft: number;
   /** The code's side. @default 240 */
   size?: number;
+  /** Off where the screen draws its own (Meet: it ducks between codes). @default true */
+  peeker?: boolean;
 };
 
 const CODE_SIZE = 240;
@@ -48,7 +50,7 @@ const CODE_SIZE = 240;
 /** A code on screen. `id` counts the codes this frame has shown; id 0 is there from mount. */
 type Shown = { link: string; id: number };
 
-export function QRFrame({ link, secondsLeft, size = CODE_SIZE }: QRFrameProps): ReactNode {
+export function QRFrame({ link, secondsLeft, size = CODE_SIZE, peeker = true }: QRFrameProps): ReactNode {
   const theme = useTheme();
   const reduceMotion = useReducedMotion();
   const duration = reduceMotion ? theme.motion.durations.reduced : theme.motion.durations.qrCrossFade;
@@ -69,7 +71,7 @@ export function QRFrame({ link, secondsLeft, size = CODE_SIZE }: QRFrameProps): 
 
   return (
     <View style={{ alignSelf: 'center', alignItems: 'center' }}>
-      <Figure scene="peeker-head" height={64} style={{ marginBottom: -26, zIndex: 0 }} />
+      {peeker ? <Figure scene="peeker-head" height={64} style={{ marginBottom: -26, zIndex: 0 }} /> : null}
       <View style={{ width: size, height: size, zIndex: 1 }}>
         {leaving ? <CodeLayer key={leaving.id} link={leaving.link} fade="out" duration={duration} size={size} /> : null}
         <CodeLayer key={front.id} link={front.link} fade={front.id === 0 ? 'none' : 'in'} duration={duration} size={size} />

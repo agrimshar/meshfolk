@@ -1,38 +1,48 @@
 import type { ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View, type KeyDownEvent, type ViewStyle } from 'react-native';
 
+import { splitLinks } from '@/lib/textLinks';
 import { useTheme, type ColorToken } from '@/theme';
 
 import { Avatar } from './Avatar';
-import { focusRing } from './Button';
+import { useQuietFill } from './ground';
+import { ignoreReleaseClick, isTouchFirst } from './longPress';
 import { Text } from './Text';
+import { Touchable } from './Touchable';
+
+/** Where a bubble sits in a run of one person's messages. */
+export type BubblePosition = 'single' | 'first' | 'middle' | 'last';
+
+/** What a screen reader offers on a bubble besides reading it. */
+export type BubbleAction = { label: string; run: () => void };
 
 /**
- * One chat message (.mf-bubble, .mf-bubble--me, .mf-bubble--intro, .mf-bubble--card,
- * .mf-bubble--failed, .mf-bubble__by). Text only, up to 2,000 characters, no reactions.
+ * One chat message (.mf-bubble and its modifiers). Words only, up to 2,000 characters.
  *
- * Shape: maxWidth 80%, padding 12px 16px, `radius-md`, <Text variant="body">.
- * - theirs: alignSelf flex-start, `surface-container-high`, on-surface.
- * - mine:   alignSelf flex-end, `inverse-surface`, inverse-on-surface.
- * - intro:  alignSelf flex-start, `primary-container`, on-primary-container. The mutual's
- *   introduction that opens a group chat ("Priya, meet Agrim. ...").
- * - card:   alignSelf flex-start, `surface-container` with an inset 1px `outline` ring.
- *   Every message from another member of a group chat after the intro, always with
- *   `senderName`. Your own messages are always `mine`, in groups too.
- * - theirs is for direct chats only (no sender line).
- * Sender line (`senderName`, groups only): <Text variant="captionStrong"
- * color="onSurfaceVariant">, 2px below. With `senderFace` (intro only) a 16px
- * <Avatar size="by"/> sits before the name, 4px gap.
- * `failed`: the whole bubble at opacity 0.6; put <NotSentNotice/> right under it.
- * `onPressSender` (fixes F14, group chats): the sender line (face and name) is a button that
- *   opens their profile, label `senderLabel` ("View Sam's profile"), its touch area grown to
- *   the bubble's top and side edges (hitSlop 12 / 16). Pressed: opacity 0.7.
- * Accessibility: one text, "{senderName}: {text}" when there is a sender, else the text.
- *   With `onPressSender` the bubble is not one element (a button inside it must be
- *   reachable): the sender button, then the text with the label "{senderName}: {text}".
+ * Shape: maxWidth 80% of the row, 12px 16px padding, `radius-md`, <Text variant="body">.
+ * - mine:   on the right, `inverse-surface`, inverse-on-surface.
+ * - theirs: direct chats, on the left, the quiet fill (`fillOnGround` on the paper).
+ * - intro:  group chats, `primary-container`: the note that opens the chat, with `senderFace`.
+ * - card:   group chats, `surface-container` with a hairline `outline` ring: everyone else.
+ * `position`: in a run, the corners on the writer's side that meet another bubble are 4px, and
+ * only the first bubble has a sender line (the caller leaves `senderName` out of the others).
+ * `failed`: not a filled bubble any more but an outlined one, `surface-container` with
+ * `on-surface` words at full contrast and a 2px `danger` line. <NotSentNotice/> goes under it.
  *
- * Thread layout (not this component): an inverted FlatList, 8px between items, padding
- * 16, paddingBottom theme.layout.composerClearance (108). <SystemLine/> on top.
+ * Sender line: `senderName` in captionStrong, 2px above the words, the 16px face before it.
+ * With `onPressSender` it is a button (`senderLabel`, "View Sam's profile"). On the web it is no
+ * Tab stop, because a long thread would have dozens; the message menu has the same item.
+ *
+ * Links (src/lib/textLinks.ts) are underlined and call `onPressLink` with the full address.
+ * They are never an <a href>: a browser would open, or preview, the page before the person has
+ * seen where it goes.
+ *
+ * Press: `onPress` (the thread shows the time). Long press: `onOpenMenu`. On a phone's browser
+ * the words cannot be selected, since the long press is taken; the menu has Copy.
+ *
+ * Screen readers hear `author`, then the words: "Sam: Happy to." or "You, not sent: Here it is.",
+ * then `time`. On a phone the words are one element: a double tap opens the menu, and `actions`
+ * are in the rotor or the actions menu. On the web `author` is text that only they read.
  *
  * Used by: 13-DirectChat, 26-GroupChat, 33-GroupChatAgrim, 41-ChatMenu, 42-ChatMenuAgrim,
  * 49-MessageFailed, 57-GroupChatDark.
@@ -40,88 +50,194 @@ import { Text } from './Text';
 export type BubbleProps = {
   text: string;
   kind: 'mine' | 'theirs' | 'intro' | 'card';
+  /** Who wrote it, and its state when it is not simply sent: "You", "Sam", "You, not sent". */
+  author: string;
+  /** "12:41". Said after the words, not drawn. */
+  time?: string;
+  /** @default 'single' */
+  position?: BubblePosition;
+  failed?: boolean;
+  /** Drawn above the words. Groups only. */
   senderName?: string;
   senderFace?: number;
-  failed?: boolean;
-  /** Group chats: the sender line opens their profile (F14). */
   onPressSender?: () => void;
-  /** With onPressSender: "View Sam's profile". */
   senderLabel?: string;
+  onPress?: () => void;
+  onOpenMenu?: () => void;
+  onPressLink?: (url: string) => void;
+  /** iOS and Android. The web has a button beside the bubble instead. */
+  actions?: readonly BubbleAction[];
 };
 
-type Look = { bg: ColorToken; fg: ColorToken; align: 'flex-start' | 'flex-end'; ring?: boolean };
+type Look = { bg: ColorToken; fg: ColorToken };
 
-const looks: Record<BubbleProps['kind'], Look> = {
-  theirs: { bg: 'surfaceContainerHigh', fg: 'onSurface', align: 'flex-start' },
-  mine: { bg: 'inverseSurface', fg: 'inverseOnSurface', align: 'flex-end' },
-  intro: { bg: 'primaryContainer', fg: 'onPrimaryContainer', align: 'flex-start' },
-  card: { bg: 'surfaceContainer', fg: 'onSurface', align: 'flex-start', ring: true },
+const looks: Record<Exclude<BubbleProps['kind'], 'theirs'> | 'failed', Look> = {
+  mine: { bg: 'inverseSurface', fg: 'inverseOnSurface' },
+  intro: { bg: 'primaryContainer', fg: 'onPrimaryContainer' },
+  card: { bg: 'surfaceContainer', fg: 'onSurface' },
+  failed: { bg: 'surfaceContainer', fg: 'onSurface' },
 };
 
-/** The sender line's touch area reaches the bubble's padding (12 top, 16 each side). */
-const SENDER_SLOP = { top: 12, bottom: 4, left: 16, right: 16 };
+const web = Platform.OS === 'web';
 
 export function Bubble({
   text,
   kind,
+  author,
+  time,
+  position = 'single',
+  failed = false,
   senderName,
   senderFace,
-  failed = false,
   onPressSender,
   senderLabel,
+  onPress,
+  onOpenMenu,
+  onPressLink,
+  actions = [],
 }: BubbleProps): ReactNode {
   const theme = useTheme();
-  const look = looks[kind];
-  const label = senderName ? `${senderName}: ${text}` : text;
-  const linked = Boolean(senderName && onPressSender);
+  const quietFill = useQuietFill();
+  const look: Look = failed ? looks.failed : kind === 'theirs' ? { bg: quietFill, fg: 'onSurface' } : looks[kind];
+  const ring = failed
+    ? `inset 0 0 0 ${theme.stroke.selected}px ${theme.colors.danger}`
+    : kind === 'card'
+      ? `inset 0 0 0 ${theme.stroke.hairline}px ${theme.colors.outline}`
+      : undefined;
+
+  const press = () => {
+    // Web: the click that ends a text selection is not a press.
+    if (web && String(window.getSelection() ?? '') !== '') return;
+    onPress?.();
+  };
+
+  const longPress = onOpenMenu
+    ? () => {
+        ignoreReleaseClick();
+        onOpenMenu();
+      }
+    : undefined;
 
   const sender = senderName ? (
     <>
       {senderFace !== undefined ? <Avatar face={senderFace} size="by" /> : null}
-      <Text variant="captionStrong" color="onSurfaceVariant">
+      <Text variant="captionStrong" color={failed ? 'onSurface' : 'onSurfaceVariant'} style={styles.shrink}>
         {senderName}
       </Text>
     </>
   ) : null;
-  const senderRow = { flexDirection: 'row', alignItems: 'center', gap: theme.space[1], marginBottom: 2 } as const;
+  const senderRow: ViewStyle = { flexDirection: 'row', alignItems: 'center', gap: theme.space[1], paddingBottom: 2 };
+  // 48px without a bigger look: up through the bubble's padding and the 12px gap over a run,
+  // down into the 4px of air above the first line of words.
+  const senderTarget: ViewStyle = { alignSelf: 'flex-start', zIndex: 1, marginTop: -theme.space[5], paddingTop: theme.space[5] };
+
+  const words = (
+    <Text variant="body" color={look.fg} style={isTouchFirst() ? styles.unselectable : undefined}>
+      {onPressLink
+        ? splitLinks(text).map(({ text: part, url }, i) =>
+            url ? (
+              <Text
+                key={i}
+                variant="body"
+                color={look.fg}
+                accessibilityRole="link"
+                onPress={() => onPressLink(url)}
+                onLongPress={longPress}
+                style={styles.link}
+                {...(web ? { tabIndex: 0, onKeyDown: pressOnEnter } : null)}
+              >
+                {part}
+              </Text>
+            ) : (
+              part
+            ),
+          )
+        : text}
+    </Text>
+  );
 
   return (
-    <View
-      accessible={!linked}
-      accessibilityRole={linked ? undefined : 'text'}
-      accessibilityLabel={linked ? undefined : label}
-      style={{
-        alignSelf: look.align,
-        maxWidth: '80%',
-        paddingVertical: theme.space[3],
-        paddingHorizontal: theme.space[4],
-        borderRadius: theme.radius.md,
-        backgroundColor: theme.colors[look.bg],
-        boxShadow: look.ring ? `inset 0 0 0 1px ${theme.colors.outline}` : undefined,
-        opacity: failed ? 0.6 : 1,
-      }}
+    <Pressable
+      accessible={false}
+      tabIndex={web ? -1 : undefined}
+      onPress={onPress ? press : undefined}
+      onLongPress={longPress}
+      style={[
+        styles.shrink,
+        styles.bubble,
+        corners(theme.radius.md, theme.space[1], position, kind === 'mine'),
+        {
+          alignSelf: kind === 'mine' ? 'flex-end' : 'flex-start',
+          paddingVertical: theme.space[3],
+          paddingHorizontal: theme.space[4],
+          backgroundColor: theme.colors[look.bg],
+          boxShadow: ring,
+        },
+      ]}
     >
-      {linked ? (
-        <Pressable
+      {!sender ? null : onPressSender ? (
+        <Touchable
           onPress={onPressSender}
-          accessibilityRole="button"
+          feedback="quiet"
           accessibilityLabel={senderLabel ?? senderName}
-          hitSlop={SENDER_SLOP}
-          style={(state) => [
-            senderRow,
-            { alignSelf: 'flex-start' },
-            focusRing(theme, (state as { focused?: boolean }).focused),
-            { opacity: state.pressed ? 0.7 : 1 },
-          ]}
+          tabIndex={web ? -1 : undefined}
+          style={[senderRow, senderTarget]}
         >
           {sender}
-        </Pressable>
-      ) : sender ? (
-        <View style={senderRow}>{sender}</View>
-      ) : null}
-      <Text variant="body" color={look.fg} accessibilityLabel={linked ? label : undefined}>
-        {text}
-      </Text>
-    </View>
+        </Touchable>
+      ) : (
+        <View aria-hidden importantForAccessibility="no-hide-descendants" style={senderRow}>
+          {sender}
+        </View>
+      )}
+      {web ? (
+        <View>
+          <View style={styles.spokenOnly}>
+            <Text>{`${author}: `}</Text>
+          </View>
+          {words}
+        </View>
+      ) : (
+        <View
+          accessible
+          accessibilityLabel={`${author}: ${text}`}
+          accessibilityValue={time ? { text: time } : undefined}
+          accessibilityActions={[
+            ...(onOpenMenu ? [{ name: 'activate', label: 'show options' }] : []),
+            ...actions.map(({ label }) => ({ name: label, label })),
+          ]}
+          onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+            if (actionName === 'activate') onOpenMenu?.();
+            else actions.find(({ label }) => label === actionName)?.run();
+          }}
+        >
+          {words}
+        </View>
+      )}
+    </Pressable>
   );
 }
+
+/** A run reads as one shape: the corners between its bubbles are tight on the writer's side. */
+function corners(round: number, tight: number, position: BubblePosition, mine: boolean): ViewStyle {
+  const top = position === 'middle' || position === 'last' ? tight : round;
+  const bottom = position === 'middle' || position === 'first' ? tight : round;
+  return mine
+    ? { borderRadius: round, borderTopRightRadius: top, borderBottomRightRadius: bottom }
+    : { borderRadius: round, borderTopLeftRadius: top, borderBottomLeftRadius: bottom };
+}
+
+/** Web: a link that is no <a> takes Enter only when told to. */
+function pressOnEnter(e: KeyDownEvent) {
+  if ((e.nativeEvent as unknown as KeyboardEvent).key !== 'Enter') return;
+  e.preventDefault();
+  (e.currentTarget as unknown as HTMLElement).click();
+}
+
+const styles = StyleSheet.create({
+  bubble: { maxWidth: '80%' },
+  shrink: { flexShrink: 1, minWidth: 0 },
+  unselectable: { userSelect: 'none' },
+  link: { textDecorationLine: 'underline' },
+  spokenOnly: { position: 'absolute', width: 1, height: 1, overflow: 'hidden', opacity: 0 },
+});

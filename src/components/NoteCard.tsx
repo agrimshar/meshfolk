@@ -3,6 +3,7 @@ import { View } from 'react-native';
 
 import { useTheme } from '@/theme';
 
+import { heading } from './heading';
 import { Icon, type LucideIcon } from './Icon';
 import { Text } from './Text';
 
@@ -14,7 +15,7 @@ import { Text } from './Text';
  * draws it (frames 2.4 and 2.6). `leading` is drawn in place of the icon (frame 2.4: three
  * overlapping discs); the screen hides decoration from accessibility itself.
  * Icon 24px in on-surface-variant. Then a column: `title` as <Text variant="label">
- * (14/20, 500), `sub` as <Text variant="caption" color="onSurfaceVariant"> 2px below. Not
+ * (14/20, 500), a heading, `sub` as <Text variant="caption" color="onSurfaceVariant"> 2px below. Not
  * pressable.
  *
  * Copy, word for word:
@@ -48,12 +49,14 @@ export function NoteCard({ icon, title, sub, outlined, leading }: NoteCardProps)
         padding: theme.space[4],
         borderRadius: theme.radius.md,
         backgroundColor: theme.colors.surfaceContainer,
-        boxShadow: outlined ? `inset 0 0 0 1px ${theme.colors.outline}` : undefined,
+        boxShadow: outlined ? `inset 0 0 0 ${theme.stroke.hairline}px ${theme.colors.outline}` : undefined,
       }}
     >
       {leading ?? <Icon icon={icon} color="onSurfaceVariant" />}
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text variant="label">{title}</Text>
+        <Text variant="label" {...heading(2)}>
+          {title}
+        </Text>
         <Text variant="caption" color="onSurfaceVariant" style={{ marginTop: 2 }}>
           {sub}
         </Text>

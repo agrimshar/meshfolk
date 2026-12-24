@@ -13,6 +13,7 @@ function IconButtonSection() {
       <IconButton icon={icons.send} accessibilityLabel="Send" variant="solid" onPress={noop} />
       <IconButton icon={icons.close} accessibilityLabel="Close" variant="close" onPress={noop} />
       <IconButton icon={icons.back} accessibilityLabel="Back" disabled onPress={noop} />
+      <IconButton icon={icons.send} accessibilityLabel="Send" variant="solid" disabled dimWhenDisabled={false} onPress={noop} />
     </Row>
   );
 }

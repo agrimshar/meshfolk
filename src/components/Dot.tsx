@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { useTheme } from '@/theme';
 
 export type DotProps = {
-  /** Read by screen readers when the dot is the only sign of something new (Inbox segment: "New"). */
+  /** Read by screen readers. Only when nothing around the dot says it: a tab and a segment already add ", new" to their own name. */
   accessibilityLabel?: string;
 };
 
@@ -16,8 +16,9 @@ export function Dot({ accessibilityLabel }: DotProps) {
   return (
     <View
       accessible={!!accessibilityLabel}
+      accessibilityRole={accessibilityLabel ? 'image' : undefined}
       accessibilityLabel={accessibilityLabel}
-      style={{ width: 8, height: 8, borderRadius: theme.radius.pill, backgroundColor: theme.colors.accent }}
+      style={{ width: theme.space[2], height: theme.space[2], borderRadius: theme.radius.pill, backgroundColor: theme.colors.accent }}
     />
   );
 }

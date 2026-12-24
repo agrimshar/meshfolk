@@ -35,6 +35,15 @@ function SearchBarSection() {
           }}
         />
       </Sample>
+      <Sample label="Network: closed, without a yes to AI (no sparkle)">
+        <SearchBar
+          value=""
+          onChangeText={noop}
+          placeholder="Ask for help…"
+          accessibilityLabel="Search your network, AI off"
+          ask={{ expanded: false, onFocus: noop, onCancel: noop, cancelLabel: 'Cancel', ai: false }}
+        />
+      </Sample>
       <Sample label="Network: open, a long ask (3 lines, then it scrolls)">
         <SearchBar
           value={long}

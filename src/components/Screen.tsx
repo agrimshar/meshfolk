@@ -93,7 +93,8 @@ function CornerTint({ id, tint, corner, width, height }: { id: string; tint: Tin
   );
 }
 
-// grain.png resolves to assets/paper/grain@2x.png: a 160px tile that draws at 80 points.
+// grain.png resolves to assets/paper/grain@2x.png: a 160px tile that draws at 80 points. The exported
+// web build asks for the plain name, so the same picture is there under both.
 const GRAIN = require('@/assets/paper/grain.png');
 const GRAIN_TILE = 80;
 

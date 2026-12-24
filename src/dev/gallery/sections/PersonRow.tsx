@@ -84,6 +84,34 @@ function PersonRowSection() {
           <PersonRow leading={<Avatar face={2} weakTie />} title="Priya" subtitle="Introduced by Sam" trailing="chevron" onPress={noop} />
         </View>
       </Sample>
+      <Sample label="Chats: note, unread, time, muted, not sent">
+        <View>
+          <PersonRow
+            first
+            leading={<Avatar face={2} />}
+            title="Priya and Sam"
+            note="Sam introduced you"
+            subtitle="Priya: Happy to. Thursday morning works, or the week after."
+            subtitleOneLine
+            time="9:41 PM"
+            unread
+            onPress={noop}
+          />
+          <PersonRow leading={<Avatar face={3} />} title="Dev" subtitle="See you at the demo." subtitleOneLine time="Tue" muted onPress={noop} />
+          <PersonRow
+            leading={<Avatar face={5} />}
+            title="Maya"
+            subtitle="Maya: Sent you the deck."
+            subtitleOneLine
+            time="12 Dec"
+            unread
+            muted
+            onPress={noop}
+          />
+          <PersonRow leading={<Avatar face={1} />} title="Sam" subtitle="You: Thank you" subtitleOneLine time="3 Dec" onPress={noop} />
+          <PersonRow leading={<Avatar face={1} />} title="Sam" subtitle="Not sent: I am bringing the deck." subtitleOneLine subtitleTone="danger" time="9:41 PM" onPress={noop} />
+        </View>
+      </Sample>
       <Sample label="onPressMain: face and text press, Message is its own button (search result)">
         <View>
           <PersonRow

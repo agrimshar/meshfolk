@@ -3,10 +3,13 @@ import { View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { useTheme } from '@/theme';
 
+import { CardGround } from './ground';
+
 /**
  * A flat tonal card (.mf-card): `surface-container`, `radius-lg` (24), no border, no
  * shadow, no gradient. Never glass. Never a card inside a card; inside a card use
- * `surface-container-high` or `secondary-container` blocks with `radius-md`.
+ * `surface-container-high` or `secondary-container` blocks with `radius-md`. Quiet fills inside
+ * it (tonal buttons, chips) take the card's step (ground.tsx).
  *
  * `padding`:
  * - default: 24 all round (.mf-card).
@@ -38,7 +41,7 @@ export function Card({ children, padding = 'default', style }: CardProps) {
   } as const;
   return (
     <View style={[{ backgroundColor: theme.colors.surfaceContainer, borderRadius: theme.radius.lg }, pad[padding], style]}>
-      {children}
+      <CardGround>{children}</CardGround>
     </View>
   );
 }

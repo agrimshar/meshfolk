@@ -1,15 +1,28 @@
-import { StatusPill } from '@/components';
+import { View } from 'react-native';
+
+import { Card, StatusPill } from '@/components';
 
 import { defineSection } from '../types';
 import { Row } from '../ui';
 
-function StatusPillSection() {
+function Pills() {
   return (
     <Row gap={8}>
       <StatusPill status="waiting" />
       <StatusPill status="accepted" />
       <StatusPill status="closed" />
     </Row>
+  );
+}
+
+function StatusPillSection() {
+  return (
+    <View style={{ gap: 12 }}>
+      <Pills />
+      <Card>
+        <Pills />
+      </Card>
+    </View>
   );
 }
 

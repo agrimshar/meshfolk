@@ -4,7 +4,11 @@ import {
   angleDiff,
   closedCurve,
   edgesPath,
+  everybodyFits,
+  firstThatFits,
   getBloomLayout,
+  joinPath,
+  joinSpecs,
   lineCountFor,
   livePetals,
   MAX_PETALS,
@@ -21,6 +25,7 @@ import {
   type Box,
   type NodeMetrics,
 } from './geometry';
+import { helpLine, nodeSizes } from './sizes';
 
 // The numbers NetworkGraph passes from the theme (avatarSizes.md, bloomName 16px line).
 const node: NodeMetrics = {
@@ -401,5 +406,108 @@ describe('edge cases', () => {
       expect(nums[0]).toBeLessThan(0);
       expect(nums[nums.length - 1]).toBeLessThan(0);
     }
+  });
+});
+
+describe('joins: the thread between two people I introduced', () => {
+  const l = getBloomLayout(input(390, 844, people(8)));
+  const rest = livePetals(l.petals, 0, []);
+  const tip = (i: number, live = rest) => [l.cx + live[i * 4], l.cy + live[i * 4 + 1]];
+  const ends = (d: string) => {
+    const n = numbers(d);
+    return [n.slice(0, 2), n.slice(-2)];
+  };
+  const near = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+  it('joins two petals, and leaves out a pair with somebody in the ribbon', () => {
+    expect(joinSpecs(l.petals, [{ a: 'p-0', b: 'p-5' }, { a: 'p-1', b: 'somebody else' }])).toMatchObject([{ a: 0, b: 5 }]);
+  });
+
+  it('runs from one face to the other, clear of You, whichever two they are', () => {
+    for (let i = 0; i < 8; i++) {
+      for (let j = 0; j < 8; j++) {
+        if (i === j) continue;
+        const [join] = joinSpecs(l.petals, [{ a: `p-${i}`, b: `p-${j}` }]);
+        const d = joinPath(l, join, rest);
+        const [from, to] = ends(d);
+        expect(near(from, tip(i))).toBeLessThan(0.2);
+        expect(near(to, tip(j))).toBeLessThan(0.2);
+        const n = numbers(d);
+        for (let k = 0; k < n.length; k += 2) expect(Math.hypot(n[k] - l.cx, n[k + 1] - l.cy)).toBeGreaterThan(46);
+      }
+    }
+  });
+
+  it('is drawn from the first face on, and follows a face that is pulled', () => {
+    const [join] = joinSpecs(l.petals, [{ a: 'p-0', b: 'p-3' }]);
+    expect(joinPath(l, join, rest, 0)).toBe('');
+    const [from, half] = ends(joinPath(l, join, rest, 0.5));
+    expect(near(from, tip(0))).toBeLessThan(0.2);
+    expect(near(half, tip(3))).toBeGreaterThan(20);
+    const pull = new Array<number>(16).fill(0);
+    pull[6] = 60;
+    pull[7] = -40;
+    const live = livePetals(l.petals, 0, pull);
+    const [, to] = ends(joinPath(l, join, live));
+    expect(near(to, tip(3, live))).toBeLessThan(0.2);
+  });
+});
+
+describe('sizes: the first in which everybody fits', () => {
+  const faces = { chain: 64, md: 48, bloomSm: 44, me: 80 };
+  const line = (scale: number) => ({ bloomName: 16 * Math.min(scale, 1.3), captionStrong: 16 * scale, caption: 16 * scale });
+  const sizesFor = (count: number, width: number, scale = 1) => nodeSizes({ people: count, width, line: line(scale), faces, gap: 4, padX: 8 });
+  const HELPS = [['Product design', 'Branding'], ['Backend', 'Postgres'], undefined];
+  const place = (s: { width: number; height: number }, list: BloomPerson[], top: number, bottom: number, scale = 1) => {
+    const input = { width: s.width, height: s.height, topClear: top, bottomClear: s.height - bottom, people: list };
+    const { layout, node: size } = firstThatFits(input, sizesFor(list.length, s.width, scale));
+    return { size, fits: everybodyFits(layout, { ...input, node: size }) };
+  };
+
+  it.each(SCREENS)('one to three people are all in the picture on $name, with what they can help with', (s) => {
+    for (let n = 1; n <= 3; n++) {
+      for (let k = 0; k < 20; k++) {
+        const list = people(n, `k${k}`).map((p, i) => ({ ...p, helps: HELPS[i] }));
+        const { size, fits } = place(s, list, 112 + s.top, 156 + s.bottom);
+        expect(fits).toBe(true);
+        expect(size.lines).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it.each(SCREENS.filter((s) => s.height > 800))('with the next step under the search bar everybody still fits on $name', (s) => {
+    for (const n of [1, 2, 3, 5, 8, 30]) {
+      for (let k = 0; k < 20; k++) {
+        const list = people(n, `k${k}`).map((p, i) => (n <= 3 ? { ...p, helps: HELPS[i] } : p));
+        expect(place(s, list, 252 + s.top, 156 + s.bottom)).toMatchObject({ fits: true });
+      }
+    }
+  });
+
+  it('leaves the least close out where not everybody fits, never on top of one another', () => {
+    for (let n = 4; n <= 12; n++) {
+      const list = people(n, `large${n}`);
+      const input = { width: 320, height: 568, topClear: 136, bottomClear: 364, people: list };
+      const { layout, node: size } = firstThatFits(input, sizesFor(n, 320, 2));
+      expect(everybodyFits(layout, { ...input, node: size })).toBe(true);
+      expect(layout.petals.length).toBeGreaterThanOrEqual(2);
+      expect(layout.petals.map((p) => p.id).sort()).toEqual(list.slice(0, layout.petals.length).map((p) => p.id).sort());
+    }
+  });
+
+  it('shows both things a person can help with, or the first alone: never one cut off', () => {
+    const helps = ['Product design', 'Branding'];
+    const both = { lines: 2, lineCharWidth: 6.3, maxNameWidth: 144, namePadX: 8 } as const;
+    expect(helpLine(helps, both)).toBe('Product design, Branding');
+    expect(helpLine(helps, { ...both, lineCharWidth: 12.6 })).toBe('Product design');
+    expect(helpLine(helps, { ...both, lines: 1 })).toBe('Product design');
+    expect(helpLine(helps, { ...both, lines: 0 })).toBeUndefined();
+    expect(helpLine([], both)).toBeUndefined();
+  });
+
+  it('larger text gives up words before it lets anyone touch', () => {
+    const list = people(3).map((p, i) => ({ ...p, helps: HELPS[i] }));
+    const { size } = place({ width: 320, height: 568 }, list, 152, 190, 2);
+    expect(size.lines).toBeLessThan(2);
   });
 });

@@ -1,4 +1,5 @@
 import {
+  useId,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
@@ -11,14 +12,17 @@ import {
 import { Platform, TextInput, View, type LayoutChangeEvent, type TextInputProps } from 'react-native';
 
 import type { SpeechInput } from '@/lib/speech';
-import { useTheme, type ColorToken } from '@/theme';
+import { useFontScale, useTheme, type ColorToken } from '@/theme';
 
 import { Button } from './Button';
+import { useQuietFill } from './ground';
 import { Icon } from './Icon';
 import { icons } from './icons';
 import { MicButton } from './MicButton';
 import { usePopupKeys } from './popupKeys';
+import { StatusText } from './StatusText';
 import { Text } from './Text';
+import { useLineHeight } from './useLineHeight';
 
 /**
  * Where people type (.mf-field, .mf-field--line, .mf-field--draft in .mf-draft,
@@ -26,12 +30,14 @@ import { Text } from './Text';
  * `accessibilityLabel` says it to screen readers. Never a red border.
  *
  * Shape: minHeight 56 (space-14), padding 16, `radius-md`, text <Text variant="body">
- * size (16/24) in on-surface, placeholder in on-surface-variant, no focus outline.
- * Multiline: minHeight = rows x 24 + 32, textAlignVertical top, grows with the text.
+ * size (16/24) in on-surface, placeholder in on-surface-variant. While it has focus: a 2px
+ * `on-surface` ring inside the edge.
+ * Multiline: minHeight = rows x a line + 32, textAlignVertical top, grows with the text. A line
+ * is 24px, more at large text, so `rows` always holds that many.
  *
  * `variant`:
- * - filled (.mf-field): `surface-container-high`. Onboarding name and sentence (02, 03).
- * - line (.mf-field--line): `surface-container` with an inset 1.5px `on-surface` ring.
+ * - filled (.mf-field): the quiet fill of what it sits on (ground.tsx). Onboarding name and sentence (02, 03).
+ * - line (.mf-field--line): `surface-container` with an inset 1.5px `control-outline` ring.
  *   In popups: Ask message (20, rows 4), Add a tag (44, single line), Edit sentence
  *   (45, rows 3), Report note (39, rows 2). With `drafted` it also shows the draft's
  *   pencil (same place and size; `on-surface-variant`, opacity 0.6) and paddingRight 48:
@@ -46,7 +52,8 @@ import { Text } from './Text';
  * Hint row (.mf-field__hint), under the field, 8px above, a row with 4px gap:
  * <Text variant="caption" color="onSurfaceVariant">{hint}</Text>; with `showCount`
  * the row is space-between with "{length} / {maxLength}" on the right ("68 / 120").
- * `error` replaces the hint text, in `error` colour, and is announced (role alert).
+ * `error` replaces the hint text: a StatusText in the danger tone with its icon, announced. The
+ * field itself is marked invalid and described by that line, so it is read again with the field.
  *
  * Voice input (`speech`, from useSpeechInput in src/lib/speech; fixes handoff F5, F23): the
  * MicButton sits inside the field on the right, absolute bottom 4 right 4 (space-1), on the last line, and the
@@ -98,18 +105,17 @@ export type FieldProps = Pick<
   /** Visible lines for multiline. @default 1 */
   rows?: number;
   hint?: string;
-  error?: string;
+  error?: string | null;
   maxLength?: number;
   /** Show "{length} / {maxLength}" at the right of the hint row. Needs maxLength. */
   showCount?: boolean;
   /** Voice input: useSpeechInput's result, whole. Draws the mic and its states (see above). */
   speech?: SpeechInput;
+  /** One 48px IconButton (plain) at the right end, where the mic would sit: "Show password". */
+  trailing?: ReactNode;
 };
 
 export type TextInputRef = ComponentRef<typeof TextInput>;
-
-/** One text line of the body type (16/24): rows x this + 2 x padding is a field's height. */
-const LINE = 24;
 
 /**
  * Web only: a textarea does not grow with its text (iOS and Android multiline inputs do).
@@ -120,6 +126,7 @@ export function useWebAutoGrow(ref: RefObject<TextInputRef | null>, value: strin
   const web = Platform.OS === 'web' && enabled;
   const [height, setHeight] = useState<number | undefined>(undefined);
   const [width, setWidth] = useState(0);
+  const scale = useFontScale();
 
   useLayoutEffect(() => {
     if (!web) return;
@@ -130,7 +137,7 @@ export function useWebAutoGrow(ref: RefObject<TextInputRef | null>, value: strin
     const next = node.scrollHeight;
     node.style.height = inline;
     setHeight(next);
-  }, [web, ref, value, width]);
+  }, [web, ref, value, width, scale]);
 
   /** Pass to the input's onLayout: a new width can re-wrap the text. */
   const onLayout = (e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width);
@@ -164,9 +171,14 @@ export function Field({
   submitBehavior,
   editable,
   speech,
+  trailing,
   ref,
 }: FieldProps): ReactNode {
   const theme = useTheme();
+  const quietFill = useQuietFill();
+  const line = useLineHeight('body');
+  const messageId = useId();
+  const [focused, setFocused] = useState(false);
   const inputRef = useRef<TextInputRef>(null);
   useImperativeHandle(ref, () => inputRef.current as TextInputRef, []);
   const popupKeys = usePopupKeys();
@@ -190,10 +202,17 @@ export function Field({
   const pencil: ColorToken | null =
     look === 'draft' ? 'onSecondaryContainer' : look === 'line' && drafted ? 'onSurfaceVariant' : null;
   const mic = speech && !pencil && speech.available ? speech : null;
-  const minHeight = multiline ? rows * LINE + 2 * theme.space[4] : theme.space[14];
+  const minHeight = Math.max(theme.space[14], (multiline ? rows : 1) * line + 2 * theme.space[4]);
+  const ring = focused
+    ? `inset 0 0 0 ${theme.stroke.selected}px ${theme.colors.onSurface}`
+    : look === 'line'
+      ? `inset 0 0 0 ${theme.stroke.control}px ${theme.colors.controlOutline}`
+      : undefined;
 
   const counting = showCount && maxLength !== undefined && heard === null;
-  const message = speech?.phase === 'tidying' ? speech.copy.tidying : error || hint;
+  const tidying = speech?.phase === 'tidying' ? speech.copy.tidying : null;
+  const wrong = tidying ? null : error || null;
+  const message = tidying ?? wrong ?? hint;
 
   return (
     <View>
@@ -201,9 +220,9 @@ export function Field({
         style={{
           borderRadius: theme.radius.md,
           backgroundColor: theme.colors[
-            look === 'draft' ? 'secondaryContainer' : look === 'line' ? 'surfaceContainer' : 'surfaceContainerHigh'
+            look === 'draft' ? 'secondaryContainer' : look === 'line' ? 'surfaceContainer' : quietFill
           ],
-          boxShadow: look === 'line' ? `inset 0 0 0 1.5px ${theme.colors.onSurface}` : undefined,
+          boxShadow: ring,
         }}
       >
         <TextInput
@@ -212,6 +231,7 @@ export function Field({
           onChangeText={onChangeText}
           editable={heard === null && editable !== false}
           accessibilityLabel={accessibilityLabel}
+          {...explained(message ? messageId : undefined, wrong)}
           placeholder={placeholder}
           placeholderTextColor={theme.colors.onSurfaceVariant}
           multiline={multiline}
@@ -226,8 +246,14 @@ export function Field({
           onSubmitEditing={onSubmitEditing ?? popupSubmit}
           submitBehavior={submitBehavior}
           textContentType={textContentType}
-          onBlur={onBlur}
-          onFocus={onFocus}
+          onBlur={(e) => {
+            setFocused(false);
+            onBlur?.(e);
+          }}
+          onFocus={(e) => {
+            setFocused(true);
+            onFocus?.(e);
+          }}
           maxFontSizeMultiplier={theme.maxFontScale}
           onLayout={multiline ? grow.onLayout : undefined}
           style={[
@@ -237,9 +263,9 @@ export function Field({
               minHeight,
               height: grow.height,
               padding: theme.space[4],
-              paddingRight: pencil ? theme.space[12] : mic ? theme.space[14] : theme.space[4],
+              paddingRight: pencil ? theme.space[12] : mic || trailing ? theme.space[14] : theme.space[4],
               borderRadius: theme.radius.md,
-              // The design draws no focus outline on a field.
+              // The ring around the field shows focus.
               outlineStyle: 'solid',
               outlineWidth: 0,
             },
@@ -262,33 +288,32 @@ export function Field({
             stopLabel={mic.copy.stop}
             style={{ position: 'absolute', bottom: theme.space[1], right: theme.space[1] }}
           />
+        ) : trailing ? (
+          // Beside the one line, also where large text makes the field tall.
+          <View style={{ position: 'absolute', top: multiline ? undefined : 0, bottom: multiline ? theme.space[1] : 0, right: theme.space[1], justifyContent: 'center' }}>{trailing}</View>
         ) : null}
       </View>
       {message || counting ? (
         <View
           style={{
             flexDirection: 'row',
-            alignItems: 'center',
+            alignItems: 'flex-start',
             justifyContent: counting ? 'space-between' : 'flex-start',
-            gap: theme.space[1],
+            gap: theme.space[2],
             marginTop: theme.space[2],
           }}
         >
-          {message ? (
-            <Text
-              variant="caption"
-              color={error && speech?.phase !== 'tidying' ? 'error' : 'onSurfaceVariant'}
-              accessibilityRole={error && speech?.phase !== 'tidying' ? 'alert' : undefined}
-              accessibilityLiveRegion={speech ? 'polite' : undefined}
-              style={{ flexShrink: 1 }}
-            >
-              {message}
-            </Text>
-          ) : (
-            <View />
-          )}
+          <View nativeID={messageId} style={{ flexShrink: 1 }}>
+            {tidying || wrong ? (
+              <StatusText tone={wrong ? 'danger' : 'quiet'}>{tidying ?? wrong}</StatusText>
+            ) : message ? (
+              <Text variant="caption" color="onSurfaceVariant">
+                {message}
+              </Text>
+            ) : null}
+          </View>
           {counting ? (
-            <Text variant="caption" color="onSurfaceVariant">
+            <Text variant="caption" color="onSurfaceVariant" tabular style={{ flexShrink: 0 }}>
               {`${value.length} / ${maxLength}`}
             </Text>
           ) : null}
@@ -298,9 +323,10 @@ export function Field({
         <View
           style={{
             flexDirection: 'row',
+            flexWrap: 'wrap',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: theme.space[2],
+            columnGap: theme.space[2],
             marginTop: theme.space[1],
           }}
         >
@@ -312,4 +338,14 @@ export function Field({
       ) : null}
     </View>
   );
+}
+
+/**
+ * What a screen reader hears with the field: the line under it, and that it is wrong. The web
+ * points at that line; iOS and Android get an error as the hint. React Native's types do not
+ * know the web props.
+ */
+function explained(id: string | undefined, wrong: string | null): object {
+  if (Platform.OS === 'web') return { 'aria-describedby': id, 'aria-invalid': wrong ? true : undefined };
+  return { accessibilityHint: wrong ?? undefined };
 }

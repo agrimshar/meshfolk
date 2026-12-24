@@ -16,6 +16,8 @@
 //   behind You.
 // - The three soft shapes are closed curves through 7 points.
 
+import { helpLine } from './sizes';
+
 export const TAU = Math.PI * 2;
 
 /** The frames are drawn at 390 by 844 with You at (195, 420). */
@@ -119,6 +121,8 @@ const BLOBS = [
 /** Centre of the small soft shape in Network.html, and how far left of Noor's face it sits. */
 const SLATE_AT = [264.7, 558] as const;
 const SLATE_BESIDE = 45;
+/** Its lowest point under its centre, at the widest of its slow morph. */
+const SLATE_FOOT = 41;
 /** Typical petal length in the frames; each person gets 0.78 to 1.12 of it (the frames run 123 to 188). */
 const PETAL_REACH = 165;
 /** Bloom scale limits: smaller phones shrink the bloom, the 480 web column grows it a little. */
@@ -137,6 +141,8 @@ const MARGIN_Y = 12;
 const FACE_GAP = 6;
 /** Cost of turning the ring, in petal lengths lost per radian of turn. */
 const TURN_COST = 0.25;
+/** Cost of a face without room, for each px that is missing. */
+const NO_ROOM_COST = 20;
 /** Petals keep this far from straight up, down, left and right (radians), at this cost. */
 const AXIS_CLEAR = (15 * Math.PI) / 180;
 const AXIS_COST = 1;
@@ -151,19 +157,24 @@ export type NodeMetrics = {
   halo: number;
   /** Avatar to name pill (.mf-bloom-node gap: 4px). */
   gap: number;
-  /** Name pill height: bloomName line height + 1px padding above and below. */
+  /** Height of the words under a face: the name (bloomName line height + 1px padding above and below), and the lines under it. */
   nameHeight: number;
   /** Name pill side padding (.mf-bloom-name: 8px). */
   namePadX: number;
   /** Estimated width of one character of a name (bloomName, 13px). Layout only. */
   charWidth: number;
-  /** Widest name pill; longer names truncate. */
+  /** The same for the line under a name, where there is one (bloomLine). Layout only. */
+  lineCharWidth?: number;
+  /** Lines of what a person can help with, under the name. */
+  lines?: 0 | 1 | 2;
+  /** Widest name pill; longer names truncate, a longer line under the name wraps. */
   maxNameWidth: number;
   /** You: avatar radius plus its halo (40 + 6). */
   meRadius: number;
 };
 
-export type BloomPerson = { id: string; firstName: string };
+/** `helps`: what they can help with, under the name (a map of one to three people). */
+export type BloomPerson = { id: string; firstName: string; helps?: readonly string[] };
 
 export type BloomInput = {
   width: number;
@@ -174,6 +185,8 @@ export type BloomInput = {
   bottomClear: number;
   /** Everyone you met, closest first. The first MAX_PETALS get petals. */
   people: readonly BloomPerson[];
+  /** Fewer petals than MAX_PETALS, where they do not all fit (firstThatFits). */
+  maxPetals?: number;
   node: NodeMetrics;
 };
 
@@ -567,10 +580,72 @@ export function threadLoopPath(m: BloomMotion, live: readonly number[]): string 
 }
 
 // ---------------------------------------------------------------------------------------
+// Joins: the hand-drawn thread between two faces that I introduced to each other. It runs round You
+// on the shorter side, dips towards You so it passes inside the faces between the two, and
+// follows both when they sway or are pulled.
+
+/** `a` and `b`: petal indexes. `turn`: the way round from a to b at rest, radians. `swings`: its waves. */
+export type JoinSpec = { a: number; b: number; turn: number; swings: number[] };
+
+const JOIN_STEPS = 9;
+/** How far a join swings to either side of its way, px. */
+const JOIN_SWING = 5;
+/** How far it dips towards You, at most (a part of its distance from You), when it goes half way round. */
+const JOIN_DIP = 0.5;
+/** It never comes closer to You than this: your face (40) and its ring. */
+const JOIN_CLEAR = 64;
+
+/** The pairs whose two faces are both petals; a pair with one of them in the ribbon is not drawn. */
+export function joinSpecs(petals: readonly PetalSpec[], pairs: readonly { a: string; b: string }[]): JoinSpec[] {
+  return pairs.flatMap(({ a, b }) => {
+    const [i, j] = [petals.findIndex((p) => p.id === a), petals.findIndex((p) => p.id === b)];
+    if (i < 0 || j < 0 || i === j) return [];
+    let side = hash01(a + b, 'side') < 0.5 ? -1 : 1;
+    const swings = Array.from({ length: JOIN_STEPS + 1 }, (_, k) => {
+      side = -side;
+      return k === 0 || k === JOIN_STEPS ? 0 : side * JOIN_SWING * (0.45 + 0.55 * hash01(a + b, `swing${k}`));
+    });
+    return [{ a: i, b: j, turn: angleDiff(petals[i].angle, petals[j].angle), swings }];
+  });
+}
+
+/** One join in a live frame, as far as `part` (0 to 1) of its way from the first face to the second. */
+export function joinPath(m: BloomMotion, join: JoinSpec, live: readonly number[], part = 1): string {
+  'worklet';
+  if (part <= 0) return '';
+  const [cx, cy] = liveHeart(m, live);
+  const ax = live[join.a * 4];
+  const ay = live[join.a * 4 + 1];
+  const bx = live[join.b * 4];
+  const by = live[join.b * 4 + 1];
+  const ra = Math.sqrt(ax * ax + ay * ay);
+  const rb = Math.sqrt(bx * bx + by * by);
+  const from = Math.atan2(ay, ax);
+  let turn = Math.atan2(by, bx) - from;
+  // The same way round as at rest, whatever a pull does.
+  turn += Math.round((join.turn - turn) / TAU) * TAU;
+  const dip = JOIN_DIP * Math.min(1, Math.abs(join.turn) / (Math.PI * 0.75));
+  const steps = Math.max(1, Math.ceil(part * JOIN_STEPS));
+  const pts = new Array<number>((steps + 1) * 2);
+  for (let i = 0; i <= steps; i++) {
+    const t = Math.min(part, i / JOIN_STEPS);
+    const reach = (ra + (rb - ra) * t) * (1 - dip * Math.sin(Math.PI * t));
+    // Near a face that was pulled over You the way stays as it is: the faces are drawn on top.
+    const r = Math.max(reach, Math.min(JOIN_CLEAR, ra, rb)) + join.swings[i] * Math.min(1, part * JOIN_STEPS - i + 1);
+    const angle = from + turn * t;
+    pts[i * 2] = cx + Math.cos(angle) * r;
+    pts[i * 2 + 1] = cy + Math.sin(angle) * r;
+  }
+  return openCurve(pts);
+}
+
+// ---------------------------------------------------------------------------------------
 // Layout (JS thread, cached)
 
-function nameWidth(name: string, node: NodeMetrics): number {
-  return Math.min(node.maxNameWidth, Math.max(1, name.length) * node.charWidth) + node.namePadX * 2;
+function nameWidth({ firstName, helps }: BloomPerson, node: NodeMetrics): number {
+  const line = helpLine(helps, node) ?? '';
+  const words = Math.max(Math.max(1, firstName.length) * node.charWidth, line.length * (node.lineCharWidth ?? 0));
+  return Math.min(node.maxNameWidth, words) + node.namePadX * 2;
 }
 
 /** Height of a face with its name: the node is centred on the petal tip (.mf-bloom-node). */
@@ -601,7 +676,6 @@ function reachFor(
   cx: number,
   cy: number,
   input: BloomInput,
-  withMin = true,
 ): Reach {
   const { node } = input;
   const h = nodeHeight(node);
@@ -619,7 +693,7 @@ function reachFor(
   }
   // Closest the face may come to You without touching your avatar and halo.
   let min = 0;
-  while (withMin && min < 400 && boxDistance(boxAt(cx + c * min, cy + s * min, halfW, node), cx, cy) < node.meRadius + FACE_GAP) {
+  while (min < 400 && boxDistance(boxAt(cx + c * min, cy + s * min, halfW, node), cx, cy) < node.meRadius + FACE_GAP) {
     min += 1;
   }
   return { min, max };
@@ -651,8 +725,10 @@ function turnToFit(
     let lost = 0;
     for (let i = 0; i < n; i++) {
       const a = angles[i] + turn;
-      const max = reachFor(a, halfW[i], cx, cy, input, false).max;
+      const { min, max } = reachFor(a, halfW[i], cx, cy, input);
       lost += Math.max(0, lengths[i] - max);
+      // No room for this face between You and the edge: any turn that makes room is worth it.
+      lost += NO_ROOM_COST * Math.max(0, min - max);
       const toAxis = Math.abs(angleDiff(Math.round(a / (Math.PI / 2)) * (Math.PI / 2), a));
       lost += axisCost * Math.max(0, AXIS_CLEAR - toAxis);
     }
@@ -683,7 +759,11 @@ function heartY(input: BloomInput): number {
   const room = node.meRadius + FACE_GAP + h; // a face straight above or below You
   const lo = input.topClear + MARGIN_Y + room + node.halo;
   const hi = input.bottomClear - MARGIN_Y - room - node.halo;
-  if (lo > hi) return (input.topClear + input.bottomClear) / 2;
+  if (lo > hi) {
+    const middle = (input.topClear + input.bottomClear) / 2;
+    // One face: it needs room on one side of You only.
+    return input.people.length === 1 ? Math.max(middle, Math.min(lo, input.bottomClear - node.meRadius - MARGIN_Y)) : middle;
+  }
   return Math.min(hi, Math.max(lo, want));
 }
 
@@ -775,14 +855,14 @@ function computeLayout(input: BloomInput, key: string): BloomLayout {
   const seen = new Set<string>();
   const petalPeople: BloomPerson[] = [];
   for (const p of input.people) {
-    if (petalPeople.length >= MAX_PETALS) break;
+    if (petalPeople.length >= (input.maxPetals ?? MAX_PETALS)) break;
     if (seen.has(p.id)) continue;
     seen.add(p.id);
     petalPeople.push(p);
   }
   const n = petalPeople.length;
   const ids = petalPeople.map((p) => p.id);
-  const halfW = petalPeople.map((p) => Math.max(node.avatar / 2 + node.halo, nameWidth(p.firstName, node) / 2));
+  const halfW = petalPeople.map((p) => Math.max(node.avatar / 2 + node.halo, nameWidth(p, node) / 2));
   const lengths = petalPeople.map((p) => PETAL_REACH * scale * (0.78 + 0.34 * hash01(p.id, 'length')));
   const angles = turnToFit(petalAngles(ids), lengths, halfW, cx, cy, input, scale);
   const reach = angles.map((a, i) => reachFor(a, halfW[i], cx, cy, input));
@@ -904,7 +984,8 @@ function computeLayout(input: BloomInput, key: string): BloomLayout {
   }
 
   // Soft shapes: the frame's three, scaled with the bloom about You. The small one sits
-  // beside the face nearest the lower right, as it sits beside Noor in Network.html.
+  // beside the face nearest the lower right, as it sits beside Noor in Network.html. With words
+  // under the name it stands over them: their ground would cut a straight edge into the shape.
   let slateShift: [number, number] = [0, 0];
   if (n > 0) {
     const want = Math.atan2(SLATE_AT[1] - FRAME.cy, SLATE_AT[0] - FRAME.cx);
@@ -913,8 +994,9 @@ function computeLayout(input: BloomInput, key: string): BloomLayout {
       if (Math.abs(angleDiff(angles[i], want)) < Math.abs(angleDiff(angles[best], want))) best = i;
     }
     const tipX = cx + Math.cos(angles[best]) * lengths[best];
-    const tipY = cy + Math.sin(angles[best]) * lengths[best];
-    slateShift = [tipX - SLATE_BESIDE * scale - (cx + (SLATE_AT[0] - FRAME.cx) * scale), tipY - (cy + (SLATE_AT[1] - FRAME.cy) * scale)];
+    const tipY = cy + Math.sin(angles[best]) * lengths[best] - (node.gap + node.nameHeight) / 2;
+    const lift = (node.lines ?? 0) > 0 ? Math.max(0, SLATE_FOOT * scale - node.avatar / 2 - node.gap) : 0;
+    slateShift = [tipX - SLATE_BESIDE * scale - (cx + (SLATE_AT[0] - FRAME.cx) * scale), tipY - lift - (cy + (SLATE_AT[1] - FRAME.cy) * scale)];
   }
   const blobs: BlobSpec[] = BLOBS.map((b) => {
     const [ox, oy] = b.kind === 'slate' ? slateShift : [0, 0];
@@ -959,6 +1041,36 @@ function computeLayout(input: BloomInput, key: string): BloomLayout {
 const cache = new Map<string, BloomLayout>();
 const CACHE_SIZE = 12;
 
+/** Is everybody in the picture: inside the band and the screen, apart from each other and clear of You? */
+export function everybodyFits(layout: BloomLayout, input: BloomInput): boolean {
+  const { nodeBoxes: boxes, cx, cy } = layout;
+  return boxes.every(
+    (b, i) =>
+      b.left >= 0 &&
+      b.right <= input.width &&
+      b.top >= input.topClear &&
+      b.bottom <= input.bottomClear &&
+      boxDistance(b, cx, cy) >= input.node.meRadius &&
+      boxes.slice(i + 1).every((other) => !boxesOverlap(b, other, 0)),
+  );
+}
+
+/**
+ * The layout for the first of these sizes in which everybody fits. Where not even the last one does
+ * (a short window at large text), that size with as many of the closest as fit: at least two.
+ */
+export function firstThatFits<T extends NodeMetrics>(input: Omit<BloomInput, 'node'>, sizes: readonly [T, ...T[]]): { layout: BloomLayout; node: T } {
+  const placed = (node: T, maxPetals?: number) => ({ layout: getBloomLayout({ ...input, node, maxPetals }), node });
+  const fits = sizes.find((node) => everybodyFits(placed(node).layout, { ...input, node }));
+  if (fits) return placed(fits);
+  const node = sizes[sizes.length - 1];
+  for (let petals = Math.min(MAX_PETALS, input.people.length) - 1; petals >= 2; petals--) {
+    const fewer = placed(node, petals);
+    if (everybodyFits(fewer.layout, { ...input, node })) return fewer;
+  }
+  return placed(node);
+}
+
 /**
  * The bloom for a set of people on a screen. Cached: the same people on the same screen
  * return the same object, so revisiting the tab costs nothing and nobody moves.
@@ -970,10 +1082,11 @@ export function getBloomLayout(input: BloomInput): BloomLayout {
     input.topClear,
     input.bottomClear,
     Math.min(input.people.length, MAX_PETALS + 1),
+    input.maxPetals ?? MAX_PETALS,
     Object.values(input.node).join(','),
     input.people
       .slice(0, MAX_PETALS)
-      .map((p) => `${p.id}\u0001${p.firstName}`)
+      .map((p) => `${p.id}\u0001${p.firstName}\u0001${p.helps?.join('\u0002') ?? ''}`)
       .join('\u0002'),
   ].join('|');
   const hit = cache.get(key);

@@ -10,7 +10,8 @@ import { Platform, useColorScheme } from 'react-native';
 
 import { useThemePreference } from './preference';
 import { resolveScheme } from './schemePreference';
-import { themes, type ColorScheme, type Theme } from './theme';
+import { useTypeScale } from './fontScale';
+import { themeFor, themes, type ColorScheme, type Theme } from './theme';
 import { applyWebTheme, ensureWebShell, followWebKeyboard } from './web';
 
 const ThemeContext = createContext<Theme>(themes.light);
@@ -48,6 +49,7 @@ export function ThemeProvider({ scheme, children }: { scheme?: ColorScheme; chil
   const isNested = useContext(NestedContext);
   // A nested provider without `scheme` inherits its parent instead of the app's scheme.
   const resolved: ColorScheme = scheme ?? (isNested ? parent.scheme : app);
+  const typeScale = useTypeScale();
 
   // Web, root provider only, once hydrated (before that it would paint light): the page
   // ground, <html data-theme>, color-scheme and <meta name="theme-color"> follow the scheme.
@@ -61,7 +63,7 @@ export function ThemeProvider({ scheme, children }: { scheme?: ColorScheme; chil
 
   return (
     <NestedContext.Provider value>
-      <ThemeContext.Provider value={themes[resolved]}>{children}</ThemeContext.Provider>
+      <ThemeContext.Provider value={themeFor(resolved, typeScale)}>{children}</ThemeContext.Provider>
     </NestedContext.Provider>
   );
 }

@@ -17,8 +17,8 @@ export type IconProps = {
 
 /**
  * A Lucide icon at the design's size and stroke: 24px, 1.75 stroke, round caps
- * (design README, Icons). Decorative: the control that holds it carries the
- * accessibility label.
+ * (design README, Icons). It keeps its size in a row whose words need the room. Decorative: the
+ * control that holds it carries the accessibility label.
  */
 export function Icon({ icon: LucideComponent, size = 'md', color = 'onSurface' }: IconProps) {
   const theme = useTheme();
@@ -27,7 +27,10 @@ export function Icon({ icon: LucideComponent, size = 'md', color = 'onSurface' }
       size={theme.icon.size[size]}
       color={theme.colors[color]}
       strokeWidth={theme.icon.strokeWidth}
+      style={fixed}
       {...decorativeSvg}
     />
   );
 }
+
+const fixed = { flexShrink: 0 } as const;

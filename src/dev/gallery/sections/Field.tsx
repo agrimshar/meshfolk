@@ -37,6 +37,21 @@ function LiveSpeechSample() {
   );
 }
 
+/** An error that comes and goes: announced, and read with the field. */
+function ErrorSample() {
+  const [text, setText] = useState('');
+  return (
+    <Field
+      value={text}
+      onChangeText={setText}
+      accessibilityLabel="First name, required"
+      placeholder="First name"
+      error={text ? null : 'Add your first name.'}
+      hint="What people call you."
+    />
+  );
+}
+
 function FieldSection() {
   const [name, setName] = useState('Priya');
   const [note, setNote] = useState('Agrim is sharp and easy to work with. Worth twenty minutes.');
@@ -72,6 +87,9 @@ function FieldSection() {
           showCount
           accessibilityLabel="What can people come to you for"
         />
+      </Sample>
+      <Sample label="error: gone once there is a name, then the hint">
+        <ErrorSample />
       </Sample>
       <Sample label="line (Add tag)">
         <Field value={tag} onChangeText={setTag} variant="line" accessibilityLabel="Tag" />

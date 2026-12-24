@@ -107,6 +107,7 @@ export function Avatar({ face, size = 'md', weakTie, selected, halo, accessibili
       accessible={!!accessibilityLabel}
       accessibilityRole={accessibilityLabel ? 'image' : undefined}
       accessibilityLabel={accessibilityLabel}
+      aria-hidden={accessibilityLabel ? undefined : true}
       importantForAccessibility={accessibilityLabel ? 'yes' : 'no-hide-descendants'}
       style={[{ width: px, height: px, borderRadius: theme.radius.pill, boxShadow: haloShadow }, style]}
     >

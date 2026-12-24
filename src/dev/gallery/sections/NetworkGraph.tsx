@@ -16,6 +16,7 @@ import {
   TabBarItem,
   Text,
   useFrameInsets,
+  type NetworkJoin,
   type NetworkPerson,
 } from '@/components';
 import { devPullPetal } from '@/components/network-graph/dev';
@@ -48,11 +49,22 @@ const HUNDRED: NetworkPerson[] = [
   ...Array.from({ length: 92 }, (_, i) => ({ id: `met-${i}`, firstName: MORE_NAMES[i % MORE_NAMES.length], face: i % 8 })),
 ];
 
+/** What a map of one to three people says under each name. */
+const THREE = FRAME_FOUR.slice(0, 3).map((p, i) => ({ ...p, helps: [['Product design', 'Branding'], ['Backend', 'Postgres'], ['ML research']][i] }));
+/** Two threads between people I introduced; the second draws itself. */
+const JOINS: NetworkJoin[] = [
+  { a: 'sam', b: 'kai' },
+  { a: 'dev', b: 'maya', fresh: true },
+];
+/** The search bar and "All people", as Network draws them on the frame. */
+const INSETS = { top: 112, bottom: 156 };
+
 const SAMPLES: { key: string; label: string; people: NetworkPerson[] }[] = [
   { key: '4', label: '4 people (06-Network, 52-NetworkDark)', people: FRAME_FOUR },
   { key: '100', label: '100 people: the 8 closest get petals, a 24-line ribbon hints at the rest (07-NetworkMany)', people: HUNDRED },
-  { key: '8', label: '8 people: 8 petals, 12-line ribbon', people: FRAME_EIGHT },
-  { key: '1', label: '1 person', people: FRAME_FOUR.slice(0, 1) },
+  { key: '8', label: '8 people: 8 petals, 12-line ribbon, two threads', people: FRAME_EIGHT },
+  { key: '3', label: '3 people: larger faces, with what each can help with', people: THREE },
+  { key: '1', label: '1 person', people: THREE.slice(0, 1) },
   {
     key: '0',
     label: '0 people: the screen shows EmptyState instead; the component still draws You without crashing',
@@ -79,7 +91,7 @@ function NetworkGraphSection() {
             <Sample key={s.key} label={`${s.label}. ${lineCountFor(s.people.length)} lines.`}>
               <View testID={`bloom-${s.key}`}>
                 <Frame height={640}>
-                  <NetworkGraph myFace={0} people={s.people} onPressPerson={onPress} onPressMe={() => onPress('me')} />
+                  <NetworkGraph myFace={0} people={s.people} insets={INSETS} joins={JOINS} onPressPerson={onPress} onPressMe={() => onPress('me')} />
                 </Frame>
               </View>
             </Sample>
@@ -132,14 +144,21 @@ function FullFrame({
     <Modal visible animationType="none" statusBarTranslucent>
       <GestureHandlerRootView style={{ flex: 1, backgroundColor: theme.colors.surface }}>
         <View style={{ flex: 1 }} testID="bloom-full">
-          <NetworkGraph myFace={0} people={people} onPressPerson={onPress} onPressMe={() => onPress('me')} />
+          <NetworkGraph
+            myFace={0}
+            people={people}
+            insets={{ top: frame.top(INSETS.top), bottom: frame.bottom(INSETS.bottom) }}
+            joins={JOINS}
+            onPressPerson={onPress}
+            onPressMe={() => onPress('me')}
+          />
           <View
             style={{ position: 'absolute', left: 16, right: 16, top: frame.top(56), pointerEvents: 'none' }}
           >
             <Glass radius={theme.radius.pill} style={{ height: theme.space[14], flexDirection: 'row', alignItems: 'center', gap: theme.space[3], paddingLeft: theme.space[4], paddingRight: theme.space[2] }}>
               <Icon icon={icons.search} />
               <Text color="onSurfaceVariant" style={{ flex: 1 }}>
-                Ask for help…
+                What do you need help with?
               </Text>
               <Icon icon={icons.ai} size="ai" color="accent" />
               <View style={{ padding: 4 }}>

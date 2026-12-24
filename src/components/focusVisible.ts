@@ -106,6 +106,13 @@ export function clickOnSpace(e: KeyDownEvent): void {
   (e.currentTarget as unknown as HTMLElement).click();
 }
 
+/** Web: Enter presses a control with role link. react-native-web leaves that to the browser, which does it for <a> only. */
+export function clickOnEnter(e: KeyDownEvent): void {
+  if ((e.nativeEvent as unknown as KeyboardEvent).key !== 'Enter') return;
+  e.preventDefault();
+  (e.currentTarget as unknown as HTMLElement).click();
+}
+
 function isDrawn(el: HTMLElement): boolean {
   return el.getClientRects().length > 0;
 }

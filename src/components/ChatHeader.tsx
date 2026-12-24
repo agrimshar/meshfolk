@@ -1,15 +1,15 @@
 import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
-import { Pressable, useWindowDimensions, View } from 'react-native';
+import { Platform, useWindowDimensions, View } from 'react-native';
 
-import { useTheme } from '@/theme';
+import { useFontScale, useTheme } from '@/theme';
 
 import { Avatar } from './Avatar';
 import { AvatarStack } from './AvatarStack';
-import { focusRing } from './Button';
 import { IconButton } from './IconButton';
 import { icons } from './icons';
 import { Text } from './Text';
+import { Touchable } from './Touchable';
 
 /**
  * The header of a chat (DirectChat.html, HelloChat.html, GroupChat.html). Render it as
@@ -43,6 +43,12 @@ import { Text } from './Text';
  * person, just now" and "Intro by Sam, 3 people" show whole. Longer titles still end in an
  * ellipsis.
  *
+ * Large text (from `layout.largeText`): title and subtitle take two lines each instead of
+ * ending in an ellipsis after one. When the window has room for few words at that size
+ * (CROWDED), the faces go: the name says who it is, and it needs the room.
+ *
+ * Web: the names are the page's heading (level 1).
+ *
  * Used by: 13-DirectChat, 18-HelloChat, 26-GroupChat, 33-GroupChatAgrim, 41-ChatMenu,
  * 42-ChatMenuAgrim, 49-MessageFailed, 57-GroupChatDark.
  */
@@ -60,6 +66,12 @@ export type ChatHeaderProps = {
   onBack?: () => void;
 };
 
+/** Window width over text size, under which the faces are left out: 390 from 150%, 320 from 125%. */
+const CROWDED = 260;
+
+/** Web: "Priya and Sam" is what this page is about. A phone's screen readers hear it on the button. */
+const heading = Platform.OS === 'web' ? { role: 'heading' as const, 'aria-level': 1 } : null;
+
 export function ChatHeader({ title, subtitle, faces, group, onPressTitle, onMore, onBack }: ChatHeaderProps): ReactNode {
   const theme = useTheme();
   const router = useRouter();
@@ -67,17 +79,20 @@ export function ChatHeader({ title, subtitle, faces, group, onPressTitle, onMore
   const isGroup = group ?? faces.length > 1;
   const { width: windowWidth } = useWindowDimensions();
   const compact = windowWidth < theme.layout.compactWidth;
+  const textScale = useFontScale();
+  const lines = textScale >= theme.layout.largeText ? 2 : 1;
+  const showFaces = windowWidth / textScale >= CROWDED;
   const gap = compact ? theme.space[2] : theme.space[3];
   // Narrow screen: More's 48px box starts where the names end (its 24px icon is centred).
   const moreStyle = compact ? { marginLeft: -gap } : undefined;
 
   const names = (
     <View style={{ flexShrink: 1, minWidth: 0 }}>
-      <Text variant="bodyStrong" numberOfLines={1}>
+      <Text variant="bodyStrong" numberOfLines={lines}>
         {title}
       </Text>
       {subtitle ? (
-        <Text variant="caption" color="onSurfaceVariant" numberOfLines={1}>
+        <Text variant="caption" color="onSurfaceVariant" numberOfLines={lines}>
           {subtitle}
         </Text>
       ) : null}
@@ -86,21 +101,18 @@ export function ChatHeader({ title, subtitle, faces, group, onPressTitle, onMore
 
   const label = subtitle ? `${title}, ${subtitle}` : title;
   const pressable = (lead: ReactNode) => (
-    <Pressable
-      onPress={onPressTitle}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={(state) => [
-        { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap },
-        focusRing(theme, (state as { focused?: boolean }).focused),
-        { opacity: state.pressed ? 0.7 : 1 },
-      ]}
-    >
-      {lead}
-      {names}
-    </Pressable>
+    <View {...heading} style={{ flex: 1, minWidth: 0 }}>
+      <Touchable
+        onPress={onPressTitle}
+        accessibilityLabel={label}
+        style={{ minHeight: theme.layout.minTouch, flexDirection: 'row', alignItems: 'center', gap, borderRadius: theme.radius.sm }}
+      >
+        {lead}
+        {names}
+      </Touchable>
+    </View>
   );
-  const face = faces.length > 0 ? <Avatar size={compact ? 'bloomSm' : 'md'} face={faces[0]} /> : null;
+  const face = showFaces && faces.length > 0 ? <Avatar size={compact ? 'bloomSm' : 'md'} face={faces[0]} /> : null;
 
   return (
     <View
@@ -115,7 +127,7 @@ export function ChatHeader({ title, subtitle, faces, group, onPressTitle, onMore
       <IconButton icon={icons.back} accessibilityLabel="Back" onPress={back} />
       {isGroup ? (
         <>
-          {pressable(<AvatarStack faces={faces} size={compact ? 'xs' : 'sm'} />)}
+          {pressable(showFaces ? <AvatarStack faces={faces} size={compact ? 'xs' : 'sm'} /> : null)}
           <IconButton icon={icons.more} variant="plain" accessibilityLabel="More" onPress={onMore ?? noop} style={moreStyle} />
         </>
       ) : (
@@ -123,7 +135,7 @@ export function ChatHeader({ title, subtitle, faces, group, onPressTitle, onMore
           {onPressTitle ? (
             pressable(face)
           ) : (
-            <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap }}>
+            <View {...(title ? heading : null)} style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap }}>
               {face}
               {names}
             </View>

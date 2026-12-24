@@ -18,13 +18,10 @@ import { GoogleSansFlex_500Medium } from '@expo-google-fonts/google-sans-flex/50
 import { sansFamilies, serifFamilyName, type SerifSize } from './fontNames';
 
 const serifFiles: Record<SerifSize, number> = {
-  22: require('@/assets/fonts/meshfolk-serif-600-opsz22.ttf'),
   24: require('@/assets/fonts/meshfolk-serif-600-opsz24.ttf'),
-  26: require('@/assets/fonts/meshfolk-serif-600-opsz26.ttf'),
   28: require('@/assets/fonts/meshfolk-serif-600-opsz28.ttf'),
-  30: require('@/assets/fonts/meshfolk-serif-600-opsz30.ttf'),
   34: require('@/assets/fonts/meshfolk-serif-600-opsz34.ttf'),
-  56: require('@/assets/fonts/meshfolk-serif-600-opsz56.ttf'),
+  40: require('@/assets/fonts/meshfolk-serif-600-opsz40.ttf'),
 };
 
 /** Pass to useFonts(). Keys are the family names used in styles. */
