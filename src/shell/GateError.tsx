@@ -13,7 +13,7 @@ export function GateError({ onRetry }: { onRetry: () => void }) {
     <Screen top={56} bottom={40} padX={24}>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: 120 }}>
         <Figure scene="sleepy" height={170} />
-        <Text variant="screenTitle" align="center" style={{ marginTop: 20 }}>
+        <Text variant="screenTitle" align="center" accessibilityRole="header" style={{ marginTop: 20 }}>
           Can&apos;t reach meshfolk right now.
         </Text>
         <Text variant="emptyBody" color="onSurfaceVariant" align="center" style={{ marginTop: theme.space[2], maxWidth: 280 }}>

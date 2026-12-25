@@ -9,14 +9,15 @@
 //   once (F21), loads the person and opens the same popup.
 // - The server notifies the one who acted too. That echo opens no second popup (connectedIsNew) and
 //   keeps the code (isOwnRedeemEcho).
-// - Catch-up replays a recent notification after a reload. The last popup shown (person, time,
-//   closed or not) is kept on the device, so each connection opens the popup once.
+// - Catch-up replays a recent notification after a reload or a line that was gone. The popups shown
+//   (person, time, closed or not) are kept on the device, so each connection opens its popup once.
+//   Of several people who scanned my code meanwhile only the newest gets one; the map has them all.
 // MeetPopups shows whatever is in these stores, over any screen.
 import type { ConnectedContact, MyProfile, RedeemResult } from '@/lib/api.types';
 import { api } from '@/lib/backend';
 import { appEvents, CONNECTED_REPLAY_MS } from '@/lib/events';
 import { haptics } from '@/lib/haptics';
-import { queryClient } from '@/lib/query';
+import { queryClient, retryIfRetryable } from '@/lib/query';
 import { queryKeys } from '@/lib/queryKeys';
 import { createStore } from '@/lib/store';
 
@@ -32,6 +33,7 @@ import {
   type ConnectedVM,
   type LastConnected,
   type MetAgainVM,
+  withShown,
 } from './model';
 
 /** What the calls answer: a scan and a bump also say whether we met again; a yes to a link ask does not. */
@@ -58,11 +60,17 @@ export function knotted(contactId: string) {
   celebrate();
 }
 
-/** The last Connected popup shown on this device. Persisted so a reload does not replay it. */
-const lastConnectedStore = createStore<LastConnected | null>(null, { persistKey: 'last-connected' });
+/** The Connected popups this device showed lately, newest first. Persisted so a reload does not replay them. */
+const shownStore = createStore<LastConnected[]>([], { persistKey: 'connected-shown' });
+
+function noteShown(contactId: string, closed: boolean) {
+  shownStore.set((list) => withShown(list, { contactId, at: Date.now(), closed }, CONNECTED_REPLAY_MS));
+}
 
 /** My last scan, bump or yes. In memory: after a reload the echo costs at most one extra code. */
 let lastRedeem: { contactId: string; at: number } | null = null;
+/** An echo comes within seconds, and at the latest when a dropped line is back. */
+const ECHO_MS = 2 * 60 * 1000;
 
 function myTags(): string[] {
   const mine = queryClient
@@ -72,14 +80,14 @@ function myTags(): string[] {
   return mine?.tags ?? [];
 }
 
-function isNew(contactId: string, source: 'scan' | 'bump' | 'notification'): boolean {
+function isNew(contactId: string, source: 'scan' | 'bump' | 'notification', windowMs = CONNECTED_REPLAY_MS): boolean {
   return connectedIsNew({
     contactId,
     source,
     showingId: connectedStore.get()?.contactId ?? null,
-    last: lastConnectedStore.get(),
+    last: shownStore.get().find((one) => one.contactId === contactId) ?? null,
     now: Date.now(),
-    windowMs: CONNECTED_REPLAY_MS,
+    windowMs,
   });
 }
 
@@ -94,16 +102,19 @@ export function showConnected(
   source: 'scan' | 'bump' | 'notification' = 'scan',
   outcome: ConnectedOutcome = 'connected',
 ) {
-  if (!isNew(contact.id, source)) return;
+  if (isNew(contact.id, source)) open(contact, outcome);
+}
+
+function open(contact: Pick<ConnectedContact, 'id' | 'first_name' | 'avatar' | 'bio' | 'tags'>, outcome: ConnectedOutcome) {
   knotStore.set(null);
   connectedStore.set(connectedVM(contact, myTags(), outcome));
-  lastConnectedStore.set({ contactId: contact.id, at: Date.now(), closed: false });
+  noteShown(contact.id, false);
 }
 
 /** Close the popup (Close, or Say hello on its way to the chat). It does not open again for this connection. */
 export function closeConnected() {
   connectedStore.set(null);
-  lastConnectedStore.set((last) => (last && !last.closed ? { ...last, closed: true } : last));
+  shownStore.set((list) => list.map((one) => (one.closed ? one : { ...one, closed: true })));
 }
 
 /** One light tap and the popup: no picture, no sound. */
@@ -139,13 +150,13 @@ export function noteMet({ outcome, contact }: RedeemResult) {
     haptics.light();
     return;
   }
-  lastConnectedStore.set({ contactId: contact.id, at: Date.now(), closed: true });
+  noteShown(contact.id, true);
   knotStore.set(null);
 }
 
 /** They said yes to the ask I sent through a link; heard by asking, in case the notification was missed. */
 export function showAccepted(contact: ConnectedContact) {
-  void lastConnectedStore.ready.then(() => showConnected(contact, 'notification'));
+  void shownStore.ready.then(() => showConnected(contact, 'notification'));
 }
 
 /** My code was used: drop it. Meet fetches the next one at once if it is open (useMyCode, F21). */
@@ -162,6 +173,18 @@ async function showMetAgainWith(contactId: string) {
 // They read a page now, then join: without a word the owner sees only that the code changed.
 appEvents.codeHeld.on(() => codeNoteStore.set(meetCopy.codeHeld));
 
+/** Counts the popups that catch-up asked for: only the newest opens. */
+let replays = 0;
+
+/** Who it is. The line may be gone again right after the news came: about two minutes of trying. */
+const loadMet = (contactId: string) =>
+  queryClient.fetchQuery({
+    queryKey: queryKeys.profile(contactId),
+    queryFn: () => api.getProfile(contactId),
+    staleTime: 0,
+    retry: retryIfRetryable(5),
+  });
+
 appEvents.connected.on(({ contactId, source, outcome, metAgain, live }) => {
   if (source !== 'notification') return;
   if (outcome === 'already') {
@@ -170,7 +193,7 @@ appEvents.connected.on(({ contactId, source, outcome, metAgain, live }) => {
     if (!live) return;
     if (metAgain) {
       // After a bump both phones hear it from their own call as well.
-      if (isOwnRedeemEcho(lastRedeem, contactId, Date.now(), CONNECTED_REPLAY_MS)) return;
+      if (isOwnRedeemEcho(lastRedeem, contactId, Date.now(), ECHO_MS)) return;
       void showMetAgainWith(contactId).catch(() => undefined);
       return;
     }
@@ -180,14 +203,16 @@ appEvents.connected.on(({ contactId, source, outcome, metAgain, live }) => {
       .catch(() => undefined);
     return;
   }
-  if (!isOwnRedeemEcho(lastRedeem, contactId, Date.now(), CONNECTED_REPLAY_MS)) replaceMyCode();
+  if (!isOwnRedeemEcho(lastRedeem, contactId, Date.now(), ECHO_MS)) replaceMyCode();
   // Wait for the kept record, skip a popup already shown, then load the new contact (a met
-  // profile carries the sentence).
-  void lastConnectedStore.ready
+  // profile carries the sentence). Live and minutes later it is no echo: the two connected anew.
+  const wanted = () => isNew(contactId, 'notification', live ? ECHO_MS : CONNECTED_REPLAY_MS);
+  void shownStore.ready
     .then(() => {
-      if (!isNew(contactId, 'notification')) return undefined;
-      return api.getProfile(contactId).then((profile) => {
-        if (profile.kind === 'met') showConnected(profile, 'notification', outcome);
+      if (!wanted()) return undefined;
+      const turn = live ? null : ++replays;
+      return loadMet(contactId).then((profile) => {
+        if (profile.kind === 'met' && wanted() && (turn === null || turn === replays)) open(profile, outcome);
       });
     })
     .catch(() => undefined);

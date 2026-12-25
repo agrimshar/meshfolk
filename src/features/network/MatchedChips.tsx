@@ -14,7 +14,8 @@ const REFINING_OPACITY = 0.5;
 const REFINING_PEAK = 0.85;
 
 /**
- * The matched tags (.mf-chips, tone match), 12px under what stands over them. While AI refines
+ * The matched tags (.mf-chips, tone match), 12px under what stands over them and at the edge of its
+ * words (the frame has them 4px to the left of every row around them). While AI refines
  * the chips shimmer (opacity 0.5 to 0.85 and back, one cycle per
  * theme.motion.durations.typingLoop; Reduce Motion: they hold at 0.5) and, after them, a
  * small icons.ai (18px, accent) with "Refining" (captionStrong, on-surface-variant) shows,
@@ -54,7 +55,7 @@ export function MatchedChips({
     <View
       style={{
         marginTop: theme.space[3],
-        marginHorizontal: theme.space[1],
+        marginHorizontal: theme.space[2],
         flexDirection: 'row',
         flexWrap: 'wrap',
         alignItems: 'center',

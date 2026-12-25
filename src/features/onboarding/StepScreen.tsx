@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, ScrollView, View, type ScrollViewInstance } from 'react-native';
 
-import { Screen, StatusText, useFrameInsets, useKeyboardScrollToEnd } from '@/components';
+import { dragDismiss, Screen, StatusText, useFrameInsets, useKeyboardScrollToEnd } from '@/components';
 import { useTheme } from '@/theme';
 
 /**
@@ -78,8 +78,7 @@ export function StepScreen({
         style={{ flex: 1, marginTop: -frame.top(0), marginHorizontal: -theme.space[6] }}
         contentContainerStyle={{ flexGrow: 1, paddingTop: frame.top(TOP), paddingHorizontal: theme.space[6], paddingBottom: theme.space[4] }}
         keyboardShouldPersistTaps="handled"
-        /* Web: see Screen (on-drag would blur the field on any scroll). */
-        keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}
+        keyboardDismissMode={dragDismiss}
         showsVerticalScrollIndicator={false}
       >
         {children}

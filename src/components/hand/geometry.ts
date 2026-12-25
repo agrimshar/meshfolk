@@ -134,13 +134,6 @@ export function pencilLine(width: number, height: number, seed: string): string 
   return openCurve([1, y(0), width * 0.3, y(1), width * 0.62, y(2), width - 1, y(3)]);
 }
 
-/** An underline drawn there and halfway back without lifting the pencil. Stays in the box. */
-export function pencilUnderline(width: number, height: number, seed: string): string {
-  const x = (at: number, i: number) => 1 + (width - 2) * at + 2 * sway(seed, `x${i}`) * (at > 0 && at < 1 ? 1 : 0);
-  const y = (at: number, i: number) => height * (at + 0.08 * sway(seed, `y${i}`));
-  return openCurve([x(0, 0), y(0.42, 0), x(0.35, 1), y(0.24, 1), x(0.72, 2), y(0.26, 2), x(1, 3), y(0.2, 3), x(0.66, 4), y(0.58, 4), x(0.42, 5), y(0.8, 5)]);
-}
-
 /** Every hatch in the monster scenes and the profile band rises this much per unit to the right. */
 const HATCH_SLOPE = 0.68;
 const HATCH_STEP = 5;

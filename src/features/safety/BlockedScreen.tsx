@@ -11,7 +11,7 @@ import { useBlockedScreen } from './hooks';
  * outside the tabs (no tab bar), opened from "Blocked people" in Settings.
  *
  * <Screen top 56, padX 16, bottom 0>: glass Back with the serif title
- * (ScreenHeader back-title, screenTitle, as Past requests), the caption "They can't find,
+ * (ScreenHeader back-title, screenTitle, as Past requests), the line "They can't find,
  * message or ask you. They aren't told." 12px below, then one card of rows 16px below it
  * (Card padding "rows"): avatar, first name, and an outlined small "Unblock" pill (label
  * "Unblock Sam") that spins while it works. The list scrolls; 32px below the card.
@@ -70,7 +70,7 @@ export function BlockedScreen() {
     <Screen top={56} padX={16} bottom={0}>
       <ScreenHeader kind="back-title" title={m.title} titleVariant="screenTitle" backLabel={m.backLabel} onBack={m.back} />
       {m.empty ? null : (
-        <Text variant="caption" color="onSurfaceVariant" style={{ marginTop: space[3], marginHorizontal: space[2] }}>
+        <Text variant="body" color="onSurfaceVariant" style={{ marginTop: space[3], marginHorizontal: space[2] }}>
           {m.body}
         </Text>
       )}

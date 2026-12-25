@@ -121,7 +121,7 @@ function Appearance({ m }: { m: SettingsModel['appearance'] }) {
   const { space } = useTheme();
   return (
     <View>
-      <Text variant="bodyStrong" {...heading(2)} style={{ marginHorizontal: space[1], marginBottom: space[2] }}>
+      <Text variant="bodyStrong" {...heading(2)} style={{ marginHorizontal: space[2], marginBottom: space[2] }}>
         {sections.appearance}
       </Text>
       <SegmentedControl kind="choice" accessibilityLabel={sections.appearance} segments={segments} value={m.value} onChange={m.set} />

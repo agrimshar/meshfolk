@@ -543,6 +543,12 @@ describe('sizes: the first in which everybody fits', () => {
     }
   });
 
+  it('on a phone on its side nobody stands under the search bar or the row', () => {
+    for (const n of [1, 2, 4, 8]) {
+      for (let k = 0; k < 20; k++) expect(place({ width: 480, height: 390 }, people(n, `side${k}`), 112, 164).fits).toBe(true);
+    }
+  });
+
   it('shows both things a person can help with, or the first alone: never one cut off', () => {
     const helps = ['Product design', 'Branding'];
     const both = { lines: 2, lineCharWidth: 6.3, maxNameWidth: 144, namePadX: 8 } as const;

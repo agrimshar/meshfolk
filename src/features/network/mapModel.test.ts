@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { NetworkContact } from '@/lib/api.types';
 
-import { introducedLine, metLine, newcomers } from './mapModel';
+import { haveCome, introducedLine, metLine, newcomers } from './mapModel';
 
 const now = new Date(2026, 11, 24, 15, 0);
 const contact = (first_name: string, hoursAgo: number, kind: NetworkContact['kind'] = 'met') =>
@@ -22,6 +22,14 @@ describe('who takes a place in front of me', () => {
 
   it('a phone that is new to me shows everybody at once, but for the last day', () => {
     expect(names(newcomers([contact('Sam', 23), contact('Dev', 25), contact('Kai', 400)], [], now.getTime()))).toEqual(['Sam']);
+  });
+
+  it('each of them once, however many I met in a day, and nobody is remembered for longer', () => {
+    const fair = Array.from({ length: 80 }, (_, i) => contact(`p${i}`, i / 10));
+    const seen = haveCome([...fair, contact('Dev', 30)], [...names(newcomers(fair, [], now.getTime())), 'Dev'], now.getTime());
+    expect(newcomers(fair, seen, now.getTime())).toEqual([]);
+    expect(seen).toHaveLength(80);
+    expect(haveCome(fair, seen, now.getTime() + 24 * 3600_000)).toEqual([]);
   });
 });
 

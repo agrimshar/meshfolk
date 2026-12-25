@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CODE_BELOW, MEET_CODE_LEAST, MEET_CODE_MAX, MEET_GAP, meetLayout, peeker } from './meetLayout';
+import { CODE_BELOW, MEET_CODE_LEAST, MEET_CODE_MAX, MEET_GAP, meetLayout, peeker, roomOverScan, toastCloser } from './meetLayout';
 
 /** What the code, the monster over it, the timer and the least gaps take. */
 const block = (code: number) => peeker(code).above + code + CODE_BELOW + 2 * MEET_GAP;
@@ -32,6 +32,25 @@ describe('my code on Meet', () => {
   it('the monster grows with the code, as the frame draws it', () => {
     expect(peeker(240)).toEqual({ height: 64, above: 38 });
     expect(peeker(340).above).toBeGreaterThan(50);
+  });
+});
+
+describe('a toast (48, with a gap of 12) over Scan', () => {
+  const closer = (width: number, window: number) => {
+    const i = { ...usual, width, height: under(window) };
+    const room = roomOverScan(i, meetLayout(i).code);
+    return { room, closer: toastCloser(room, 48, 12) };
+  };
+  it('a small phone: it comes closer to Scan, and does not lie on the code', () => {
+    for (const [width, window] of [[272, 568], [327, 667]] as const) {
+      const at = closer(width, window);
+      expect(at.closer).toBeGreaterThan(0);
+      expect(48 + 12 - at.closer).toBeLessThanOrEqual(at.room);
+    }
+  });
+  it('a usual phone keeps the gap, and no toast ever comes onto Scan', () => {
+    expect(closer(342, 844).closer).toBe(0);
+    expect(toastCloser(20, 72, 12)).toBe(12);
   });
 });
 

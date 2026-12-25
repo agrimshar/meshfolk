@@ -1,6 +1,7 @@
 import { useCallback, useImperativeHandle, useRef, type ReactElement, type ReactNode, type Ref } from 'react';
 import { FlatList, type ListRenderItemInfo } from 'react-native';
 
+import { dragDismiss } from '@/components';
 import { useTheme } from '@/theme';
 
 import type { ThreadRowVM } from './thread';
@@ -65,7 +66,7 @@ export function MessageList({ rows, renderRow, top, bottom, onNearTop, room, onA
         paddingBottom: theme.space[1],
       }}
       style={{ flex: 1 }}
-      keyboardDismissMode="on-drag"
+      keyboardDismissMode={dragDismiss}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     />

@@ -20,14 +20,16 @@ export function PickScreen() {
   const m = usePick(id);
   const [trayHeight, setTrayHeight] = useState(0);
   const nobody = m.status === 'ready' && m.sections.length === 0 && !m.query.trim() && !m.tray;
+  const list = m.status === 'ready' && !nobody;
+  const ask = m.ask ? (
+    <Text variant="body" color="onSurfaceVariant" numberOfLines={3} style={{ marginTop: space[3], marginHorizontal: space[2] }}>
+      {m.ask}
+    </Text>
+  ) : null;
   return (
     <Screen top={56} padX={16} keyboard>
       <ScreenHeader kind="back-title" title={m.title || m.copy.fallbackTitle} titleVariant="screenTitle" backLabel={m.copy.back} onBack={m.back} />
-      {m.ask && m.status !== 'gone' ? (
-        <Text variant="body" color="onSurfaceVariant" numberOfLines={3} style={{ marginTop: space[3], marginHorizontal: space[2] }}>
-          {m.ask}
-        </Text>
-      ) : null}
+      {list || m.status === 'gone' ? null : ask}
       {m.status === 'loading' ? <ScreenState state="loading" foot="none" /> : null}
       {m.status === 'error' ? <ScreenState state="error" message={m.error} onRetry={m.retry} foot="none" /> : null}
       {m.status === 'gone' ? <ScreenState state="unavailable" message={m.copy.gone} onBack={m.back} foot="none" /> : null}
@@ -40,8 +42,9 @@ export function PickScreen() {
           bottomPadding={space[14]}
         />
       ) : null}
-      {m.status === 'ready' && !nobody ? (
+      {list ? (
         <PeoplePicker
+          lead={ask}
           sections={m.sections}
           query={m.query}
           setQuery={m.setQuery}

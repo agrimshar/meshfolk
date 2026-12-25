@@ -1,5 +1,5 @@
 import { Children, type ReactNode } from 'react';
-import { Platform, Text as RNText, type TextProps as RNTextProps } from 'react-native';
+import { Platform, StyleSheet, Text as RNText, type TextProps as RNTextProps } from 'react-native';
 
 import { useTheme, type ColorToken, type TextVariant } from '@/theme';
 
@@ -41,6 +41,20 @@ const tabularStyle: RNTextProps['style'] = { fontVariant: ['tabular-nums'] };
  */
 const tabularLine = { ...tabularStyle, wordSpacing: '-0.0975em' } as RNTextProps['style'];
 
+/**
+ * Web: text that takes the room its row gives it (`flex`, `flexShrink`) breaks a word that is longer than
+ * that room, as it does on a phone. A browser keeps such a box as wide as its longest word: a name of
+ * forty letters without a space ran out of its row, under the edge of the screen.
+ */
+const breaksLongWords = { minWidth: 0 } as const;
+const takesRoomGiven = (style: RNTextProps['style']) => {
+  const { flex, flexShrink } = StyleSheet.flatten(style) ?? {};
+  return Boolean(flex || flexShrink);
+};
+
+/** Web: a header that names no level (`heading()` does) is the title. A heading role without one counts as level 2. */
+const titleLevel = { 'aria-level': 1 } as object;
+
 /** iOS and Android read nested text as one line. Only the digits: the tabular set also widens spaces and commas. */
 function tabularDigits(children: ReactNode): ReactNode {
   const parts = Children.toArray(children);
@@ -78,12 +92,14 @@ export function Text({ variant = 'body', color = 'onSurface', align, tabular = f
   return (
     <RNText
       maxFontSizeMultiplier={theme.fontScaleCaps[variant]}
+      {...(web && rest.accessibilityRole === 'header' ? titleLevel : null)}
       {...rest}
       style={[
         theme.type[variant],
         { color: theme.colors[color] },
         align ? { textAlign: align } : null,
         tabular && web ? tabularLine : null,
+        web && takesRoomGiven(style) ? breaksLongWords : null,
         style,
       ]}
     >

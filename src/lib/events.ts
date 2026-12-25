@@ -16,10 +16,10 @@ export type ConnectedEvent = {
 
 /**
  * A `connected` notification replayed by catch-up (src/lib/realtime/) still opens the popup if
- * it is this recent; src/features/meet/connected.ts ignores a second one for the same person
- * inside the same window.
+ * it is this recent: the line in a full room can be gone for minutes, and both phones celebrate.
+ * src/features/meet/connected.ts ignores a second one for the same person inside the same window.
  */
-export const CONNECTED_REPLAY_MS = 2 * 60 * 1000;
+export const CONNECTED_REPLAY_MS = 10 * 60 * 1000;
 
 type Listener<T> = (event: T) => void;
 

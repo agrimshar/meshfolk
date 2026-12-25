@@ -498,14 +498,25 @@ if (runs('app')) {
     // The decoder is the one script a page does not load by itself (webBarcodeDetector.ts).
     let asked = 0;
     await scanner.route(/\/_expo\/static\/js\/web\/(?!entry-|__expo)[^/]+\.js$/, (route) => (++asked === 1 ? route.abort() : route.continue()));
+    // Nor is its WebAssembly file, and that one is large.
+    let files = 0;
+    await scanner.route('**/scan/zxing_reader.wasm', (route) => (++files === 1 ? route.abort() : route.continue()));
     await visit(scanner, '/meet/scan');
     await scanner.getByText("You're connected with Priya", { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 25000 });
     await sleep(800);
     await R.shot(scanner, 'scan');
-    expect(asked > 1, `the decoder was asked for ${asked} times`);
+    expect(asked > 1 && files > 1, `the decoder was asked for ${asked} times, its file ${files} times`);
     writeY4m(camera, null);
     await scanner.context().close();
     await owner.context().close();
+  });
+
+  await R.check('app: Meet has the decoder before the first scan, so Scan reads a code although the line went', async () => {
+    const scanner = await open({ storageState: agrim.storageState, permissions: ['camera'] });
+    const file = scanner.waitForResponse((r) => r.url().endsWith('/scan/zxing_reader.wasm'), { timeout: 15000 });
+    await visit(scanner, '/meet');
+    expect((await file).ok(), 'no file');
+    await scanner.context().close();
   });
 
   await R.check('app: a screen opened for the first time offline is there, and so is the way back', async () => {

@@ -13,9 +13,11 @@ import {
   isShortSearch,
   mergeSearch,
   networkCopy,
+  restBeforeSearch,
   searchSpoken,
   searchVM,
   tagsToAdd,
+  typingGap,
   whyTags,
 } from './model';
 
@@ -152,6 +154,37 @@ describe('what is searched', () => {
     expect(tagsToAdd(['fundraising', 'pitching'], ['fundraising'])).toEqual(['fundraising', 'pitching']);
     expect(tagsToAdd(['fundraising'], ['fundraising', 'startups'])).toEqual([]);
     expect(tagsToAdd([], [])).toEqual([]);
+  });
+});
+
+describe('how long typing rests before a search', () => {
+  /** How many times typing rested long enough while these gaps passed, and once more at the end. */
+  const searches = (gaps: readonly number[], least: number) => {
+    let gap = 0;
+    let count = 0;
+    for (const since of gaps) {
+      if (gap > 0 && since > restBeforeSearch(gap, least)) count += 1;
+      gap = typingGap(gap, since);
+    }
+    return count + 1;
+  };
+
+  it('is the shortest one for whoever types at an ordinary speed', () => {
+    const gap = [140, 180, 120, 200, 160].reduce(typingGap, 0);
+    expect(restBeforeSearch(gap, 400)).toBe(400);
+    expect(restBeforeSearch(0, 400)).toBe(400);
+  });
+
+  it('follows a slow typist: a sentence is a search or two, not one for each letter', () => {
+    const slow = Array.from({ length: 22 }, (_, i) => 450 + [-90, 40, 120, -60, 0][i % 5]!);
+    expect(slow.filter((since) => since > 400).length).toBeGreaterThan(10); // each was a search with a fixed rest
+    expect(searches(slow, 400)).toBe(1);
+  });
+
+  it('never makes anybody wait longer than 1.2 seconds, and a pause to think is no typing speed', () => {
+    expect(restBeforeSearch(1_400, 400)).toBe(1_200);
+    expect(typingGap(160, 20_000)).toBe(160);
+    expect(typingGap(0, 1_800_000_000_000)).toBe(0); // the first letter of all
   });
 });
 

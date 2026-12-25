@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { ScrollView, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { Button, icons, Screen, Text, useToast } from '@/components';
+import { Button, icons, Screen, Text, useToast, useToastFloor } from '@/components';
 import { useTourScroller, useTourTarget } from '@/features/tour/targets';
 import { useTheme } from '@/theme';
 
@@ -13,6 +13,7 @@ import { LiveCode } from './LiveCode';
 import { BumpSignPopup } from './popups/BumpSignPopup';
 import { MEET_GAP } from './meetLayout';
 import { useMeetLayout } from './useMeetLayout';
+import { readyToScan } from './webCamera';
 
 /**
  * Meet tab (05 first run, 15, 54). Route: app/(tabs)/meet/index.tsx.
@@ -25,7 +26,8 @@ import { useMeetLayout } from './useMeetLayout';
  *
  * Who I meet comes up over any screen, not only this one: MeetPopups. Only two quiet toasts about my
  * code show here: "Scanned. Give them a moment." when a phone camera opened it, and "Already
- * connected with Sam." on the second scan of one day.
+ * connected with Sam." on the second scan of one day. A toast stands over Scan, as Scan stands over the
+ * tab bar.
  *
  * Bump (useBump) stands beside Scan where a phone can feel one, with one line over both. On impact
  * the content squashes (0.97 back to 1) under the shockwave (BumpImpact), two faces circle on the
@@ -45,6 +47,7 @@ export function MeetScreen() {
   const { note, noteShown } = m;
   const bump = useBump();
   const fit = useMeetLayout({ subtitle: m.subtitle !== null, foot: theme.space[14] + (bump.available ? BUMP_LINE : 0) });
+  useToastFloor(fit.floor);
   const squashStyle = useBumpSquashStyle(bump.impact);
 
   useEffect(() => {
@@ -52,6 +55,12 @@ export function MeetScreen() {
     toast.show(note);
     noteShown();
   }, [note, noteShown, toast]);
+
+  // After my own code, which is the first thing the line has to bring.
+  const shows = m.code.link !== null;
+  useEffect(() => {
+    if (shows) readyToScan();
+  }, [shows]);
 
   const openScan = () => {
     bump.clear();

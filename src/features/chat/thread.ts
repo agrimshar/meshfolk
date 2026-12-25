@@ -13,7 +13,8 @@ import { chatCopy, memberHref, orderedOthers, viewProfileLabel } from './model';
 
 /** "12:41 PM", or "Nov 20" on an older day. */
 function readStamp(readAt: string, now: Date): string {
-  return calendarDaysAgo(readAt, now) <= 0 ? clockLabel(readAt) : shortDate(readAt, now);
+  const days = calendarDaysAgo(readAt, now);
+  return days <= 0 ? clockLabel(readAt) : days === 1 ? 'yesterday' : shortDate(readAt, now);
 }
 
 /**

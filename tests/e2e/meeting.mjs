@@ -13,11 +13,12 @@
 //       celebrates on both phones, and the page behind has moved on. A code that is over ends on "You're in.", never on an error,
 //       and the way to the scanner and back keeps "Now let them scan your code.": no form before the first person.
 //       Sign-out forgets the code. A second person of the owner's queues behind the first.
-//       In a small window both ways in are in view. A code from a slow phone, 100 seconds old, still asks;
+//       On a small phone the toast leaves my next code readable. In a small window both ways in are in view. A code from a slow phone, 100 seconds old, still asks;
 //       a question can be reported, and the other side learns nothing.
 // bump  Both phones show the same picture and number; two yeses connect; "Different", or X after my
 //       own yes, ends it on both. A line about them is kept by "Say hello" and by X, and only Cancel throws it away.
-// scan  Two people in a row with the camera open. Another app's code is named as that. No camera: words that are true in a browser. Then the same
+// scan  Two people in a row with the camera open. A lost answer never reads as an expired code, and a
+//       reload repeats no popup. Another app's code is named as that. No camera: words that are true in a browser. Then the same
 //       person days later: "Good to see you again" with the day, on both phones.
 // meet  Scan ends above the tab bar and the code does not move at 320x568, 375x667 and 390x844, with
 //       and without Bump. At 200% text the whole code is above the tab bar, and Scan can be reached.
@@ -155,8 +156,26 @@ if (part('link')) {
     const other = await stranger('Kit');
     await other.goto(`/c/${first.token}`, { ready: () => other.seen('You scanned a meshfolk code.') });
     expect(await sam.waitSeen('Scanned. Give them a moment.'), 'the owner is not told that it worked');
+    await sleep(400);
+    const said = await sam.page.getByText('Scanned. Give them a moment.').filter({ visible: true }).last().boundingBox();
+    const scan = await sam.button('Scan').boundingBox();
+    expect(said && scan && said.y + said.height < scan.y, `the toast (to ${said?.y + said?.height}) lies on Scan (from ${scan?.y})`);
     const changed = await waitFor(async () => (await readLiveCode(sam, { minLeft: 0 })).token !== first.token, { timeout: 12000, step: 500 });
     expect(changed, 'still the used code');
+    // On a small phone the toast has little room between the code and Scan, and the next person may scan now.
+    const quiet = () => waitFor(async () => !(await sam.seen('Scanned. Give them a moment.')), { timeout: 8000 });
+    for (const [width, height] of [[320, 568], [375, 667]]) {
+      expect(await quiet(), 'the toast stays');
+      await sam.page.setViewportSize({ width, height });
+      const one = await readLiveCode(sam, { minLeft: 20 });
+      await other.goto(`/c/${one.token}`, { ready: () => other.seen('You scanned a meshfolk code.') });
+      expect(await sam.waitSeen('Scanned. Give them a moment.'), `${width}x${height}: no toast`);
+      const next = await readLiveCode(sam, { minLeft: 0 }).catch(() => null);
+      expect(await sam.seen('Scanned. Give them a moment.'), `${width}x${height}: the toast was gone already`);
+      expect(next, `${width}x${height}: the toast lies on my code, so no camera reads it`);
+      await R.shot(sam.page, `scanned-${width}`);
+    }
+    await sam.page.setViewportSize({ width: 390, height: 844 });
   });
 
   await R.check('link: an account, a name, a reload, and "Connect" asks', async () => {
@@ -406,6 +425,50 @@ if (part('scan')) {
     await agrim.page.goBack();
     expect(await waitFor(() => agrim.path() === '/meet/scan' && videoOn(agrim), { timeout: 15000 }), `no camera back at ${agrim.path()}`);
     expect(await agrim.waitSeen('Point at their code.'), 'not ready for the next one');
+  });
+
+  await R.check('scan: the code connected us and the answer got lost: Connected comes up, never "expired"', async () => {
+    const ivy = await made('Ivy', 2);
+    await show(ivy);
+    // The server hears the call; the phone hears nothing back.
+    await agrim.page.route('**/rpc/redeem_qr_token', async (route) => {
+      await route.fetch();
+      await sleep(1500);
+      await route.abort();
+    });
+    await agrim.goto('/meet/scan', { ready: () => videoOn(agrim) });
+    await card("You're connected with Ivy");
+    await sleep(2500);
+    await R.shot(agrim.page, 'answer-lost');
+    const open = await agrim.page.getByRole('dialog').filter({ visible: true }).count();
+    expect(open === 1, `${open} popups are open`);
+    expect(!/offline|expired/i.test(await agrim.bodyText()), 'it says that the code did not work');
+    await agrim.page.unroute('**/rpc/redeem_qr_token');
+    await agrim.closePopups();
+  });
+
+  await R.check('scan: two people scan my code, I close both popups, and a reload brings neither back', async () => {
+    const jo = await made('Jo', 5);
+    await jo.goto('/meet', { ready: () => jo.seen(/^New code in/) });
+    // The line goes right after the news: asking who it is fails once.
+    let failed = false;
+    await jo.page.route('**/rpc/get_profile', (route) => {
+      if (failed) return route.continue();
+      failed = true;
+      return route.abort();
+    });
+    for (const p of [fay, gus]) {
+      const { body } = await p.rpc('redeem_qr_token', { p_token: await tokenOf(jo) });
+      expect(body?.outcome === 'connected', JSON.stringify(body));
+      expect(await jo.waitSeen(`You're connected with ${p.name}`), `no popup for ${p.name}`);
+      expect(await p.waitSeen("You're connected with Jo"), `no popup on the phone of ${p.name}`);
+      await sleep(600);
+      await jo.closePopups();
+      await p.closePopups();
+    }
+    await jo.goto('/meet', { ready: () => jo.seen(/^New code in/) });
+    await sleep(3500);
+    expect((await jo.page.getByRole('dialog').filter({ visible: true }).count()) === 0, `again: ${(await jo.bodyText()).slice(0, 80)}`);
   });
 
   await R.check('scan: the code of another app is named, and the way to my code stays', async () => {

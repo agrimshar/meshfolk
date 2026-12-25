@@ -21,6 +21,8 @@
 //          is only one connection.
 // people   Started from People, with the keyboard alone: focus follows every step, words that only the
 //          server refuses come back to their line, and it ends on People.
+// find     On a small phone, also with 200% text: a scroll moves the list of people, and the field over it
+//          takes a whole name after that (it lost the focus at the first letter).
 // look     Screenshots at 390x844 and 320x568, light and dark, and with 200% text; nothing may stick
 //          out sideways.
 //
@@ -404,6 +406,46 @@ await R.check('both: a request comes first, the offer opens under it, one filled
   await him.close();
   const [request] = (await call(env, as.agrim, 'get_inbox')).filter((r) => r.status === 'needs_answer');
   await call(env, as.agrim, 'pass_on_request', { p_request: request.id });
+});
+
+await R.check('find: a small phone, also with 200% text: the list moves, and the field takes a whole name', async () => {
+  const state = await agrim.ctx.storageState();
+  for (const scale of [1, 2]) {
+    const ctx = await browser.newContext({ storageState: state, viewport: { width: 320, height: 568 }, reducedMotion: 'reduce' });
+    if (scale !== 1) await ctx.addInitScript((s) => document.addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = `${16 * s}px`)), scale);
+    const p = await ctx.newPage();
+    for (const [name, route, title] of [
+      ['introduce', '/introduce', 'Who do you want to introduce?'],
+      ['ask', '/ask', 'Who could help?'],
+      ['people', '/network/people', 'People'],
+    ]) {
+      const at = `${name} at ${scale * 100}%`;
+      await p.goto(base + route, { waitUntil: 'domcontentloaded', timeout: 90000 });
+      await p.getByText(title, { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 40000 });
+      const field = p.getByRole('textbox').filter({ visible: true }).first();
+      await field.waitFor({ timeout: 20000 });
+      await sleep(900);
+      const popup = p.getByRole('dialog').getByRole('button', { name: 'Close', exact: true });
+      if (await popup.count()) await popup.click();
+      await R.shot(p, `find-${name}-${scale * 100}`);
+      // Where the list is longer than its window; a window of no height is the worst case of that.
+      const list = () => p.evaluate(() => [...document.querySelectorAll('div')].filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 4).map((e) => e.scrollTop));
+      await p.mouse.move(150, 300);
+      // Again until it moves: a new window beside busy ones may drop the first one.
+      const scroll = async () => {
+        await p.mouse.wheel(0, 600);
+        await sleep(300);
+        return (await list()).every((top) => top > 0);
+      };
+      expect(await waitFor(scroll, { timeout: 4000 }), `${at}: a scroll over the page does not move the list`);
+      await field.click();
+      await p.keyboard.type('kai', { delay: 60 });
+      await sleep(500);
+      const now = await field.evaluate((e) => ({ value: e.value, focused: e === document.activeElement }));
+      expect(now.value === 'kai' && now.focused, `${at}: the field has "${now.value}"${now.focused ? '' : ' and lost the focus'}`);
+    }
+    await ctx.close();
+  }
 });
 
 await R.check('look: both sizes, both schemes, 200% text, the longest name', async () => {

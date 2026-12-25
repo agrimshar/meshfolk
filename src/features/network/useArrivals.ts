@@ -1,19 +1,17 @@
 // Who takes a place on the map in front of me: somebody I met since I last saw it. Each comes once
 // on this phone; who has been seen is kept here and cleared at sign-out.
-import { useIsFocused } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { useToast } from '@/components';
 import { useAnyPopupOpen } from '@/components/openPopups';
+import { useActiveFocus } from '@/features/meet/useActiveFocus';
 import { createStore, useStore } from '@/lib/store';
 import { durations } from '@/theme/motion';
 
-import { metLine, newcomers } from './mapModel';
+import { haveCome, metLine, newcomers } from './mapModel';
 import { useNetworkQuery } from './queries';
 
 const seenStore = createStore<string[]>([], { persistKey: 'places-taken' });
-/** Only people of the last day can be new, so older ones need not be remembered. */
-const REMEMBERED = 60;
 
 let coming = false;
 let quietFrom = 0;
@@ -47,8 +45,10 @@ export function useArrivals(covered: boolean): Arrivals {
     };
   }, []);
   const popup = useAnyPopupOpen();
-  const inFront = useIsFocused();
-  const fresh = useMemo(() => newcomers(contacts ?? [], seen, dataUpdatedAt), [contacts, seen, dataUpdatedAt]);
+  const { active: inFront, since } = useActiveFocus();
+  // A list that has not changed is not read again, so its own time may be days old.
+  const now = Math.max(since, dataUpdatedAt);
+  const fresh = useMemo(() => newcomers(contacts ?? [], seen, now), [contacts, seen, now]);
 
   // Once they come they come: what covers the map meanwhile does not take them away again.
   const [arriving, setArriving] = useState<readonly string[]>([]);
@@ -69,9 +69,9 @@ export function useArrivals(covered: boolean): Arrivals {
       quietFrom = Date.now() + durations.toast + durations.standard;
       toast.show(metLine(came, new Date()));
     }
-    seenStore.set((ids) => [...arriving, ...ids.filter((id) => !arriving.includes(id))].slice(0, REMEMBERED));
+    seenStore.set((ids) => haveCome(contacts ?? [], [...arriving, ...ids], now));
     setArriving([]);
-  }, [arriving, fresh, toast]);
+  }, [arriving, contacts, fresh, now, toast]);
   const first = waiting.size > 0 && (contacts ?? []).every((c) => waiting.has(c.id));
   return { read, waiting, first, arriving, onArrived };
 }

@@ -1,4 +1,5 @@
 import type { LucideIcon } from 'lucide-react-native';
+import { Platform } from 'react-native';
 
 import { useTheme, type ColorToken } from '@/theme';
 
@@ -29,8 +30,11 @@ export function Icon({ icon: LucideComponent, size = 'md', color = 'onSurface' }
       strokeWidth={theme.icon.strokeWidth}
       style={fixed}
       {...decorativeSvg}
+      {...lineIcon}
     />
   );
 }
 
 const fixed = { flexShrink: 0 } as const;
+/** High contrast draws it in the system's own colour (src/theme/web.ts): the fill it was light on is gone. */
+const lineIcon: object = Platform.OS === 'web' ? { 'data-icon': 'line' } : {};

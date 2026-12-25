@@ -9,7 +9,11 @@ const WORDS_PAD = 12;
 const ROW_MIN = 56;
 
 /** The least the map keeps for you and the place of the first person; the words under it scroll before that. */
-export const FIRST_MAP = 176;
+const FIRST_MAP = 176;
+/** A phone on its side: the place stands beside you, and "Show my code" over the tab bar. */
+const FIRST_MAP_LOW = { under: 480, map: 112 } as const;
+
+export const firstMap = (height: number): number => (height < FIRST_MAP_LOW.under ? FIRST_MAP_LOW.map : FIRST_MAP);
 
 export type HomeInput = {
   /** Of the screen. */

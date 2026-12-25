@@ -14,10 +14,10 @@ import { CODE_BELOW, peeker } from './meetLayout';
 /**
  * My live code on Meet, `size` wide (meetLayout.ts), with a monster looking over its edge.
  *
- * - The code: <QRFrame>, while there is one. The same room is held while the next one loads
- *   (useMyCode drops a code one second before it ends and when it is used, so `link` is null
- *   between codes). When none could be made, an empty frame says why and what happens next; at
- *   large text it grows with its words.
+ * - The code: <QRFrame>, while there is one. Its plate stands empty while the first or the next one
+ *   loads (useMyCode drops a code one second before it ends and when it is used, so `link` is null
+ *   between codes): the monster always has an edge to look over, and nothing blinks. When none could
+ *   be made, a dashed frame says why and what happens next; at large text it grows with its words.
  * - The monster ducks when a code goes and comes up with the next one: the one thing that moves on
  *   this screen, once a minute or when somebody used my code. With Reduce Motion it stays put.
  *   `peeker` false (a short window): no monster, so that the code is larger.
@@ -66,16 +66,17 @@ export function LiveCode({ code, size, peeker: peeks = true, over }: { code: MyC
   );
 }
 
-/** No code to show: its frame, dashed and empty, with the reason. A new one comes by itself. */
+/** No code to show: its empty plate, or a dashed frame with the reason. A new one comes by itself. */
 function NoCode({ reason, icon }: { reason: string | null; icon: LucideIcon | null }) {
   const theme = useTheme();
   return (
     <View
       style={[
         { flex: 1, alignItems: 'center', justifyContent: 'center', padding: theme.space[4], gap: theme.space[3] },
+        { borderRadius: theme.radius.lg, borderWidth: theme.stroke.selected },
         reason
-          ? { borderRadius: theme.radius.lg, borderWidth: theme.stroke.selected, borderStyle: 'dashed', borderColor: theme.colors.controlOutline }
-          : null,
+          ? { borderStyle: 'dashed', borderColor: theme.colors.controlOutline }
+          : { borderColor: theme.colors.onSurface, backgroundColor: theme.colors.plate },
       ]}
     >
       {reason && icon ? <Icon icon={icon} color="onSurfaceVariant" /> : null}

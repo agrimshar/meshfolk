@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
 import { View } from 'react-native';
 
-import { Avatar, Card, CoveredFace, PersonRow, SectionLabel, useTitleFocus, type TitleFocus } from '@/components';
+import { Card, CoveredFace, PersonRow, SectionLabel, useTitleFocus, type TitleFocus } from '@/components';
 import { useTheme } from '@/theme';
 
 import { sentences } from '../inbox/model';
+import { RequestRow } from '../inbox/RequestRow';
 import { OfferCard } from './OfferCard';
 import type { OfferVM } from './offerModel';
 import { offerCopy } from './offerModel';
@@ -47,16 +48,16 @@ export function OffersToAnswer({ after, scrollTo }: { after: boolean; scrollTo: 
           {m.rows.length > 0 ? (
             <Card padding="rows" style={{ marginTop: m.card ? space[2] : 0 }}>
               {m.rows.map((offer, index) => (
-                <PersonRow
+                <RequestRow
                   key={offer.id}
                   first={index === 0}
-                  leading={<Avatar face={offer.introducer.face} />}
+                  face={offer.introducer.face}
                   title={offer.title}
                   // Two from the same person differ only in the words.
-                  subtitle={offer.note}
-                  trailing="chevron"
+                  ask={offer.note}
+                  line={offer.answerBy}
                   accessibilityLabel={sentences([offer.title, offer.note, offer.answerBy ?? ''])}
-                  onPress={() => {
+                  onOpen={() => {
                     justOpened.current = true;
                     setOpenedId(offer.id);
                     m.openRow(offer.id);

@@ -17,6 +17,7 @@ export * from './CountdownRing';
 export * from './CoveredFace';
 export * from './DateDivider';
 export * from './decorative';
+export * from './dragDismiss';
 export * from './Dot';
 export * from './EditCard';
 export * from './EmptyState';

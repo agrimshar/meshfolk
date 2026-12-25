@@ -5,6 +5,7 @@ import {
   Avatar,
   Button,
   Card,
+  dragDismiss,
   EmptyState,
   IconCaption,
   icons,
@@ -85,7 +86,7 @@ export function SearchResults({
   }
 
   return (
-    <TabScrollView keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets>
+    <TabScrollView keyboardDismissMode={dragDismiss} automaticallyAdjustKeyboardInsets>
       {direct.length > 0 ? <MyPeople search={search} /> : null}
       {chips}
       {through.length > 0 ? (

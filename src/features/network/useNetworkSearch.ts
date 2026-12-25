@@ -2,12 +2,12 @@
 //
 // First my own people, found on this phone as I type (names, tags, my lines). Then two answers from
 // the server, each asked for once typing rests: the words themselves after 400 ms (two letters after
-// 700, one never), and after 700 ms AI, for someone who said yes to it, names tags that fit the ask;
+// 700, one never; longer for someone who types slowly, restBeforeSearch), and after 700 ms AI, for someone who said yes to it, names tags that fit the ask;
 // if any is new, a second search adds its people without moving a row that is on screen. Return, or
 // an example, searches at once. A search that nobody waits for any more is dropped on its way, and
 // none is kept on the device (src/lib/contract/cached.ts).
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
 import { useToast } from '@/components';
 import { useSession } from '@/features/auth/session';
@@ -36,9 +36,11 @@ import {
   isSearch,
   mergeSearch,
   networkCopy,
+  restBeforeSearch,
   searchSpoken,
   searchVM,
   tagsToAdd,
+  typingGap,
   type ThroughRowVM,
 } from './model';
 import { findMine, type PersonRowVM } from './people';
@@ -130,10 +132,12 @@ export function useNetworkSearch(): NetworkSearchModel {
   const [expanded, setExpanded] = useState(false);
   /** The words that Return or an example sent; nothing once the text is another. */
   const [sent, setSent] = useState('');
+  const [gap, setGap] = useState(0);
+  const changedAt = useRef(0);
   const trimmed = tidy(text);
   const now = sent === trimmed && canSearch(trimmed);
-  const quick = useDebounced(trimmed, SEARCH_AFTER_MS);
-  const slow = useDebounced(trimmed, SLOW_MS);
+  const quick = useDebounced(trimmed, restBeforeSearch(gap, SEARCH_AFTER_MS));
+  const slow = useDebounced(trimmed, restBeforeSearch(gap, SLOW_MS));
   const searched = now ? trimmed : isSearch(quick) ? quick : canSearch(slow) ? slow : '';
   const aiText = now ? trimmed : slow;
   const chat = useOpenDirectChat();
@@ -218,6 +222,9 @@ export function useNetworkSearch(): NetworkSearchModel {
 
   const change = (value: string) => {
     chat.clearError();
+    const at = Date.now();
+    setGap(typingGap(gap, at - changedAt.current));
+    changedAt.current = at;
     setTextState(askInput(value));
     setSent('');
   };

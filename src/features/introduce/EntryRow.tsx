@@ -12,7 +12,7 @@ export function EntryRow({ label, onPress, face = 'md' }: { label: string; onPre
   const { layout, space } = useTheme();
   const largeText = useFontScale() >= layout.largeText;
   return (
-    <Touchable feedback="row" onPress={onPress} style={{ flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: space[14], paddingVertical: space[2] }}>
+    <Touchable feedback="row" onPress={onPress} style={{ flexDirection: 'row', alignItems: 'center', gap: largeText ? space[2] : space[3], minHeight: space[14], paddingVertical: space[2] }}>
       <View style={{ width: largeText ? undefined : avatarSizes[face], alignItems: 'center' }}>
         <Icon icon={icons.introduce} />
       </View>

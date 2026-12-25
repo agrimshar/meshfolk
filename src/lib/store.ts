@@ -18,7 +18,8 @@ const PREFIX = 'meshfolk-local:';
 export type Store<T> = {
   get: () => T;
   set: (next: T | ((current: T) => T)) => void;
-  reset: () => void;
+  /** Resolves once the saved value is gone from the device too. */
+  reset: () => Promise<void>;
   subscribe: (listener: () => void) => () => void;
   /** Resolves once a persisted value has been read back (immediately without persistKey). */
   ready: Promise<void>;
@@ -34,29 +35,33 @@ export function createStore<T>(initial: T, options: { persistKey?: string } = {}
   let value = initial;
   const listeners = new Set<() => void>();
   const emit = () => listeners.forEach((l) => l());
-  let touched = false;
+  /** Replaced before the saved value was read, or read: what is saved no longer counts. */
+  let settled = false;
+  /** Changes made before the saved value was read. They are made again to that one. */
+  let early: ((current: T) => T)[] = [];
 
   const key = options.persistKey ? PREFIX + options.persistKey : null;
   const slot: Slot = createSlot(key ? storage : null, key ?? '');
   if (key) loaded.add(key);
   /** In the order they were asked for. The text is made now: the value may move on. */
-  const save = (text: string | null) => {
-    if (key) void clearing.then(() => slot.write(() => text)).catch(() => undefined);
-  };
+  const save = (text: string | null) => (key ? clearing.then(() => slot.write(() => text)).catch(() => undefined) : Promise.resolve());
 
   const store: Store<T> = {
     get: () => value,
     set(next) {
-      touched = true;
-      value = typeof next === 'function' ? (next as (c: T) => T)(value) : next;
-      save(JSON.stringify(value));
+      const change = typeof next === 'function' ? (next as (c: T) => T) : null;
+      if (!change) settled = true;
+      else if (!settled) early.push(change);
+      value = change ? change(value) : (next as T);
+      void save(JSON.stringify(value));
       emit();
     },
     reset() {
-      touched = true;
+      settled = true;
       value = initial;
-      save(null);
+      const gone = save(null);
       emit();
+      return gone;
     },
     subscribe(listener) {
       listeners.add(listener);
@@ -66,11 +71,15 @@ export function createStore<T>(initial: T, options: { persistKey?: string } = {}
       ? clearing
           .then(() => slot.read())
           .then((raw) => {
+            const changes = early;
+            early = [];
             // A set() before the read finished wins over the stored value.
-            if (!raw || touched) return;
-            value = JSON.parse(raw) as T;
+            if (!raw || settled) return;
+            value = changes.reduce((current, change) => change(current), JSON.parse(raw) as T);
+            if (changes.length > 0) void save(JSON.stringify(value));
             emit();
           })
+          .finally(() => (settled = true))
           .catch(() => undefined)
       : Promise.resolve(),
   };
@@ -85,11 +94,12 @@ export function useStore<T>(store: Store<T>): T {
 
 /** Sign out: forget every local draft and pending value, in memory at once and then on this device. */
 export function clearLocalStores(): Promise<void> {
-  for (const store of registry) store.reset();
+  const own = registry.map((store) => store.reset());
   const mine = new Set(loaded);
   clearing = (async () => {
     const keys = (await storage?.getAllKeys()) ?? [];
     await Promise.all(keys.filter((key) => key.startsWith(PREFIX) && !mine.has(key)).map((key) => storage?.removeItem(key)));
+    await Promise.all(own);
   })().catch(() => undefined);
   return clearing;
 }

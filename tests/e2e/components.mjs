@@ -5,9 +5,11 @@
 // keys: a button that loads keeps the focus and ignores presses; Enter in a field keeps the focus;
 //   one Tab stop and the arrow keys in every radio group and switch; the ring round the search bar
 //   and the composer after Tab, none after a click; what has the focus is clear of the tab bar; a line
-//   for a screen reader goes into the page once; the chosen option differs in forced colours.
+//   for a screen reader goes into the page once; in forced colours the chosen option differs and the
+//   icons can be seen.
 // text: at 200% on 320 and 390 the links of Sign in stay in the window, nothing is wider than its
-//   popup, a label too long for its half stacks the switch, and a step shows its whole title.
+//   popup, a label too long for its half stacks the switch, and a step shows its whole title. A name
+//   of forty letters breaks inside its row.
 // popup: a tall menu says that more follows until its end is reached; the page behind stays dark
 //   while one popup takes the place of another, with Reduce Motion too; the focus lands inside.
 // move: the beads of a timeline stay on their lines as days come and go; a row that joins a list
@@ -166,6 +168,19 @@ async function keys() {
   check('forced colours: the chosen option has a thicker edge', edges[0] > edges[1] && edges[1] > 0, edges.join(', '));
   await p.shot('forced-colours');
   await p.done();
+
+  // Send is a light arrow on a fill that high contrast takes away: it was an empty circle.
+  p = await gallery('Composer', { forced: true });
+  const send = await p.getByRole('button', { name: 'Send' }).first().evaluate((e) => {
+    const line = e.querySelector('svg path, svg line, svg polygon');
+    const page = document.createElement('i');
+    page.style.color = 'ButtonText';
+    document.body.append(page);
+    return { icon: getComputedStyle(line).stroke, words: getComputedStyle(page).color };
+  });
+  check("forced colours: an icon has the colour of the system's words", send.icon === send.words, JSON.stringify(send));
+  await p.shot('forced-colours-send');
+  await p.done();
 }
 
 async function text() {
@@ -206,6 +221,19 @@ async function text() {
     const short = await p.evaluate(() => [...document.querySelectorAll('[role=group] div')].filter((e) => e.children.length === 0 && e.textContent && e.scrollHeight > e.clientHeight + 2).map((e) => e.textContent));
     check(`${w} at 200%: a step shows its title`, short.length === 0, short.join('; '));
     await p.shot(`step-${w}`);
+    await p.done();
+  }
+
+  for (const section of ['MenuItem', 'CheckRow']) {
+    const p = await gallery(section, { w: 320 });
+    const row = await p.getByRole(section === 'MenuItem' ? 'button' : 'checkbox', { name: /Wolfe/ }).evaluate((e) => {
+      const words = [...e.querySelectorAll('*')].find((n) => n.children.length === 0 && n.textContent.includes('Wolfe'));
+      const range = document.createRange();
+      range.selectNodeContents(words);
+      return { words: Math.round(range.getBoundingClientRect().right), row: Math.round(e.getBoundingClientRect().right) };
+    });
+    check(`320: a name of forty letters breaks inside its ${section}`, row.words <= row.row && row.row <= 320, JSON.stringify(row));
+    await p.shot(`long-name-${section}`);
     await p.done();
   }
 

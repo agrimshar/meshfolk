@@ -69,17 +69,19 @@ export function PersonPage({ m }: { m: PersonPageModel }) {
   // Back and More (48), then the face in its ring, 4px down.
   const tearY = frame.top(56) + space[12] + space[1] + RING + avatarSizes.hero * TEAR_AT;
   const header = <Header m={m} />;
+  const failed = m.status === 'unavailable' || m.status === 'error' ? m.status : null;
 
   return (
     <Screen top={56}>
       {m.person ? (
         <Sheet m={m} person={m.person} tearY={tearY} header={header} />
       ) : (
+        // The band belongs to a face: without one the drawing stands on the paper, as on every other page.
         <>
-          <PaperBand tearY={tearY} />
+          {failed ? null : <PaperBand tearY={tearY} />}
           {header}
-          {m.status === 'unavailable' || m.status === 'error' ? (
-            <ScreenState state={m.status} message={m.error} onRetry={m.status === 'error' ? m.retry : undefined} onBack={m.back} foot="none" />
+          {failed ? (
+            <ScreenState state={failed} message={m.error} onRetry={failed === 'error' ? m.retry : undefined} onBack={m.back} foot="none" />
           ) : (
             <ScreenState state="loading" shape="profile" foot="none" />
           )}

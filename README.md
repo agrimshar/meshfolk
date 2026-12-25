@@ -235,7 +235,7 @@ Everything about releasing version 2.0.0 that only the owner can do, in the orde
 - `Permissions-Policy`: the camera and the microphone for our own pages, and nothing else.
 - `X-Content-Type-Options: nosniff`.
 
-One bundle, because Expo Router otherwise splits the web by route (`asyncRoutes`): a screen opened for the first time offline, or from a tab older than the last deploy, then asked for a file it could not get, and the whole app gave way to an error page. It costs 12% on the first visit (1,106 kB instead of 988 kB gzipped, measured on 2026-12-24).
+One bundle, because Expo Router otherwise splits the web by route (`asyncRoutes`): a screen opened for the first time offline, or from a tab older than the last deploy, then asked for a file it could not get, and the whole app gave way to an error page. It costs 11% on the first visit (1,211 kB instead of 1,091 kB gzipped, measured on 2026-12-25).
 
 Each exported page holds two things for the time before the bundle runs, in `src/shell/`: `LoadingSign` appears when a start takes more than a second, and `PlainPage` is what a reader without JavaScript gets, the full text of the legal and help pages and one honest line on every other page. An exported picture needs a file without `@2x` in its name: the exporter asks for that one (`assets/paper/grain.png` is the same file as `grain@2x.png`).
 

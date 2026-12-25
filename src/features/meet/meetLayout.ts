@@ -65,3 +65,15 @@ export function meetLayout(i: {
   const besideScan = i.width - MEET_GAP - i.scanWidth;
   return besideScan >= Math.min(i.minCode, largest) ? { code: Math.min(largest, besideScan), scan: 'beside' } : { code: largest, scan: 'under' };
 }
+
+/** From the code down to Scan at the foot: the timer, and half of what is left over. */
+export function roomOverScan(i: { height: number; header: number; foot: number; footBottom: number }, code: number): number {
+  const left = i.height - i.foot - i.footBottom - i.header - CODE_BELOW - peeker(code).above - code;
+  return CODE_BELOW + Math.floor(left / 2);
+}
+
+/**
+ * How far a toast over Scan gives up its `gap`, so that it does not lie on the code: a dark edge at the
+ * code's white margin, and no camera reads it, just when the next person holds up their phone.
+ */
+export const toastCloser = (room: number, toast: number, gap: number): number => Math.min(gap, Math.max(0, toast + gap - room));

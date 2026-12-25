@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { SectionList, useWindowDimensions, View } from 'react-native';
 
-import { Avatar, EmptyState, PersonRow, Screen, ScreenHeader, ScreenState, SearchBar, SectionLabel, SegmentedControl, StatusText, useTabListEdges } from '@/components';
+import { Avatar, dragDismiss, EmptyState, PersonRow, Screen, ScreenHeader, ScreenState, SearchBar, SectionLabel, SegmentedControl, StatusText, useTabListEdges } from '@/components';
 import { IntroductionsEntry } from '@/features/introduce/IntroductionsEntry';
 import { useFontScale, useTheme } from '@/theme';
 
@@ -97,7 +97,7 @@ const People = memo(function People({ sections, sort, searching, noMatch, copy, 
       }
       stickySectionHeadersEnabled={false}
       keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
+      keyboardDismissMode={dragDismiss}
       automaticallyAdjustKeyboardInsets
       showsVerticalScrollIndicator={false}
       {...longList}

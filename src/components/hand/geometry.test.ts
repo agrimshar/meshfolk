@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { hatchedBlob, LOOSE_END, looseEnd, pencilLine, pencilLoop, pencilUnderline, threadThrough, tie, type Point } from './geometry';
+import { hatchedBlob, LOOSE_END, looseEnd, pencilLine, pencilLoop, threadThrough, tie, type Point } from './geometry';
 
 /** The points a path passes or steers by, as [x, y] pairs. */
 const pointsOf = (d: string): Point[] => {
@@ -107,8 +107,8 @@ describe('pencil', () => {
     expect(loop.length).toBeGreaterThan(Math.PI * 1.14 * 38 * 0.9);
   });
 
-  it.each([pencilLine, pencilUnderline])('%o stays in its box', (draw) => {
-    for (const seed of seeds) for (const [x, y] of pointsOf(draw(28, 6, seed))) {
+  it('a short stroke stays in its box', () => {
+    for (const seed of seeds) for (const [x, y] of pointsOf(pencilLine(28, 6, seed))) {
       expect(x).toBeGreaterThanOrEqual(-1);
       expect(x).toBeLessThanOrEqual(29);
       expect(y).toBeGreaterThanOrEqual(0);

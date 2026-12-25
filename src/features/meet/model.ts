@@ -165,8 +165,17 @@ export function isOwnRedeemEcho(
 /** A second bump result for the person last shown inside this window opens nothing (bump handoff). */
 export const BUMP_REPEAT_MS = 5_000;
 
-/** The last Connected popup this device showed. Kept across a reload (src/features/meet/connected.ts). */
+/** A Connected popup this device showed. Kept across a reload (src/features/meet/connected.ts). */
 export type LastConnected = { contactId: string; at: number; closed: boolean };
+
+/**
+ * The popups shown inside windowMs, newest first, with this one added. Only the newest can still be
+ * open: it took the place of the one before it.
+ */
+export function withShown(shown: readonly LastConnected[], next: LastConnected, windowMs: number): LastConnected[] {
+  const before = shown.filter((other) => other.contactId !== next.contactId && next.at - other.at < windowMs);
+  return [next, ...before.map((other) => ({ ...other, closed: true }))];
+}
 
 /**
  * Should this Connected popup open? Both people get a `connected` notification, so the scanner
@@ -174,10 +183,11 @@ export type LastConnected = { contactId: string; at: number; closed: boolean };
  * recent notification after a reload.
  * - The popup already shows this person: no (no second popup, no second haptic).
  * - A scan ('scan', also a redeemed link): yes. It is the answer to what I just did.
- * - A bump ('bump'): as a scan, but not for the person last shown less than BUMP_REPEAT_MS
- *   ago, closed or not (the bump reply and a status poll can both report the same match).
- * - A notification for the person last shown, inside windowMs (CONNECTED_REPLAY_MS): only if
- *   that popup was never closed (the app reloaded while it was open). Else yes.
+ * - A bump ('bump'): as a scan, but not for a person shown less than BUMP_REPEAT_MS ago, closed
+ *   or not (the bump reply and a status poll can both report the same match).
+ * - A notification for a person shown inside windowMs: only if that popup was never closed (the
+ *   app reloaded while it was open). Else yes.
+ * `last` is the popup this person had (withShown), whoever came after.
  */
 export function connectedIsNew(input: {
   contactId: string;

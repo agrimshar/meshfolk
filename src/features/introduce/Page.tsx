@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { FlatList, Platform, ScrollView, useWindowDimensions, View, type ScrollViewProps } from 'react-native';
+import { FlatList, ScrollView, useWindowDimensions, View, type ScrollViewProps } from 'react-native';
 
-import { Screen, ScreenHeader, StatusText, useFrameInsets, useTitleFocus } from '@/components';
+import { dragDismiss, Screen, ScreenHeader, StatusText, useFrameInsets, useTitleFocus } from '@/components';
 import { longList } from '@/features/network/longList';
 import { useFontScale, useTheme } from '@/theme';
 
@@ -72,8 +72,7 @@ export function Page<T>({ title, focusTitle = true, backLabel, onBack, children,
     style: { flex: 1, marginTop: -frame.top(0), marginHorizontal: -space[4] },
     contentContainerStyle: { flexGrow: 1, paddingTop: frame.top(56), paddingHorizontal: space[4], paddingBottom: pinned ? space[6] : frame.bottom(24) },
     keyboardShouldPersistTaps: 'handled',
-    // Web: on-drag would take the focus away on every scroll (see Screen).
-    keyboardDismissMode: Platform.OS === 'web' ? 'none' : 'on-drag',
+    keyboardDismissMode: dragDismiss,
     showsVerticalScrollIndicator: false,
   };
   const top = (

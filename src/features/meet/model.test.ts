@@ -18,6 +18,7 @@ import {
   shouldFetchCode,
   tieOf,
   visibleCode,
+  withShown,
   type LastConnected,
 } from './model';
 
@@ -116,6 +117,21 @@ describe('the Connected popup opens once per connection', () => {
   it('ignores the notification that follows my own bump popup', () => {
     expect(ask({ showingId: 'priya', last: shown({ at: now }) })).toBe(false);
     expect(ask({ last: shown({ closed: true, at: now - BUMP_REPEAT_MS - 1 }) })).toBe(false);
+  });
+  it('remembers everyone it showed: a reload brings back neither of two people met inside the window', () => {
+    const both = withShown([shown({ closed: true })], shown({ contactId: 'sam', at: now, closed: true }), windowMs);
+    for (const contactId of ['priya', 'sam']) {
+      expect(ask({ contactId, last: both.find((one) => one.contactId === contactId) ?? null }), contactId).toBe(false);
+    }
+  });
+  it('keeps one popup open at a time, one line for each person, and nothing older than the window', () => {
+    const list = withShown(
+      [shown({ closed: false }), shown({ contactId: 'leo', at: now - windowMs })],
+      shown({ contactId: 'sam', at: now }),
+      windowMs,
+    );
+    expect(list).toEqual([shown({ contactId: 'sam', at: now }), shown({ closed: true })]);
+    expect(withShown(list, shown({ at: now }), windowMs).map((one) => one.contactId)).toEqual(['priya', 'sam']);
   });
 });
 

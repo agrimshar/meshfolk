@@ -141,10 +141,12 @@ export function SkeletonProfile() {
           <Chip width={64} />
         </View>
       </View>
-      <SkeletonCard>
-        <SkeletonLine />
-        <SkeletonLine width="56%" />
-      </SkeletonCard>
+      <View style={{ marginHorizontal: space[2] }}>
+        <SkeletonCard>
+          <SkeletonLine />
+          <SkeletonLine width="56%" />
+        </SkeletonCard>
+      </View>
     </View>
   );
 }

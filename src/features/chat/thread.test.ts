@@ -79,6 +79,11 @@ describe('readReceipt (the read line)', () => {
     const older = { created_at: '2026-11-20T10:00:00Z' };
     expect(readReceipt('direct', older, [member({ id: 's', first_name: 'Sam', role: 'member', read_at: '2026-11-20T11:00:00Z' })], NOW)).toBe('Read Nov 20');
   });
+
+  it('calls yesterday what the day above the messages calls it', () => {
+    const yesterday = { created_at: '2026-12-04T10:00:00Z' };
+    expect(readReceipt('direct', yesterday, [member({ id: 's', first_name: 'Sam', role: 'member', read_at: '2026-12-04T11:00:00Z' })], NOW)).toBe('Read yesterday');
+  });
 });
 
 describe('threadItems', () => {

@@ -26,7 +26,7 @@ export function PastRequestsScreen() {
       {m.status === 'empty' ? <EmptyState scene="airplane" title={m.copy.empty.title} body={m.copy.empty.body} /> : null}
       {m.status === 'ready' ? (
         <>
-          <Text variant="caption" color="onSurfaceVariant" style={{ marginTop: theme.space[3], marginHorizontal: theme.space[2] }}>
+          <Text variant="body" color="onSurfaceVariant" style={{ marginTop: theme.space[3], marginHorizontal: theme.space[2] }}>
             {m.copy.caption}
           </Text>
           <Months m={m} />

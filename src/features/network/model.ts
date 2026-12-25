@@ -75,6 +75,24 @@ export const isShortSearch = (text: string) => weight(text) === 2 && /[\p{L}\p{N
 
 export const canSearch = (text: string) => isSearch(text) || isShortSearch(text);
 
+/** A longer gap than this between two changes is no typing: the person was thinking, or came back. */
+const STILL_TYPING_MS = 1_500;
+/** Nobody waits longer than this for a search; Return is always at once. */
+const LONGEST_REST_MS = 1_200;
+
+/** How far apart this person's letters come (ms): the last one counts for half. 0 before the second letter. */
+export function typingGap(before: number, since: number): number {
+  if (since > STILL_TYPING_MS) return before;
+  return before === 0 ? since : (before + since) / 2;
+}
+
+/**
+ * How long typing must rest before a search: `least`, and for someone who types slowly twice the time
+ * they take for a letter. A fixed rest is shorter than their next letter, so every letter of a
+ * sentence would be a search, and a few sentences would use up what the server allows in an hour.
+ */
+export const restBeforeSearch = (gap: number, least: number) => Math.min(Math.max(least, gap * 2), LONGEST_REST_MS);
+
 /** Longer than this an example would be a paragraph on a chip. */
 const EXAMPLE_MAX = 60;
 const EXAMPLES = 3;

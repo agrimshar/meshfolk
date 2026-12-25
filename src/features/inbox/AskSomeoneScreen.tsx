@@ -20,20 +20,21 @@ export function AskSomeoneScreen() {
   const { space } = useTheme();
   const m = useSomeone({ from: isRouteId(from) ? from : undefined, kept: words === 'kept' });
   const popup = usePopupSwitch(m.target, (t) => t.mutual.id);
+  const myWords = m.words ? (
+    <Text
+      variant="body"
+      color="onSurfaceVariant"
+      numberOfLines={3}
+      accessibilityLabel={`${m.copy.words}. ${m.words}`}
+      style={{ marginTop: space[3], marginHorizontal: space[2] }}
+    >
+      {m.words}
+    </Text>
+  ) : null;
   return (
     <Screen top={56} padX={16} keyboard>
       <ScreenHeader kind="back-title" title={m.title} titleVariant="screenTitle" backLabel={m.copy.back} onBack={m.back} />
-      {m.words ? (
-        <Text
-          variant="body"
-          color="onSurfaceVariant"
-          numberOfLines={3}
-          accessibilityLabel={`${m.copy.words}. ${m.words}`}
-          style={{ marginTop: space[3], marginHorizontal: space[2] }}
-        >
-          {m.words}
-        </Text>
-      ) : null}
+      {m.status === 'ready' ? null : myWords}
       {m.status === 'loading' ? <ScreenState state="loading" foot="none" /> : null}
       {m.status === 'error' ? <ScreenState state="error" message={m.error} onRetry={m.retry} foot="none" /> : null}
       {m.status === 'empty' ? (
@@ -47,6 +48,7 @@ export function AskSomeoneScreen() {
       ) : null}
       {m.status === 'ready' ? (
         <PeoplePicker
+          lead={myWords}
           sections={m.sections}
           query={m.query}
           setQuery={m.setQuery}

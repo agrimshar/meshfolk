@@ -209,7 +209,7 @@ $$;
 
 -- "Too late" as an answer instead of an exception, which would take back what the call has stored.
 -- PostgREST writes an exception in other bytes and with a header of its own, so a function that needs
--- this uses it for every answer that is too late. Always after the same time, as cancel_intro_request().
+-- this uses it for every answer that is too late.
 create function private.too_late()
 returns jsonb
 language plpgsql
@@ -217,7 +217,6 @@ security definer
 set search_path = ''
 as $$
 begin
-  perform pg_sleep(extract(epoch from now() + interval '100 milliseconds' - clock_timestamp()));
   perform set_config('response.status', '400', true);
   return jsonb_build_object('code', 'P0001', 'message', 'not_allowed', 'hint', 'too_late', 'details', null);
 end;

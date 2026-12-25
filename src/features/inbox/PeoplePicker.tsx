@@ -1,7 +1,7 @@
 import { memo, useDeferredValue, type ReactElement } from 'react';
 import { SectionList, useWindowDimensions, View } from 'react-native';
 
-import { Avatar, Icon, icons, SearchBar, SectionLabel, StatusText, Text, Touchable, useFrameInsets, useLineHeight } from '@/components';
+import { Avatar, dragDismiss, Icon, icons, SearchBar, SectionLabel, StatusText, Text, Touchable, useFrameInsets, useLineHeight } from '@/components';
 import { longList } from '@/features/network/longList';
 import { useFontScale, useTheme } from '@/theme';
 
@@ -19,6 +19,8 @@ export type PickablePerson = {
 };
 
 export type PeoplePickerProps = {
+  /** What stands between the title and the field: whose words these are, or what picking means. */
+  lead: ReactElement | null;
   sections: { key: string; title: string | null; rows: PickablePerson[] }[];
   query: string;
   setQuery: (value: string) => void;
@@ -42,8 +44,12 @@ export type PeoplePickerProps = {
  * a private line), and my own private line with a small lock. One tap picks. Picking someone to
  * introduce and asking someone else are the same list. A SectionList: a network can hold hundreds of
  * people. The field takes the next letter at once; the list follows when it can.
+ *
+ * The lead and the field stand over the list. At large text they scroll with it: on a small phone they
+ * would leave it no room at all.
  */
 export function PeoplePicker({
+  lead,
   sections,
   query,
   setQuery,
@@ -59,11 +65,13 @@ export function PeoplePicker({
   const { layout, space } = useTheme();
   const { width } = useWindowDimensions();
   const scale = useFontScale();
-  const tight = width < layout.compactWidth || scale >= layout.largeText;
+  const large = scale >= layout.largeText;
+  const tight = width < layout.compactWidth || large;
   const insets = useFrameInsets();
   const shown = useDeferredValue(sections);
-  return (
+  const head = (
     <>
+      {lead}
       <View style={{ marginTop: space[4] }}>
         <SearchBar
           value={query}
@@ -73,6 +81,11 @@ export function PeoplePicker({
           onClear={() => setQuery('')}
         />
       </View>
+    </>
+  );
+  return (
+    <>
+      {large ? null : head}
       <StatusText spokenOnly>{found}</StatusText>
       <SectionList
         sections={shown.map(({ rows, ...section }) => ({ ...section, data: rows }))}
@@ -85,6 +98,7 @@ export function PeoplePicker({
           ) : null
         }
         renderItem={({ item, index }) => <Person person={item} first={index === 0} onPick={onPick} />}
+        ListHeaderComponent={large ? <View style={{ marginHorizontal: -space[2], marginBottom: space[4] }}>{head}</View> : undefined}
         ListEmptyComponent={
           <StatusText variant="body" style={{ paddingVertical: space[3] }}>
             {noMatch}
@@ -93,11 +107,11 @@ export function PeoplePicker({
         ListFooterComponent={footer ?? undefined}
         stickySectionHeadersEnabled={false}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={dragDismiss}
         automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
         {...longList}
-        style={{ flex: 1, minHeight: 0, marginHorizontal: -space[4], marginTop: space[4] }}
+        style={{ flex: 1, minHeight: 0, marginHorizontal: -space[4], marginTop: large ? 0 : space[4] }}
         contentContainerStyle={{ paddingHorizontal: space[6], paddingBottom: insets.bottom(space[6]) + clearance }}
       />
     </>

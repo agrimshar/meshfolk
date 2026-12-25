@@ -982,18 +982,19 @@ export function everybodyFits(layout: BloomLayout, input: BloomInput): boolean {
 
 /**
  * The layout for the first of these sizes in which everybody fits. Where not even the last one does
- * (a short window at large text), that size with as many of the closest as fit: at least two.
+ * (a short window at large text, a phone on its side), that size with as many of the closest as fit:
+ * at least one. Nobody stands under the search bar or the row.
  */
 export function firstThatFits<T extends NodeMetrics>(input: Omit<BloomInput, 'node'>, sizes: readonly [T, ...T[]]): { layout: BloomLayout; node: T } {
   const placed = (node: T, maxPetals?: number) => ({ layout: getBloomLayout({ ...input, node, maxPetals }), node });
   const fits = sizes.find((node) => everybodyFits(placed(node).layout, { ...input, node }));
   if (fits) return placed(fits);
   const node = sizes[sizes.length - 1];
-  for (let petals = Math.min(MAX_PETALS, input.people.length) - 1; petals >= 2; petals--) {
+  for (let petals = Math.min(MAX_PETALS, input.people.length) - 1; petals > 1; petals--) {
     const fewer = placed(node, petals);
     if (everybodyFits(fewer.layout, { ...input, node })) return fewer;
   }
-  return placed(node);
+  return placed(node, 1);
 }
 
 /**

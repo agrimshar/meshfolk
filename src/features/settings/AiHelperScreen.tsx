@@ -13,7 +13,8 @@ import { aiCopy } from './model';
  * is sent, what never is and who gets it, so the choice can be made on this page.
  *
  * <Screen top 56, padX 16, bottom 0>: glass Back and the serif title where Settings has them, then
- * everything 24px in, headings in `heading`, 32px between parts. The switch is the one box.
+ * everything 24px in, headings in `heading`, 32px between parts. The switch is the one box, 16px in
+ * like the cards of Settings.
  */
 export function AiHelperScreen() {
   const { space } = useTheme();
@@ -25,9 +26,11 @@ export function AiHelperScreen() {
         <Text variant="body" style={{ marginTop: space[4], marginBottom: space[5] }}>
           {aiCopy.lead}
         </Text>
-        <ListSection footer={aiCopy.without}>
-          <ListRow label={aiCopy.switchLabel} on={m.on} onChange={m.set} />
-        </ListSection>
+        <View style={{ marginHorizontal: -space[2] }}>
+          <ListSection footer={aiCopy.without}>
+            <ListRow label={aiCopy.switchLabel} on={m.on} onChange={m.set} />
+          </ListSection>
+        </View>
         <StatusText tone="danger" style={{ marginTop: space[2] }}>
           {m.error}
         </StatusText>

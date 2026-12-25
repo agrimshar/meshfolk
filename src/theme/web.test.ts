@@ -60,6 +60,7 @@ describe('webRootCss', () => {
     const forced = webRootCss.slice(webRootCss.indexOf('@media (forced-colors: active)'));
     expect(forced).toMatch(/button, input, textarea.*border: 1px solid ButtonBorder/);
     expect(forced).toMatch(/\[aria-checked="true"\], \[aria-selected="true"\].*Highlight/);
+    expect(forced).toMatch(/\[data-icon="line"\].*stroke: ButtonText/);
   });
 });
 

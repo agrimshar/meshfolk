@@ -16,6 +16,7 @@ function CheckRowSection() {
         checked={long}
         onToggle={() => setLong((v) => !v)}
       />
+      <CheckRow label="Also block Wolfeschlegelsteinhausenbergerdorffmeyer" checked={long} onToggle={() => setLong((v) => !v)} />
     </View>
   );
 }

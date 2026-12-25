@@ -14,7 +14,7 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',
-    // tagRule.test.ts walks all of Unicode: over 5 s (the default limit) when `npm run check` loads every core.
-    testTimeout: 20_000,
+    // tagRule.test.ts walks all of Unicode: 4 s alone, over 20 s when `npm run check` runs on a busy machine.
+    testTimeout: 60_000,
   },
 });

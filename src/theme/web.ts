@@ -36,7 +36,7 @@ export const webViewport = 'width=device-width, initial-scale=1, viewport-fit=co
  *   not run).
  * - .mf-loading (LoadingSign.web.tsx): seen only when the app takes more than a second to start. .mf-plain (PlainPage.web.tsx): the page without JavaScript. Both stand in the exported HTML, so their ink follows the scheme here; the app's fonts are not there yet.
  * - The keyboard focus ring (meshfolk.css :focus-visible): 2px accent, 2px offset, on every button, link, tab, radio and checkbox, in the accent of the chosen scheme. A popup's card and the title of a screen take the focus when they open (focusVisible.ts) and draw none.
- * - High contrast (forced-colors, a Windows setting): the browser takes every fill and shadow away, so each button, field and popup gets a line, and what is chosen a thick one in the system's own colour.
+ * - High contrast (forced-colors, a Windows setting): the browser takes every fill and shadow away, so each button, field and popup gets a line, and what is chosen a thick one in the system's own colour. A line icon (Icon.tsx) is drawn in the colour of the system's words: a light one on a fill that is gone could not be seen.
  */
 export const webRootCss = `
 html, body { height: 100%; height: 100dvh; overscroll-behavior: none; }
@@ -68,6 +68,7 @@ html[data-theme="dark"] { --mf-focus: ${colorTokens.dark.accent}; }
   :is(button, input, textarea, [role="button"], [role="dialog"], [role="radio"], [role="tab"], [role="switch"], [role="checkbox"]) { border: 1px solid ButtonBorder !important; }
   :is([aria-checked="true"], [aria-selected="true"]) { border: 3px solid Highlight !important; }
   :is(button, [role]):is([disabled], [aria-disabled="true"]) { border-color: GrayText !important; }
+  [data-icon="line"], [data-icon="line"] * { stroke: ButtonText !important; }
 }
 body { margin: 0; overflow: hidden; background-color: ${webGround.light}; }
 @media (prefers-color-scheme: dark) {

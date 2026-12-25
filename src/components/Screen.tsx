@@ -6,6 +6,7 @@ import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { ThemeProvider, useTheme } from '@/theme';
 
+import { dragDismiss } from './dragDismiss';
 import { Text } from './Text';
 import { useClearOfToast, useHighestFloor } from './toastPlace';
 import { useFrameInsets } from './useFrameInsets';
@@ -206,8 +207,7 @@ function ScreenBody({ children, title, top = 56, bottom = 0, padX = 16, camera =
         style={{ flex: 1 }}
         contentContainerStyle={[{ flexGrow: 1 }, padding]}
         keyboardShouldPersistTaps="handled"
-        /* Web: under on-drag, react-native-web blurs the focused field on every scroll event, also the scroll that brings the field into view above the keyboard (useWebKeyboardScrollToEnd). The browser dismisses its own keyboard. */
-        keyboardDismissMode={web ? 'none' : 'on-drag'}
+        keyboardDismissMode={dragDismiss}
         showsVerticalScrollIndicator={false}
       >
         {children}

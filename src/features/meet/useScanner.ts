@@ -7,6 +7,7 @@ import { useAnyPopupOpen } from '@/components/openPopups';
 import { useOpenDirectChat } from '@/features/chat/open';
 import { api } from '@/lib/backend';
 import { describeError, errorCode } from '@/lib/errors';
+import { appEvents } from '@/lib/events';
 import { nav, routes } from '@/lib/nav';
 import { useTheme } from '@/theme';
 
@@ -67,6 +68,10 @@ export function useScanner(): ScannerModel {
   /** Codes that worked: their phone shows one for a moment longer, and it must not read as a bad code. */
   const used = useRef(new Set<string>());
   const lastFailed = useRef<{ token: string; at: number } | null>(null);
+  /** A code we sent and got no answer about. It may have connected us all the same. */
+  const unanswered = useRef<string | null>(null);
+  /** The server said that somebody connected with me since the last code was sent. */
+  const news = useRef(false);
   // Scan may close while a redeem is in flight; then the popup says who it was.
   const focused = useRef(false);
   // The camera's status bar is light in both themes. Each Screen's <StatusBar> joins a stack
@@ -86,6 +91,20 @@ export function useScanner(): ScannerModel {
     }, [appBarStyle, other]),
   );
 
+  // It did, says the server when the line is back: "You're offline" makes room for the Connected popup.
+  useEffect(
+    () =>
+      appEvents.connected.on(({ outcome }) => {
+        if (outcome === 'already') return;
+        news.current = true;
+        if (unanswered.current === null) return;
+        used.current.add(unanswered.current);
+        unanswered.current = null;
+        setPhase((now) => (now === 'problem' ? 'scanning' : now));
+      }),
+    [],
+  );
+
   const onScanned = useCallback(({ data }: { data: string }) => {
     if (busy.current || !focused.current) return;
     const token = parseConnectToken(data);
@@ -94,6 +113,7 @@ export function useScanner(): ScannerModel {
     const failed = lastFailed.current;
     if (failed && failed.token === token && Date.now() - failed.at < SAME_CODE_MS) return;
     busy.current = true;
+    news.current = false;
     other.clear();
     setPhase('connecting');
     api
@@ -113,6 +133,14 @@ export function useScanner(): ScannerModel {
         lastFailed.current = { token, at: Date.now() };
         const { title, body, action } = meetCopy.expired;
         const over = errorCode(e) === 'not_allowed' || errorCode(e) === 'invalid_input';
+        // The Connected popup is up already, or the code was used up by our own first try and the
+        // popup is on its way. Never "That code has expired" to somebody it just connected.
+        if (news.current || (over && unanswered.current === token)) {
+          used.current.add(token);
+          setPhase('scanning');
+          return;
+        }
+        if (errorCode(e) === 'network') unanswered.current = token;
         setProblem(over ? { title, body, action } : { title: null, body: describeError(e, 'scan').message, action });
         setPhase('problem');
       })

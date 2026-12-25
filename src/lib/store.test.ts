@@ -36,10 +36,12 @@ describe('signing out', () => {
     const place = createStore<string | null>(null, { persistKey: 'last-place' });
     await place.ready;
     expect(place.get()).toBe('room 4');
+    phone.ms = 5;
+    // Still being saved as they leave.
+    for (const room of ['room 5', 'room 6', 'room 7']) place.set(room);
     const done = clearLocalStores();
     expect(place.get()).toBeNull();
     await done;
-    await later();
     expect([...phone.disk]).toEqual([['meshfolk-theme', 'dark']]);
   });
 
@@ -74,4 +76,17 @@ it('a value set before the saved one was read wins', async () => {
   await later();
   expect(adult.get()).toBe(false);
   expect(phone.disk.get('meshfolk-local:adult')).toBe('false');
+});
+
+it('a change made before the saved value was read is made to the saved value', async () => {
+  phone.ms = 5;
+  phone.disk.set('meshfolk-local:seen', '["Omar"]');
+  const { createStore } = await app();
+  const seen = createStore<string[]>([], { persistKey: 'seen' });
+  seen.set((all) => [...all, 'Pia']);
+  expect(seen.get()).toEqual(['Pia']);
+  await seen.ready;
+  expect(seen.get()).toEqual(['Omar', 'Pia']);
+  await later();
+  expect(phone.disk.get('meshfolk-local:seen')).toBe('["Omar","Pia"]');
 });

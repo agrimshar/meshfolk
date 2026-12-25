@@ -21,7 +21,7 @@ import { useFontScale, useTheme } from '@/theme';
 
 import { FadesIn } from './FadesIn';
 import { FirstPerson } from './FirstPerson';
-import { FIRST_MAP, homeLayout, type HomeLayout } from './homeLayout';
+import { firstMap, homeLayout, type HomeLayout } from './homeLayout';
 import { HomeRow } from './HomeRow';
 import { useArrivals, useHomeCard, useNetwork, useNetworkSearch, useNextStep, useThreads, type AskTarget, type NetworkModel } from './hooks';
 import { AskPopup } from './popups/AskPopup';
@@ -177,7 +177,7 @@ export function NetworkScreen() {
         <FirstPerson
           net={net}
           bottom={card ? home.insets.bottom + space[2] : frame.bottom(layout.tabBar.bottom + layout.tabBar.height) + space[4]}
-          most={window.height - firstTop - FIRST_MAP}
+          most={window.height - firstTop - firstMap(window.height)}
           card={card !== null}
           onHeight={setWordsHeight}
         />

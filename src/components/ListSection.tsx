@@ -11,7 +11,7 @@ import { Text } from './Text';
  * A group of <ListRow>s on one flat card, as on a settings screen: a title above, rows with
  * hairlines between them, a line of help below.
  *
- * - `title`: <Text variant="bodyStrong">, a header, 4px in from the card and 8px above it. Two
+ * - `title`: <Text variant="bodyStrong">, a header, 8px in from the card (where <SectionLabel> stands) and 8px above it. Two
  *   or three words: "Notifications". Leave it out when the group needs no name.
  * - Card: `surfaceContainer`, `radius.lg`, no border (design: no card borders).
  * - `footer`: <Text variant="caption" color="onSurfaceVariant">, 16px in, 8px below. What a
@@ -38,7 +38,7 @@ export function ListSection({ title, footer, children }: ListSectionProps) {
   return (
     <View role="group" aria-label={title}>
       {title ? (
-        <Text variant="bodyStrong" {...heading(2)} style={{ marginHorizontal: space[1], marginBottom: space[2] }}>
+        <Text variant="bodyStrong" {...heading(2)} style={{ marginHorizontal: space[2], marginBottom: space[2] }}>
           {title}
         </Text>
       ) : null}
