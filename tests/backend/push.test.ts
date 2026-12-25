@@ -1,4 +1,4 @@
-// Push notifications, server side (supabase/migrations/20261224000400_push.sql and the `push`
+// Push notifications, server side (supabase/migrations/20261224001100_push.sql and the `push`
 // Edge Function). The people act through the API; the real function runs in an edge runtime of
 // this test's own, against a fake Expo (helpers/pushStub.ts). Vault holds no push_url locally, so
 // nothing is sent until a test calls the function itself; the last block turns the wake-up on.
@@ -417,6 +417,20 @@ describe('what never becomes a push', () => {
     expect(await waiting(b)).toEqual(['message']);
   });
 
+  it('news about a chat that I muted before it went out', async () => {
+    const [ines, mia, noah] = [await person('Ines'), await person('Mia'), await person('Noah')];
+    for (const other of [mia, noah]) await meet(ines, other);
+    const id = await ines.api.introduceTwo({ a: { person_id: mia.id, note: 'You two' }, b: { person_id: noah.id, note: 'You two' } });
+    await noah.api.answerIntroduction(id, true);
+    const { conversation_id: chat } = await mia.api.answerIntroduction(id, true);
+    await noah.api.setMuted(chat!, true);
+    const before = expo.accepted.length;
+    await send();
+    const to = expo.accepted.slice(before).map((m) => m.to);
+    expect(to).toContain(ines.token);
+    expect(to).not.toContain(noah.token);
+  });
+
   it('my own message, a system line, and anything after I left', async () => {
     const { requester, mutual, target, chat } = await group();
     await target.api.leaveConversation(chat);
@@ -463,6 +477,20 @@ describe('what never becomes a push', () => {
     expect(await received(b.token)).toEqual([]);
     await say(a, chat);
     expect(await waiting(b)).toEqual(['message']);
+  });
+
+  it('a break shows nowhere: whoever knows me reads the same as before it', async () => {
+    const { a, b, chat } = await pair();
+    await ask(a, b);
+    await say(b, chat);
+    const read = async () => Object.fromEntries(await Promise.all(Object.entries({
+      get_network: {}, get_profile: { p_contact: b.id }, get_chats: {}, get_chat: { p_conversation: chat }, get_inbox: {},
+      get_next_step: {}, get_story: { p_contact: b.id }, search_network: { p_text: MARK, p_tags: [] },
+    }).map(async ([name, args]) => [name, await rpc(a, name, args)])));
+    const before = await read();
+    await rpc(b, 'set_notification_settings', { p_settings: { paused_until: new Date(Date.now() + 7 * 86_400_000).toISOString() } });
+    expect(await read()).toEqual(before);
+    expect(JSON.stringify(before)).toContain(b.id);
   });
 
   it('a kind of the reminders group follows the reminders switch', async () => {

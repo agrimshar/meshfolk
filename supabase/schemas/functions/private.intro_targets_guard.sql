@@ -24,9 +24,7 @@ begin
     if (new.status, new.answered_at, new.closed_at, new.close_reason)
          is not distinct from (old.status, old.answered_at, old.closed_at, old.close_reason)
        and (new.closed_by is not distinct from old.closed_by or new.closed_by is null)
-       and (new.conversation_id is not distinct from old.conversation_id or new.conversation_id is null)
-       and (new.requester_closed_at is not distinct from old.requester_closed_at
-            or new.requester_closed_at < old.requester_closed_at) then
+       and (new.conversation_id is not distinct from old.conversation_id or new.conversation_id is null) then
       return new;
     end if;
     raise exception 'a finished intro target cannot change';

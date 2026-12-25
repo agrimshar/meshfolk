@@ -4,7 +4,6 @@
 -- 2. private.check_kept_asks()                 looks once a day, for each, who newly fits
 --    private.tell_kept_asks()                  tells it one to three days later (kind ask_found)
 -- 3. get_next_step(), dismiss_step()           the one card on Network, checked at every call
--- 4. Pushes, the data download and the notification shape know about it.
 --
 -- What a kept ask may say. Someone who fits is a contact of mine whose tags match, or one who has
 -- met a person whose tags match: what search_network() shows me at any moment. Only that contact's
@@ -12,76 +11,6 @@
 -- about Sam does not say whom Sam met last night, and until it is over nothing shows the find: not
 -- get_kept_asks(), not the next step, not the download. Who fitted when I kept the ask is known to
 -- me from the search, so nobody tells me.
---
--- Changed in place, in whatever they are by now: push_allowed, export_my_data and
--- notifications_shape_check.
-
--- ===========================================================================================
--- Tables. Reached only through the functions below.
--- ===========================================================================================
-
-create table public.kept_asks (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references public.profiles (id) on delete cascade,
-  message text not null,
-  tags text[] not null default '{}',
-  created_at timestamptz not null default now(),
-  -- When the daily look was last at it.
-  checked_at timestamptz not null default now(),
-  constraint kept_asks_message_check check (char_length(message) between 1 and 500),
-  constraint kept_asks_tags_check check (private.tags_valid(tags))
-);
-create index kept_asks_user_idx on public.kept_asks (user_id, created_at);
-create index kept_asks_created_idx on public.kept_asks (created_at);
-create index kept_asks_checked_idx on public.kept_asks (checked_at);
-
-create trigger kept_asks_check_text before insert or update of message on public.kept_asks
-  for each row execute function private.check_text('text', 'message');
-create trigger kept_asks_check_labels before insert or update of tags on public.kept_asks
-  for each row execute function private.check_text('labels', 'tags');
-
--- A contact who fits a kept ask. It goes with the ask and with my connection to them, so a removal,
--- a block and a deleted account take it along.
-create table public.kept_ask_finds (
-  id uuid primary key default gen_random_uuid(),
-  ask_id uuid not null references public.kept_asks (id) on delete cascade,
-  owner_id uuid not null,
-  contact_id uuid not null,
-  -- Null: they fitted when I kept the ask, so there is nothing to tell.
-  due_at timestamptz,
-  told_at timestamptz,
-  constraint kept_ask_finds_once unique (ask_id, contact_id),
-  constraint kept_ask_finds_connection_fkey foreign key (owner_id, contact_id)
-    references public.connections (user_a, user_b) on delete cascade,
-  constraint kept_ask_finds_told_check check (told_at is null or due_at is not null)
-);
-create index kept_ask_finds_connection_idx on public.kept_ask_finds (owner_id, contact_id);
-create index kept_ask_finds_due_idx on public.kept_ask_finds (owner_id, due_at)
-  where told_at is null and due_at is not null;
-
--- A closed card. The reason stays closed, on every phone; the person can come back in another one.
-create table public.step_dismissals (
-  user_id uuid not null references public.profiles (id) on delete cascade,
-  kind text not null,
-  -- What the card was about: an id, or a day for the people I met.
-  ref text not null,
-  dismissed_at timestamptz not null default now(),
-  primary key (user_id, kind, ref),
-  constraint step_dismissals_kind_check check (
-    kind in ('link_ask', 'answer_ask', 'answer_offer', 'opened', 'ask_found', 'met', 'thanks')),
-  constraint step_dismissals_ref_check check (char_length(ref) between 1 and 36)
-);
-create index step_dismissals_at_idx on public.step_dismissals (dismissed_at);
-
-alter table public.kept_asks enable row level security;
-alter table public.kept_ask_finds enable row level security;
-alter table public.step_dismissals enable row level security;
-revoke all on public.kept_asks, public.kept_ask_finds, public.step_dismissals
-  from public, anon, authenticated, service_role;
-
--- "At most one a day" looks here.
-create index notifications_ask_found_idx on public.notifications (user_id, created_at)
-  where kind = 'ask_found';
 
 -- ===========================================================================================
 -- Small rules
@@ -153,6 +82,7 @@ as $$
   join fits h on h.ask_id = m.ask_id and h.contact_id = m.contact_id;
 $$;
 
+-- Asked in the last 7 days.
 create function private.asked_lately(p_user uuid, p_contact uuid)
 returns boolean
 language sql
@@ -498,19 +428,46 @@ $$;
 -- 3. One next step
 -- ===========================================================================================
 
+-- My asks that closed without a yes in the last 14 days. An ask closes 7 days after it was sent, to the
+-- minute, whatever ended it and whenever: nothing here reads how, by whom, or what the person asked did
+-- since. Only what I did myself counts: I stopped waiting, or I blocked them.
+create function private.closed_asks(p_user uuid)
+returns table (id uuid, message text, tags text[], created_at timestamptz)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select r.id, r.message, r.tags, r.created_at
+  from public.intro_requests r
+  where r.requester_id = p_user
+    and r.status not in ('accepted', 'helped')
+    and r.cancelled_at is null
+    and r.created_at <= now() - private.request_ttl()
+    and r.created_at > now() - private.request_ttl() - interval '14 days'
+    and not exists (
+      select 1 from public.blocks b where b.blocker_id = p_user and b.blocked_id = r.mutual_id);
+$$;
+
 -- The first of these that is true now and that I have not closed, or null:
 --   link_ask      someone scanned my code and waits for my yes. ref: the ask in get_link_asks().
 --                 No id of theirs, as there.
 --   answer_ask    someone asks me for an introduction. ref: the request
 --   answer_offer  someone wants to introduce me. ref: the request, or without a request_id the
---                 introduction in get_inbox_introductions(). Both kinds together, by time left.
+--                 introduction in get_inbox_introductions(). It stands as long as it does in my Inbox,
+--                 also when the one who asked has blocked me since: a card that goes would say so.
+--                 These two together, the soonest deadline first.
 --   opened        an introduction opened in the last 14 days and I have not written. ref: the chat
 --   ask_found     a kept ask found someone, told in the last 14 days, and I have not written to
 --                 them or asked them since. ref: the find
 --   met           the people I met yesterday, where I am, without a line of mine about them or a
 --                 message to them since. ref: that day
 --   thanks        tell the introducer how it went (get_open_thanks(), ask_now). ref: the chat
--- Nobody blocked, removed or suspended, and no number and no word of an ask: the app has the words.
+--   ask_closed    my ask closed, so the app offers to keep it (keep_ask()). Until I keep those words,
+--                 ask anybody again or close the card. My own words, and nobody's name. ref: the ask.
+--                 Last: a build that does not know it shows nothing, and must miss nothing by that.
+-- Nobody blocked, removed or suspended, no number, and no word of somebody else's ask: the app has
+-- the words.
 create function public.get_next_step()
 returns jsonb
 language plpgsql
@@ -530,7 +487,8 @@ declare
 begin
   select jsonb_build_object(
            'kind', 'link_ask', 'ref', a.item ->> 'id',
-           'person', jsonb_build_object('first_name', a.item -> 'first_name', 'avatar', a.item -> 'avatar'))
+           'person', jsonb_build_object('first_name', a.item -> 'first_name', 'avatar', a.item -> 'avatar',
+                                        'wears', a.item -> 'wears'))
     into v_step
   from jsonb_array_elements(public.get_link_asks()) as a (item)
   where not exists (
@@ -552,7 +510,6 @@ begin
     from public.intro_targets t
     join public.intro_requests r on r.id = t.request_id
     where t.target_id = v_me and t.status = 'pending' and r.created_at > now() - private.request_ttl()
-      and not private.blocked_either(v_me, r.requester_id)
     union all
     select 'answer_offer', i.id, i.introducer_id, null, i.created_at + private.request_ttl()
     from public.introduction_sides s
@@ -600,7 +557,10 @@ begin
     from public.kept_ask_finds f
     where f.owner_id = v_me
       and f.told_at > now() - interval '14 days'
-      and private.step_person(v_me, f.contact_id) is not null
+      -- As private.step_person(), without looking up a name: there can be thousands of these.
+      and exists (select 1 from public.connections c where c.user_a = v_me and c.user_b = f.contact_id)
+      and not private.blocked_either(v_me, f.contact_id)
+      and not private.is_suspended(f.contact_id)
       and not private.asked_lately(v_me, f.contact_id)
       and not exists (
         select 1 from public.intro_requests r
@@ -683,12 +643,27 @@ begin
       where d.user_id = v_me and d.kind = 'thanks' and d.ref = t.item ->> 'conversation_id')
   order by t.ord
   limit 1;
+  if v_step is not null then return v_step; end if;
+
+  select jsonb_build_object('kind', 'ask_closed', 'ref', c.id, 'message', c.message, 'tags', to_jsonb(c.tags))
+    into v_step
+  from private.closed_asks(v_me) c
+  where not exists (
+      select 1 from public.intro_requests r
+      where r.requester_id = v_me and r.created_at >= c.created_at + private.request_ttl())
+    and not exists (select 1 from public.kept_asks k where k.user_id = v_me and k.message = c.message)
+    and not exists (
+      select 1 from public.step_dismissals d
+      where d.user_id = v_me and d.kind = 'ask_closed' and d.ref = c.id::text)
+  order by c.created_at desc, c.id
+  limit 1;
   return v_step;
 end;
 $$;
 
 -- Closes that reason for good, on every phone. A ref that names nothing of mine is ignored without
--- a word, so nothing can be learned or piled up here.
+-- a word, so nothing can be learned or piled up here; invalid_input for a kind or a form it does not
+-- know.
 create function public.dismiss_step(p_kind text, p_ref text)
 returns void
 language plpgsql
@@ -703,7 +678,7 @@ declare
 begin
   if p_kind = 'met' and p_ref ~ '^\d{4}-\d{2}-\d{2}$' and pg_input_is_valid(p_ref, 'date') then
     v_day := p_ref::date;
-  elsif p_kind in ('link_ask', 'answer_ask', 'answer_offer', 'opened', 'ask_found', 'thanks')
+  elsif p_kind in ('link_ask', 'answer_ask', 'answer_offer', 'opened', 'ask_found', 'thanks', 'ask_closed')
         and p_ref ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then
     v_id := p_ref::uuid;
   else
@@ -729,6 +704,12 @@ begin
       join public.kept_ask_finds o
         on o.owner_id = f.owner_id and o.contact_id = f.contact_id and o.told_at <= f.told_at
       where f.id = v_id and f.owner_id = v_me)
+    -- And the ones before it: one card is enough for a quiet month.
+    when 'ask_closed' then array(
+      select o.id::text
+      from private.closed_asks(v_me) c
+      join private.closed_asks(v_me) o on o.created_at <= c.created_at
+      where c.id = v_id)
     -- Also when whoever introduced us has deleted their account.
     when 'opened' then array(
       select c.id::text
@@ -749,79 +730,6 @@ begin
 end;
 $$;
 
--- ===========================================================================================
--- 4. Pushes, the data download, the notification shape
--- ===========================================================================================
-
--- actor_id: the contact.
-do $$
-declare
-  v_rule text;
-begin
-  select pg_get_expr(c.conbin, c.conrelid) into strict v_rule
-  from pg_constraint c
-  where c.conrelid = 'public.notifications'::regclass and c.conname = 'notifications_shape_check';
-
-  alter table public.notifications drop constraint notifications_shape_check;
-  execute format(
-    'alter table public.notifications add constraint notifications_shape_check check (
-       (%s) or (kind = ''ask_found'' and actor_id is not null and request_id is null
-                and conversation_id is null and introduction_id is null))', v_rule);
-end;
-$$;
-
-insert into private.push_kinds (kind, setting, body, path, hours)
-values ('ask_found', 'reminders', 'Someone may now be able to help with an ask you kept', '/network', 24);
-
-do $$
-declare
-  v_change record;
-  v_body text;
-begin
-  for v_change in
-    select x.fn, x.pattern, x.new
-    from (values
-      ('private.push_allowed(uuid, bigint, bigint)',
-       '(when ''answer_reminder'' then private\.introduction_waits_for)',
-       E'when ''ask_found'' then private.told_find_stands(p_user, n.actor_id)\n            \\1'),
-      -- Whom an ask found, once I was told. What waits to be told is not said here either.
-      ('public.export_my_data()', '(''messages'', \(\n)',
-       E'''kept_asks'', (
-      select coalesce(jsonb_agg(
-               jsonb_build_object(
-                 ''message'', k.message, ''tags'', to_jsonb(k.tags), ''kept_at'', k.created_at,
-                 ''closes_at'', k.created_at + private.keep_ttl(),
-                 ''found'', (
-                   select coalesce(jsonb_agg(jsonb_build_object(''first_name'', p.first_name, ''told_at'', f.told_at)
-                                             order by f.told_at, f.id), ''[]''::jsonb)
-                   from public.kept_ask_finds f
-                   join public.profiles p on p.id = f.contact_id
-                   where f.ask_id = k.id and f.told_at is not null
-                     and not private.blocked_either(v_me, f.contact_id)))
-               order by k.created_at, k.id), ''[]''::jsonb)
-      from public.kept_asks k
-      where k.user_id = v_me and k.created_at > now() - private.keep_ttl()),
-    ''closed_steps'', (
-      select coalesce(jsonb_agg(jsonb_build_object(''kind'', d.kind, ''closed_at'', d.dismissed_at)
-                                order by d.dismissed_at, d.kind, d.ref), ''[]''::jsonb)
-      from public.step_dismissals d
-      where d.user_id = v_me),
-    \\1')
-    ) as x (fn, pattern, new)
-  loop
-    v_body := pg_get_functiondef(v_change.fn::regprocedure);
-    if regexp_count(v_body, v_change.pattern) <> 1 then
-      raise exception 'next step: % does not hold % exactly once', v_change.fn, v_change.pattern;
-    end if;
-    execute regexp_replace(v_body, v_change.pattern, v_change.new);
-  end loop;
-end;
-$$;
-
--- ===========================================================================================
--- Grants
--- ===========================================================================================
-
 revoke all on function
   private.keep_ttl(),
   private.step_person(uuid, uuid),
@@ -830,17 +738,16 @@ revoke all on function
   private.asked_lately(uuid, uuid),
   private.told_find_stands(uuid, uuid),
   private.yesterday(text),
-  private.check_kept_asks(),
-  private.tell_kept_asks()
-from public, anon, authenticated, service_role;
-
-revoke all on function
   public.keep_ask(text, text[]),
   public.get_kept_asks(),
   public.drop_ask(uuid),
+  private.check_kept_asks(),
+  private.tell_kept_asks(),
+  private.closed_asks(uuid),
   public.get_next_step(),
   public.dismiss_step(text, text)
 from public, anon, authenticated, service_role;
+
 grant execute on function
   public.keep_ask(text, text[]),
   public.get_kept_asks(),

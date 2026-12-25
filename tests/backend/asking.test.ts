@@ -1,11 +1,12 @@
-// A fair ask: three answers and one honest clock (supabase/migrations/20261224000800_asking.sql).
+// A fair ask: three answers and one honest clock (supabase/migrations/20261224000700_asking.sql).
 //
 // The two big comparisons come first: whatever happens to an ask, its asker reads the same on
 // every day, and the connector reads the same for every pick that is not a yes.
 import { randomBytes } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { AppNotification, InboxRequest } from '../../src/lib/api.types.ts';
+import { awayFromTheHour, zoneAt } from './helpers/clock.ts';
 import { ageRequest, createUser, expectApiError, meet, sql, type TestUser, uuid, waitFor, warmRealtime } from './helpers/world.ts';
 
 // A few tests here wait for a live event.
@@ -609,11 +610,7 @@ describe('whom to introduce', () => {
 describe('one reminder', () => {
   const remind = () => sql('select private.send_answer_reminders()');
   const reminded = async (user: TestUser) => (await user.api.listNotifications({ limit: 100 })).filter((n) => n.kind === 'answer_reminder').length;
-  /** A time zone where it is this hour of the day now. */
-  const zoneAt = (hour: number) => {
-    const offset = ((hour - new Date().getUTCHours() + 36) % 24) - 12;
-    return offset === 0 ? 'UTC' : `Etc/GMT${offset > 0 ? '-' : '+'}${Math.abs(offset)}`;
-  };
+  beforeEach(awayFromTheHour);
 
   it('to whoever holds the ask, in the last 24 hours of their own time, once, never to the asker', async () => {
     const { agrim, sam, priya } = await world();

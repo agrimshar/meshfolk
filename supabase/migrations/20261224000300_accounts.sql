@@ -1,34 +1,22 @@
--- Account safety.
+-- Who is calling, who is suspended, and how an account goes.
 --
--- 1. Sessions: a token stops working in the database the moment its session is signed out
---    (private.session_uid, live_uid, require_user, and every policy).
--- 2. Suspension: private.suspensions, for staff. New error code: account_suspended.
--- 3. An address nobody proved: when its owner arrives with Google or Apple, whoever signed up
---    with it before is out and the account starts empty (triggers on auth.identities, auth.users).
--- 4. Reports outlive the accounts: private.kept_reports, 180 days, for staff.
+-- 1. Sessions     a token stops working in the database the moment its session is signed out.
+-- 2. Suspension   for staff. New error code: account_suspended. It outlives the account.
+-- 3. An address nobody proved: when its owner arrives with Google or Apple, whoever signed up with it
+--    before is out and the account starts empty (triggers on auth.identities, auth.users).
+-- 4. Deleting an account.
 --
 -- Staff means Studio's SQL editor or psql as postgres. No API role can run or read any of it:
 --   select private.suspend_user('<user id>', 'why', now() + interval '7 days', 'who');
 --   select private.unsuspend_user('<user id>');
---   select * from private.reports_about('address@example.com');
---   select private.mark_proven('address@example.com');  -- a tester you know: never emptied
---   select private.give_back('address@example.com');    -- it was: name and connections back
+--   select private.unsuspend_address('address@example.com');  -- the account is gone
+--   select private.mark_proven('address@example.com');        -- a tester you know: never emptied
+--   select private.give_back('address@example.com');          -- it was: name and connections back
+-- Reports: 20261224001200_reports.sql.
 
 -- ===========================================================================================
--- 1. Sessions and 2. suspension: who is calling
+-- 1. Sessions
 -- ===========================================================================================
-
--- One row per suspended account. until null: until staff lift it. Goes with the account.
-create table private.suspensions (
-  user_id uuid primary key references auth.users (id) on delete cascade,
-  reason text not null,
-  until timestamptz,
-  created_at timestamptz not null default now(),
-  created_by text not null default session_user,
-  constraint suspensions_reason_check check (char_length(reason) between 1 and 500)
-);
-alter table private.suspensions enable row level security;
-revoke all on private.suspensions from public, anon, authenticated, service_role;
 
 create function private.is_suspended(p_user uuid)
 returns boolean
@@ -117,15 +105,6 @@ $$;
 -- once per statement, not once per row.
 alter policy profiles_select_own on public.profiles
   using (id = (select private.live_uid()));
-alter policy notifications_select_own on public.notifications
-  using (user_id = (select private.live_uid()));
-alter policy conversations_select_member on public.conversations
-  using ((select private.live_uid()) is not null and private.is_conversation_member(id));
-alter policy conversation_members_select_member on public.conversation_members
-  using ((select private.live_uid()) is not null and private.is_conversation_member(conversation_id));
-alter policy messages_select_visible on public.messages
-  using ((select private.live_uid()) is not null
-         and private.can_read_message(id, conversation_id, sender_id, created_at));
 alter policy meshfolk_conversation_channel_read on realtime.messages
   using (realtime.messages.extension = 'broadcast'
          and (select private.live_uid()) is not null
@@ -136,38 +115,81 @@ alter policy messages_insert_own_text on public.messages
               and kind = 'text'
               and private.can_post_message(conversation_id));
 
--- Two people who met and can introduce each other. False when either is suspended, which takes
--- them out of second-hop counts, topics, candidates, asking and can_introduce, in both
--- directions. Their contacts keep them in the list, and nothing says why.
-create or replace function private.met_both(p_a uuid, p_b uuid)
-returns boolean
+-- For a function that needs a profile there is private.require_profile(), which calls require_user().
+
+-- ===========================================================================================
+-- 2. Suspension
+-- ===========================================================================================
+
+-- An address as a keyed hash, for suspensions and for the reports that are kept. "a+1@b.c" is a@b.c,
+-- and Gmail reads past dots, so the same mailbox is the same person.
+create function private.report_email_hash(p_email text)
+returns text
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select exists (
-    select 1
-    from public.connections c1
-    join public.connections c2 on c2.user_a = c1.user_b and c2.user_b = c1.user_a
-    where c1.user_a = p_a and c1.user_b = p_b
-      and c1.kind = 'met' and c2.kind = 'met'
-  )
-  and not exists (
-    select 1 from private.suspensions s
-    where s.user_id in (p_a, p_b) and (s.until is null or s.until > now())
-  );
+  select encode(extensions.hmac(convert_to(
+           case when m.part[2] in ('gmail.com', 'googlemail.com')
+                then replace(m.part[1], '.', '') || '@gmail.com'
+                else coalesce(m.part[1] || '@' || m.part[2], a.address) end, 'UTF8'), k.key, 'sha256'), 'hex')
+  from private.report_key k
+  cross join lateral (select lower(btrim(p_email)) as address) a
+  cross join lateral (select regexp_match(a.address, '^([^+]+)(?:\+.*)?@([^@]+)$') as part) m;
 $$;
 
--- Staff only. Suspends, or changes the reason and the end of a suspension that stands. What was
--- open with this person ends the way a block ends it, so nobody can tell the difference: their
--- asks and introductions close, their codes and bumps stop, an ask by link looks unanswered.
-create function private.suspend_user(
-  p_user uuid,
-  p_reason text,
-  p_until timestamptz default null,
-  p_by text default session_user
-)
+-- The id at Google or Apple, under the same key.
+create function private.provider_hash(p_provider text, p_subject text)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select encode(extensions.hmac(convert_to(p_provider || ':' || p_subject, 'UTF8'), k.key, 'sha256'), 'hex')
+  from private.report_key k;
+$$;
+
+-- The ways into this account. p_all: with the address it has now, proven or not.
+create function private.ways_of(p_user uuid, p_all boolean)
+returns setof text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select private.report_email_hash(a.email) from private.proven_addresses a where a.user_id = p_user
+  union
+  select private.provider_hash(i.provider, i.provider_id)
+  from auth.identities i where i.user_id = p_user and i.provider in ('google', 'apple')
+  union
+  select private.report_email_hash(u.email) from auth.users u where p_all and u.id = p_user and u.email <> '';
+$$;
+
+-- Keeps the ways into a suspended account. An address that nobody proved counts at the moment of
+-- the decision only: later, the person could move their account onto the address of somebody else.
+create function private.keep_ways(p_user uuid, p_all boolean)
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  insert into private.suspended_ways as w (way, case_id, reason, until, created_by)
+  select x.way, s.case_id, s.reason, s.until, s.created_by
+  from private.suspensions s
+  cross join lateral private.ways_of(p_user, p_all) as x (way)
+  where s.user_id = p_user and (s.until is null or s.until > now())
+  on conflict (way) do update
+    set case_id = excluded.case_id, reason = excluded.reason, until = excluded.until,
+        created_at = now(), created_by = excluded.created_by
+    -- Of two decisions the longer one stands.
+    where w.case_id = excluded.case_id
+       or coalesce(excluded.until, 'infinity') > coalesce(w.until, 'infinity');
+$$;
+
+-- What a suspension ends: open asks, codes, asks by link, bumps.
+create function private.close_all_of(p_user uuid)
 returns void
 language plpgsql
 security definer
@@ -176,19 +198,6 @@ as $$
 declare
   v_row record;
 begin
-  if not exists (select 1 from auth.users u where u.id = p_user) then
-    raise exception 'no account with id %', p_user;
-  end if;
-  if p_until <= now() then
-    raise exception 'p_until is in the past';
-  end if;
-
-  insert into private.suspensions as s (user_id, reason, until, created_by)
-  values (p_user, p_reason, p_until, p_by)
-  on conflict (user_id) do update
-    set reason = excluded.reason, until = excluded.until, created_by = excluded.created_by,
-        created_at = now();
-
   -- As in block_user(): only requests still inside their time.
   for v_row in
     select r.id
@@ -201,15 +210,14 @@ begin
   end loop;
   -- The person who asked must not learn who was picked, so it reads as waiting to them.
   for v_row in
-    select t.request_id, r.created_at
+    select t.request_id
     from public.intro_targets t
     join public.intro_requests r on r.id = t.request_id
     where t.target_id = p_user
       and t.status = 'pending'
       and r.created_at > now() - private.request_ttl()
   loop
-    perform private.close_target(
-      v_row.request_id, p_user, 'blocked', p_user, v_row.created_at + private.request_ttl());
+    perform private.close_target(v_row.request_id, p_user, 'blocked', p_user);
   end loop;
 
   delete from public.qr_tokens q where q.user_id = p_user;
@@ -224,98 +232,125 @@ begin
 end;
 $$;
 
--- Staff only. What suspend_user() closed stays closed.
+-- Staff only. Suspends the account and its ways in, or changes the reason and the end of a suspension
+-- that stands, for everything that belongs to the case. What was open with this person ends the way a
+-- block ends it, so nobody can tell the difference: their asks and introductions close, their codes
+-- and bumps stop, an ask by link looks unanswered.
+create function private.suspend_user(
+  p_user uuid, p_reason text, p_until timestamptz default null, p_by text default session_user)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_case uuid;
+  v_standing boolean;
+begin
+  if not exists (select 1 from auth.users u where u.id = p_user) then
+    raise exception 'no account with id %', p_user;
+  end if;
+  if p_until <= now() then
+    raise exception 'p_until is in the past';
+  end if;
+
+  select s.case_id into v_case
+  from private.suspensions s
+  where s.user_id = p_user and (s.until is null or s.until > now());
+  v_standing := found;
+  v_case := coalesce(v_case, gen_random_uuid());
+
+  insert into private.suspensions as s (user_id, reason, until, created_by, case_id)
+  values (p_user, p_reason, p_until, p_by, v_case)
+  on conflict (user_id) do update
+    set reason = excluded.reason, until = excluded.until, created_by = excluded.created_by,
+        case_id = excluded.case_id, created_at = now();
+  update private.suspensions s
+     set reason = p_reason, until = p_until, created_by = p_by
+   where s.case_id = v_case and s.user_id <> p_user;
+  update private.suspended_ways w
+     set reason = p_reason, until = p_until, created_by = p_by
+   where w.case_id = v_case;
+  perform private.keep_ways(p_user, not v_standing);
+
+  perform private.close_all_of(p_user);
+end;
+$$;
+
+-- Staff only. Lifts the decision: this account, any other account of the same person, and every way
+-- in. What suspend_user() closed stays closed.
 create function private.unsuspend_user(p_user uuid)
 returns void
 language sql
 security definer
 set search_path = ''
 as $$
-  delete from private.suspensions s where s.user_id = p_user;
+  with lifted as (
+    delete from private.suspensions s
+     where s.case_id = (select o.case_id from private.suspensions o where o.user_id = p_user)
+    returning s.case_id)
+  delete from private.suspended_ways w where w.case_id in (select l.case_id from lifted l);
 $$;
 
--- ===========================================================================================
--- Emptying an account: shared by delete_account() and section 3
--- ===========================================================================================
-
--- The system lines in group chats that carry a person's first name, and what follows it there:
--- "<introducer> introduced you. ..." is the first message of the chat, and leave_conversation()
--- posts "<name> left" in the transaction that sets left_at, so its created_at equals their left_at.
-create function private.lines_naming(p_user uuid)
-returns table (message_id bigint, rest text)
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select m.id, w.rest
-  from public.conversation_members cm
-  join public.messages m on m.conversation_id = cm.conversation_id and m.kind = 'system' and m.sender_id is null
-  cross join lateral (
-    select ' introduced you. Everyone here can see this chat.'
-    where cm.role = 'introducer'
-      and m.id = (select min(x.id) from public.messages x where x.conversation_id = cm.conversation_id)
-    union all
-    select ' left' where m.created_at = cm.left_at) as w (rest)
-  where cm.user_id = p_user and m.body like '%' || w.rest;
-$$;
-
--- Everything a person put into meshfolk, and the lines in chats that carry their name. The
--- account itself (auth.users) stays. Whoever locks the row in auth.users does it before this call.
-create function private.erase_person(p_user uuid)
+-- The same by address, for somebody whose account is gone.
+create function private.unsuspend_address(p_email text)
 returns void
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  v_chats uuid[];
+  v_case uuid := (select w.case_id from private.suspended_ways w where w.way = private.report_email_hash(p_email));
 begin
-  -- One at a time: two people who know each other share rows (connections, chats, notifications),
-  -- and two deletions that take them in a different order wait for each other for ever.
-  perform pg_advisory_xact_lock(hashtextextended('meshfolk:erase', 0));
-  -- What somebody writes about them at this moment comes first, so that it goes too: an
-  -- introduction that opens posts a line with their name.
-  perform 1 from public.profiles p where p.id = p_user for update;
-
-  -- Their group chats, to drop any that nobody is left in afterwards.
-  select coalesce(array_agg(cm.conversation_id), '{}')
-    into v_chats
-  from public.conversation_members cm
-  join public.conversations c on c.id = cm.conversation_id and c.kind = 'intro'
-  where cm.user_id = p_user;
-
-  delete from public.messages m
-   using private.lines_naming(p_user) l
-   where m.id = l.message_id;
-
-  delete from public.profiles p where p.id = p_user;
-
-  -- A group chat with no member left holds nothing anyone can read.
-  delete from public.conversations c
-   where c.id = any (v_chats)
-     and not exists (select 1 from public.conversation_members cm where cm.conversation_id = c.id);
-end;
-$$;
-
--- delete_account(): deletes the caller. A suspended person may still leave.
-create or replace function public.delete_account()
-returns void
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_me uuid := private.session_uid();
-begin
-  if v_me is null then
-    raise exception 'unauthenticated';
+  if v_case is null then
+    raise exception 'nothing is suspended for %', p_email;
   end if;
-  -- First, as in a hand-over (section 3), and for a second phone that deletes the same account.
-  perform 1 from auth.users u where u.id = v_me for update;
-  perform private.erase_person(v_me);
-  delete from auth.users u where u.id = v_me;
+  delete from private.suspensions s where s.case_id = v_case;
+  delete from private.suspended_ways w where w.case_id = v_case;
 end;
+$$;
+
+-- Something was proven for this account: is it one that is suspended? Then so is the account.
+create function private.recall_suspension(p_user uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_way private.suspended_ways;
+begin
+  select w.way, w.case_id, w.reason, w.until, w.created_at, w.created_by into v_way
+  from private.suspended_ways w
+  where w.way in (select x.way from private.ways_of(p_user, false) as x (way))
+    and (w.until is null or w.until > now())
+  order by w.until desc nulls first
+  limit 1;
+  if found then
+    insert into private.suspensions as s (user_id, reason, until, created_by, case_id)
+    values (p_user, v_way.reason, v_way.until, v_way.created_by, v_way.case_id)
+    on conflict (user_id) do update
+      set reason = excluded.reason, until = excluded.until, created_by = excluded.created_by,
+          case_id = excluded.case_id, created_at = now()
+      where coalesce(excluded.until, 'infinity') > coalesce(s.until, 'infinity');
+    if found then
+      perform private.close_all_of(p_user);
+      raise log 'meshfolk: account % belongs to a suspended person', p_user;
+    end if;
+  end if;
+  -- And what they prove while they are suspended is a way in as well.
+  perform private.keep_ways(p_user, false);
+end;
+$$;
+
+-- A suspension that has ended leaves nothing behind.
+create function private.purge_suspended_ways()
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  delete from private.suspended_ways w where w.until <= now();
 $$;
 
 -- ===========================================================================================
@@ -324,40 +359,6 @@ $$;
 -- While e-mail confirmations are off, anyone can sign up with somebody else's address and a
 -- password. When the owner of the address then continues with Google or Apple, Supabase Auth adds
 -- that identity to the account it finds, and the first person keeps a way in.
-
--- The addresses each account has proved, and how. Our own record, because Auth keeps none that
--- lasts: a new password empties confirmation_sent_at, and with confirmations off a change of
--- address counts as verified when only the OLD mailbox answered. So an address that came with such
--- a change is not in here.
---   mail      the mail of the sign-up was answered, or a change of address in both mailboxes
---   provider  Google or Apple said so
---   staff     mark_proven()
---   code      a later mail was answered (forgotten password, magic link). The owner of the address
---             has been in, but the password may still be somebody else's.
-create table private.proven_addresses (
-  user_id uuid not null references auth.users (id) on delete cascade,
-  email text not null,
-  how text not null,
-  proven_at timestamptz not null default now(),
-  primary key (user_id, email),
-  constraint proven_addresses_how_check check (how in ('mail', 'provider', 'staff', 'code'))
-);
-
--- Accounts whose ways in were closed. at: nothing that was already on its way may still change
--- them (hold_after_handover). The rest: what an account held before it was emptied, for
--- give_back(), 30 days.
-create table private.handovers (
-  user_id uuid primary key references auth.users (id) on delete cascade,
-  at timestamptz not null default clock_timestamp(),
-  profile jsonb,
-  connections jsonb,
-  suspension jsonb,
-  report_ids bigint[] not null default '{}'
-);
-
-alter table private.proven_addresses enable row level security;
-alter table private.handovers enable row level security;
-revoke all on private.proven_addresses, private.handovers from public, anon, authenticated, service_role;
 
 -- What the functions below need on Auth's tables. If a project lacks it, the migration stops
 -- here, and not somebody's sign-in later.
@@ -372,17 +373,22 @@ begin
 end;
 $$;
 
+-- An address of this account is proven, and how (private.proven_addresses). A better proof takes the
+-- place of a code. If the address is a way in that is suspended, so is the account now.
 create function private.prove_address(p_user uuid, p_email text, p_how text)
 returns void
-language sql
+language plpgsql
 security definer
 set search_path = ''
 as $$
+begin
   insert into private.proven_addresses as a (user_id, email, how)
   values (p_user, lower(p_email), p_how)
   on conflict (user_id, email) do update
     set how = excluded.how, proven_at = now()
     where a.how = 'code' and excluded.how <> 'code';
+  perform private.recall_suspension(p_user);
+end;
 $$;
 
 -- The three places where Auth takes an answer from a mailbox.
@@ -425,17 +431,6 @@ create trigger meshfolk_change_answered
   for each row when (new.email = old.email_change and old.email_change_confirm_status = 1)
   execute function private.address_answered();
 
--- Accounts from before today. Where the address was ever changed, nobody can tell.
-insert into private.proven_addresses (user_id, email, how)
-select i.user_id, i.email, max(case when i.provider = 'email' then 'mail' else 'provider' end)
-from auth.identities i
-join auth.users u on u.id = i.user_id
-where i.identity_data ->> 'email_verified' = 'true'
-  and i.email <> ''
-  and (i.provider in ('google', 'apple')
-       or (i.provider = 'email' and u.confirmation_sent_at is not null and u.email_change_sent_at is null))
-group by 1, 2;
-
 -- Staff only: "I know this person, the address is theirs." Google and Apple then leave the
 -- account as it is. For testers who signed up while confirmations were off.
 create function private.mark_proven(p_email text)
@@ -458,11 +453,16 @@ $$;
 --   proven before (mail, provider, staff): nothing changes.
 --   code: every other way in is closed; what the account holds stays.
 --   not proven: every other way in is closed, and the account is emptied, so the owner of the
---     address starts at onboarding. A suspension goes too: it was about whoever was here before.
---     Nobody can tell a stranger from the owner who once chose a password, so the name and the
---     connections are kept for give_back().
+--     address starts at onboarding. Nobody can tell a stranger from the owner who once chose a
+--     password, so the name and the connections are kept for give_back().
 -- Ways in: the password, the other identities, sessions, tokens, second factors. Any failure here
 -- fails that sign-in: better no session than one shared with a stranger.
+--   A suspension of the account stays, also when it is emptied: else "Continue with Google" with the
+-- same address would give a suspended person a clean account. Somebody whose address a suspended
+-- person had taken reads "suspended" too and writes to us; staff lift it for that address
+-- (unsuspend_address), and the ways of the person before stay suspended.
+--   The id at Google or Apple counts for a suspension, also when the provider does not vouch for an
+-- address.
 create function private.provider_identity_added()
 returns trigger
 language plpgsql
@@ -476,6 +476,7 @@ declare
   v_user record;
   v_how text;
   v_empty boolean;
+  v_case uuid;
   v_link record;
 begin
   -- The lock and the empty password come before the sessions go: a password sign-in that is under
@@ -490,6 +491,8 @@ begin
      and not exists (select 1 from auth.identities i where i.user_id = v_uid and i.id <> new.id) then
     if v_vouched then
       perform private.prove_address(v_uid, v_address, 'provider');
+    else
+      perform private.recall_suspension(v_uid);
     end if;
     return null;
   end if;
@@ -499,6 +502,7 @@ begin
      or (v_address is distinct from v_user.email
          and not exists (select 1 from auth.identities i
                          where i.user_id = v_uid and i.id <> new.id and i.email = v_address)) then
+    perform private.recall_suspension(v_uid);
     return null;
   end if;
 
@@ -538,16 +542,21 @@ begin
   delete from auth.identities i where i.user_id = v_uid and i.id <> new.id;
 
   if v_empty then
-    insert into private.handovers (user_id, profile, connections, suspension, report_ids)
+    insert into private.handovers (user_id, profile, connections, report_ids)
     values (
       v_uid,
       (select to_jsonb(p) from public.profiles p where p.id = v_uid),
       (select jsonb_agg(to_jsonb(c)) from public.connections c where v_uid in (c.user_a, c.user_b)),
-      (select to_jsonb(s) from private.suspensions s where s.user_id = v_uid),
-      array(select r.id from public.reports r where r.reported_id = v_uid))
+      array(select k.report_id from private.kept_reports k where k.reported_id = v_uid))
     on conflict (user_id) do update
       set at = excluded.at, profile = excluded.profile, connections = excluded.connections,
-          suspension = excluded.suspension, report_ids = excluded.report_ids;
+          report_ids = excluded.report_ids;
+    -- A case of its own for this account and this address.
+    update private.suspensions s set case_id = gen_random_uuid()
+     where s.user_id = v_uid
+    returning s.case_id into v_case;
+    update private.suspended_ways w set case_id = v_case
+     where v_case is not null and w.way = private.report_email_hash(v_address);
   else
     insert into private.handovers (user_id) values (v_uid)
     on conflict (user_id) do update set at = excluded.at;
@@ -565,7 +574,8 @@ begin
     where c.contype = 'f'
       and c.confrelid = 'auth.users'::regclass
       and c.confdeltype = 'c'
-      and c.conrelid not in ('auth.identities'::regclass, 'private.handovers'::regclass, 'public.profiles'::regclass)
+      and c.conrelid not in ('auth.identities'::regclass, 'private.handovers'::regclass,
+                             'private.suspensions'::regclass, 'public.profiles'::regclass)
       and (v_empty or t.relnamespace = 'auth'::regnamespace)
     order by t.relnamespace <> 'auth'::regnamespace
   loop
@@ -580,8 +590,8 @@ begin
   if v_empty then
     -- A report about whoever held the account until now says nothing about the address's owner.
     update private.kept_reports k
-       set email_hash = null
-     where k.report_id in (select r.id from public.reports r where r.reported_id = v_uid);
+       set email_hash = null, reported_id = null
+     where k.reported_id = v_uid;
     perform private.erase_person(v_uid);
   end if;
 
@@ -675,9 +685,9 @@ create trigger profiles_session_stands
   for each row execute function private.profiles_session_stands();
 
 -- Staff only, for 30 days: "I had an account, and after Continue with Google it was empty." Puts
--- back the name, sentence and tags (unless they have made a new profile), the connections, and a
--- suspension and reports if there were any. Chats and requests are gone. Returns how many people
--- they are connected with again.
+-- back the name, sentence and tags (unless they have made a new profile) and the connections, and the
+-- reports are about this account again. Chats and requests are gone. Returns how many people they are
+-- connected with again.
 create function private.give_back(p_email text)
 returns integer
 language plpgsql
@@ -710,17 +720,14 @@ begin
   on conflict do nothing;
   get diagnostics v_rows = row_count;
 
-  insert into private.suspensions
-  select (jsonb_populate_record(null::private.suspensions, v_kept.suspension)).*
-  where v_kept.suspension is not null
-  on conflict do nothing;
   update private.kept_reports k
-     set email_hash = private.report_email_hash(p_email)
+     set email_hash = private.report_email_hash(p_email), reported_id = v_kept.user_id
    where k.report_id = any (v_kept.report_ids);
   return v_rows / 2;
 end;
 $$;
 
+-- What give_back() needs is gone after its 30 days.
 create function private.purge_handovers()
 returns void
 language sql
@@ -731,142 +738,139 @@ as $$
 $$;
 
 -- ===========================================================================================
--- 4. Reports outlive the accounts
+-- 4. Deleting an account
 -- ===========================================================================================
--- public.reports goes when either person deletes their account. This copy does not. It names
--- nobody: no ids, no names, no note, not who reported. email_hash is a keyed hash of the
--- reported account's address when the report was made; staff who have an address can ask whether
--- it was reported before (reports_about), and nobody can read an address out of it.
 
--- One row: the key of that hash. Never leaves the database.
-create table private.report_key (
-  only_row boolean primary key default true check (only_row),
-  key bytea not null default extensions.gen_random_bytes(32)
-);
-insert into private.report_key default values;
-
-create table private.kept_reports (
-  report_id bigint primary key,
-  reason text not null,
-  reported_at timestamptz not null,
-  email_hash text,
-  message_body text,
-  message_sent_at timestamptz
-);
-create index kept_reports_email_idx on private.kept_reports (email_hash);
-create index kept_reports_reported_at_idx on private.kept_reports (reported_at);
-
-alter table private.report_key enable row level security;
-alter table private.kept_reports enable row level security;
-revoke all on private.report_key, private.kept_reports from public, anon, authenticated, service_role;
-
-create function private.report_email_hash(p_email text)
-returns text
+-- The system lines that carry a person's first name, and what follows it there: what a new name
+-- goes into (update_profile), and what goes with the account (erase_person; about_id takes any
+-- line that is not in this list). Left out: a line that somebody this person blocked still reads.
+-- It keeps the old name, or it would hand the new one to the person it is kept from.
+create function private.lines_naming(p_user uuid)
+returns table (message_id bigint, rest text)
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select encode(extensions.hmac(convert_to(lower(btrim(p_email)), 'UTF8'), k.key, 'sha256'), 'hex')
-  from private.report_key k;
+  select m.id, w.rest
+  from public.messages m
+  join (values (' introduced you. Everyone here can see this chat.'), (' left')) as w (rest)
+    on right(m.body, char_length(w.rest)) = w.rest
+  where m.about_id = p_user
+    and not exists (
+      select 1
+      from public.blocks b
+      join public.conversation_members cm
+        on cm.conversation_id = m.conversation_id and cm.user_id = b.blocked_id
+      where b.blocker_id = p_user and b.created_at > m.created_at);
 $$;
 
--- 180 days from the report. Runs every day (below) and with every new report.
-create function private.purge_kept_reports()
+-- Everything a person put into meshfolk, and the lines in chats that carry their name. The account
+-- itself (auth.users) stays: delete_account() deletes it, provider_identity_added() hands it over.
+-- Whoever locks the row in auth.users does it before this call.
+create function private.erase_person(p_user uuid)
 returns void
-language sql
-security definer
-set search_path = ''
-as $$
-  delete from private.kept_reports k where k.reported_at <= now() - interval '180 days';
-$$;
-
--- message_body and message_sent_at come with a report of a message (a later migration adds the
--- columns), so they are read by name from the whole row.
-create function private.keep_report()
-returns trigger
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  v_row jsonb := to_jsonb(new);
+  v_chats uuid[];
 begin
-  insert into private.kept_reports
-    (report_id, reason, reported_at, email_hash, message_body, message_sent_at)
-  values (
-    new.id, new.reason, new.created_at,
-    (select private.report_email_hash(u.email) from auth.users u where u.id = new.reported_id),
-    v_row ->> 'message_body', (v_row ->> 'message_sent_at')::timestamptz);
-  perform private.purge_kept_reports();
-  return null;
+  -- One at a time: two people who know each other share rows (connections, chats, notifications),
+  -- and two deletions that take them in a different order wait for each other for ever.
+  perform pg_advisory_xact_lock(hashtextextended('meshfolk:erase', 0));
+  -- What somebody writes about them at this moment comes first, so that it goes too: an
+  -- introduction that opens posts a line with their name.
+  perform 1 from public.profiles p where p.id = p_user for update;
+
+  -- Their group chats, to drop any that nobody is left in afterwards.
+  select coalesce(array_agg(cm.conversation_id), '{}')
+    into v_chats
+  from public.conversation_members cm
+  join public.conversations c on c.id = cm.conversation_id and c.kind = 'intro'
+  where cm.user_id = p_user;
+
+  delete from public.messages m
+   using private.lines_naming(p_user) l
+   where m.id = l.message_id;
+
+  delete from public.profiles p where p.id = p_user;
+
+  -- A group chat with no member left holds nothing anyone can read.
+  delete from public.conversations c
+   where c.id = any (v_chats)
+     and not exists (select 1 from public.conversation_members cm where cm.conversation_id = c.id);
+
+  -- Whoever stays in one: "read" makes an open chat ask get_chat() again, which knows who is left.
+  -- Without it, a message to a chat that is empty by now read "Sent" for up to a minute.
+  perform private.send_to_topic('conversation:' || cm.conversation_id::text || ':' || cm.user_id::text, 'read',
+                                jsonb_build_object('conversation_id', cm.conversation_id))
+     from public.conversation_members cm
+    where cm.conversation_id = any (v_chats) and cm.left_at is null;
 end;
 $$;
 
-create trigger reports_keep
-  after insert on public.reports
-  for each row execute function private.keep_report();
-
--- Staff only: what was reported about an address in the last 180 days, account gone or not.
-create function private.reports_about(p_email text)
-returns table (report_id bigint, reason text, reported_at timestamptz, message_body text, message_sent_at timestamptz)
-language sql
-stable
+-- delete_account(): deletes the caller. A suspended person may still leave.
+create or replace function public.delete_account()
+returns void
+language plpgsql
 security definer
 set search_path = ''
 as $$
-  select k.report_id, k.reason, k.reported_at, k.message_body, k.message_sent_at
-  from private.kept_reports k
-  where k.email_hash = private.report_email_hash(p_email)
-    and k.reported_at > now() - interval '180 days'
-  order by k.reported_at desc;
+declare
+  v_me uuid := private.session_uid();
+begin
+  if v_me is null then
+    raise exception 'unauthenticated';
+  end if;
+  -- First, as in a hand-over (section 3), and for a second phone that deletes the same account.
+  perform 1 from auth.users u where u.id = v_me for update;
+  perform private.erase_person(v_me);
+  delete from auth.users u where u.id = v_me;
+end;
 $$;
 
--- Reports made before today.
-insert into private.kept_reports (report_id, reason, reported_at, email_hash)
-select r.id, r.reason, r.created_at, private.report_email_hash(u.email)
-from public.reports r
-join auth.users u on u.id = r.reported_id
-where r.created_at > now() - interval '180 days';
+-- ===========================================================================================
+-- Every night, and grants
+-- ===========================================================================================
 
 do $$
 begin
   if exists (select 1 from pg_catalog.pg_available_extensions e where e.name = 'pg_cron') then
     create extension if not exists pg_cron;
-    perform cron.schedule('meshfolk-kept-reports', '17 3 * * *', 'select private.purge_kept_reports()');
     perform cron.schedule('meshfolk-handovers', '23 3 * * *', 'select private.purge_handovers()');
+    perform cron.schedule('meshfolk-suspended-ways', '29 3 * * *', 'select private.purge_suspended_ways()');
   end if;
 end;
 $$;
-
--- ===========================================================================================
--- Grants
--- ===========================================================================================
 
 revoke all on function
   private.is_suspended(uuid),
   private.session_uid(),
   private.live_uid(),
-  private.require_user(),
-  private.met_both(uuid, uuid),
+  private.report_email_hash(text),
+  private.provider_hash(text, text),
+  private.ways_of(uuid, boolean),
+  private.keep_ways(uuid, boolean),
+  private.close_all_of(uuid),
   private.suspend_user(uuid, text, timestamptz, text),
   private.unsuspend_user(uuid),
-  private.lines_naming(uuid),
-  private.erase_person(uuid),
-  private.provider_identity_added(),
-  private.provider_identity_metadata(),
+  private.unsuspend_address(text),
+  private.recall_suspension(uuid),
+  private.purge_suspended_ways(),
   private.prove_address(uuid, text, text),
   private.address_answered(),
   private.mark_proven(text),
+  private.provider_identity_added(),
+  private.provider_identity_metadata(),
   private.hold_after_handover(),
   private.profiles_session_stands(),
   private.give_back(text),
   private.purge_handovers(),
-  private.report_email_hash(text),
-  private.purge_kept_reports(),
-  private.keep_report(),
-  private.reports_about(text)
+  private.lines_naming(uuid),
+  private.erase_person(uuid)
 from public, anon, authenticated, service_role;
 
--- The policies run these two as the signed-in caller; each speaks only about the caller.
+-- The policies run these as the signed-in caller; each speaks only about the caller.
 grant execute on function private.live_uid(), private.require_user() to authenticated;

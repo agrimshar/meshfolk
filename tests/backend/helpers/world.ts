@@ -176,8 +176,7 @@ export async function ageRequest(requestId: string, days: number) {
     `update public.intro_targets
         set created_at = created_at - $2::float8 * interval '1 day',
             answered_at = answered_at - $2::float8 * interval '1 day',
-            closed_at = closed_at - $2::float8 * interval '1 day',
-            requester_closed_at = requester_closed_at - $2::float8 * interval '1 day'
+            closed_at = closed_at - $2::float8 * interval '1 day'
       where request_id = $1`,
     [requestId, days],
   );

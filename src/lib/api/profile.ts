@@ -1,5 +1,5 @@
 import { type MyData, myData } from '../contract/export.ts';
-import { myProfile, type MyProfile, myProfileOrNone, type TipId, tipIds, type UpdateProfileInput } from '../contract/profile.ts';
+import { myProfile, type MyProfile, myProfileOrNone, type UpdateProfileInput } from '../contract/profile.ts';
 import { isoDateTime, type IsoDateTime, nothing } from '../contract/schema.ts';
 import { MONSTERS } from '../look.ts';
 import { type ApiContext, unwrap } from './context.ts';
@@ -64,19 +64,6 @@ export function profileApi({ client }: ApiContext) {
     /** Onboarded. The guided tour is finished or skipped, on every device. Returns tour_done_at; a repeat call returns the first time. */
     async markTourDone(): Promise<IsoDateTime> {
       return unwrap('mark_tour_done', isoDateTime, client.rpc('mark_tour_done'));
-    },
-
-    // First-time tips. The app no longer calls these: the guided tour replaced the tips (fixes
-    // F17). Kept while build 1 is in use; tests/backend covers them.
-
-    /** Signed in. The tips I already closed, on any device. */
-    async getTips(): Promise<TipId[]> {
-      return unwrap('get_tips', tipIds, client.rpc('get_tips'));
-    },
-
-    /** Signed in. Closes these tips (build 1 passed one, or all three). Returns the closed set. */
-    async dismissTips(tips: TipId[]): Promise<TipId[]> {
-      return unwrap('dismiss_tips', tipIds, client.rpc('dismiss_tips', { p_tips: tips }));
     },
   };
 }

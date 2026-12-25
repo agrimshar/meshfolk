@@ -1,5 +1,5 @@
 // Realtime: new messages and notifications reach each person on a private topic of their own
-// (supabase/migrations/20261224000300_private_realtime.sql); each member's private channel in a
+// (supabase/migrations/20261224001000_chats.sql); each member's private channel in a
 // conversation (typing and read broadcasts, sent by the server) admits only that member, while
 // current. Nothing travels on a public channel.
 import pg from 'pg';

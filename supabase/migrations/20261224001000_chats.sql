@@ -1,12 +1,12 @@
--- Chats that say nothing about anybody else, and a block that holds.
+-- Chats that say nothing about anybody else, and live events to one device at a time.
 --
--- 1. Numbers: the id of a message or a notification counts nothing (privacy1)
--- 2. What a system line is about (abuse2)
--- 3. A block freezes the other person: name, picture, read time, leaving (abuse2, abuse10, privacy5)
--- 4. What a member reads of a chat, and its messages by page (power1)
--- 5. Direct reads: only messages and notifications, found by an index (abuse4, privacy7, power1, privacy1)
--- 6. Typing and "read" are sent only when there is news, and leave no copy (abuse9, platform1)
--- 7. Words of pushes (product5)
+-- 1. Numbers: the id of a message or a notification counts nothing.
+-- 2. A message is stored, and whom it reaches.
+-- 3. Reading: the list, a chat, its messages by page.
+-- 4. Direct reads: only messages and notifications, found by an index.
+-- 5. Live events: private topics that only their owner can join.
+-- 6. Typing, "read", leaving.
+-- 7. What changed: one call for an app that is open.
 
 -- ===========================================================================================
 -- 1. Numbers
@@ -58,26 +58,30 @@ create trigger notifications_before_insert
   before insert on public.notifications
   for each row execute function private.notifications_before_insert();
 
+-- A notification only says "look again": after 90 days nobody needs it.
+create function private.prune_notifications()
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  delete from public.notifications n where n.created_at <= now() - interval '90 days';
+$$;
+
+do $$
+begin
+  if exists (select 1 from pg_catalog.pg_available_extensions e where e.name = 'pg_cron') then
+    create extension if not exists pg_cron;
+    perform cron.schedule('meshfolk-prune-notifications', '41 3 * * *', 'select private.prune_notifications()');
+  end if;
+end;
+$$;
+
 -- ===========================================================================================
--- 2. What a system line is about
+-- 2. A message is stored, and whom it reaches
 -- ===========================================================================================
--- A system line has no sender, so a block did not reach it: a blocked person could take a threat
--- as their name and leave the group. Now every line says whom it names. It goes with them (the
--- cascade), and it is hidden like a message from them.
 
-alter table public.messages
-  add column about_id uuid references public.profiles (id) on delete cascade,
-  add constraint messages_about_check check (about_id is null or kind = 'system');
-create index messages_about_idx on public.messages (about_id) where about_id is not null;
-
-update public.messages m
-   set about_id = cm.user_id
-  from public.conversation_members cm
- where cm.conversation_id = m.conversation_id
-   and m.kind = 'system'
-   and ((cm.role = 'introducer' and m.body like '% introduced you. Everyone here can see this chat.')
-     or (m.created_at = cm.left_at and m.body like '% left'));
-
+-- A text is at most one of 300 an hour, and gets its id. A system line says whom it names (about_id).
 create or replace function private.messages_before_insert()
 returns trigger
 language plpgsql
@@ -127,7 +131,8 @@ end;
 $$;
 
 -- A message, or a line about somebody, that a block keeps from a member stays hidden from them
--- for good, also after the block.
+-- for good, also after the block. The sender sees it stored and sent, in the same time as any other,
+-- so nothing tells them.
 create or replace function private.messages_after_insert()
 returns trigger
 language plpgsql
@@ -189,185 +194,12 @@ as $$
          );
 $$;
 
--- The system lines that carry a person's first name, and what follows it there: what a new name
--- goes into (update_profile), and what goes with the account (erase_person; about_id takes any
--- line that is not in this list). Left out: a line that somebody this person blocked still reads.
--- It keeps the old name, or it would hand the new one to the person it is kept from.
-create or replace function private.lines_naming(p_user uuid)
-returns table (message_id bigint, rest text)
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select m.id, w.rest
-  from public.messages m
-  join (values (' introduced you. Everyone here can see this chat.'), (' left')) as w (rest)
-    on right(m.body, char_length(w.rest)) = w.rest
-  where m.about_id = p_user
-    and not exists (
-      select 1
-      from public.blocks b
-      join public.conversation_members cm
-        on cm.conversation_id = m.conversation_id and cm.user_id = b.blocked_id
-      where b.blocker_id = p_user and b.created_at > m.created_at);
-$$;
-
-create or replace function public.leave_conversation(p_conversation uuid)
-returns void
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_me uuid := private.require_profile();
-  v_name text;
-begin
-  select p.first_name into v_name from public.profiles p where p.id = v_me for key share;
-
-  update public.conversation_members cm
-     set left_at = now()
-    from public.conversations c
-   where c.id = cm.conversation_id
-     and c.kind = 'intro'
-     and cm.conversation_id = p_conversation
-     and cm.user_id = v_me
-     and cm.left_at is null;
-
-  if not found then
-    raise exception 'not_allowed';
-  end if;
-
-  insert into public.messages (conversation_id, sender_id, kind, body, about_id)
-  values (p_conversation, null, 'system', v_name || ' left', v_me);
-end;
-$$;
-
 -- ===========================================================================================
--- 3. A block freezes the other person
+-- 3. Reading
 -- ===========================================================================================
--- From a block on, each of the two sees the other as they were at that moment, everywhere: the
--- name, the picture, when they last read a chat, whether they had left it. So a new name never
--- reaches the person it was taken because of, nobody can write through their own name, and to the
--- blocked one the chat looks like any chat in which the other has gone quiet. It ends when no
--- block is left between them. The rows go with either account.
-
-create table private.block_views (
-  viewer_id uuid not null references public.profiles (id) on delete cascade,
-  person_id uuid not null references public.profiles (id) on delete cascade,
-  first_name text not null,
-  avatar smallint not null,
-  -- When the first block between the two began.
-  since timestamptz not null,
-  -- {conversation id: read_at of person_id at that moment}
-  read_at jsonb not null default '{}',
-  primary key (viewer_id, person_id)
-);
-create index block_views_person_idx on private.block_views (person_id);
-alter table private.block_views enable row level security;
-revoke all on private.block_views from public, anon, authenticated, service_role;
-
--- What p_viewer sees of p_person from p_since on. Kept as it is when there is one already: the
--- second of two blocks must not show what the first one hides.
-create function private.freeze_view(p_viewer uuid, p_person uuid, p_since timestamptz)
-returns void
-language sql
-security definer
-set search_path = ''
-as $$
-  insert into private.block_views (viewer_id, person_id, first_name, avatar, since, read_at)
-  select p_viewer, p.id, p.first_name, p.avatar, p_since, (
-           select coalesce(jsonb_object_agg(them.conversation_id::text, least(them.read_at, p_since)), '{}')
-           from public.conversation_members me
-           join public.conversation_members them
-             on them.conversation_id = me.conversation_id and them.user_id = p.id
-           where me.user_id = p_viewer and them.read_at is not null)
-  from public.profiles p
-  where p.id = p_person
-  on conflict (viewer_id, person_id) do nothing;
-$$;
-
-create function private.blocks_freeze_views()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  perform private.freeze_view(new.blocker_id, new.blocked_id, new.created_at);
-  perform private.freeze_view(new.blocked_id, new.blocker_id, new.created_at);
-  return null;
-end;
-$$;
-
-create function private.blocks_thaw_views()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  -- Two people who unblock each other at the same moment: the second one ends it.
-  perform pg_advisory_xact_lock(hashtextextended(
-    'meshfolk:thaw:' || least(old.blocker_id, old.blocked_id)::text
-                     || ':' || greatest(old.blocker_id, old.blocked_id)::text, 0));
-  if private.blocked_either(old.blocker_id, old.blocked_id) then
-    return null;
-  end if;
-  delete from private.block_views v
-   where (v.viewer_id = old.blocker_id and v.person_id = old.blocked_id)
-      or (v.viewer_id = old.blocked_id and v.person_id = old.blocker_id);
-  -- A name that changed meanwhile goes into the lines that waited for this (private.lines_naming).
-  update public.messages m
-     set body = p.first_name || l.rest
-    from public.profiles p
-    cross join lateral private.lines_naming(p.id) as l
-   where p.id in (old.blocker_id, old.blocked_id)
-     and m.id = l.message_id
-     and m.body <> p.first_name || l.rest;
-  return null;
-end;
-$$;
-
-create trigger blocks_freeze_views
-  after insert on public.blocks
-  for each row execute function private.blocks_freeze_views();
-create trigger blocks_thaw_views
-  after delete on public.blocks
-  for each row execute function private.blocks_thaw_views();
-
--- Blocks from before: the name and the picture of today, and the read times as they show today.
-do $$
-begin
-  perform private.freeze_view(x.viewer, x.person, min(x.since))
-  from (
-    select b.blocker_id as viewer, b.blocked_id as person, b.created_at as since from public.blocks b
-    union all
-    select b.blocked_id, b.blocker_id, b.created_at from public.blocks b
-  ) as x
-  group by x.viewer, x.person;
-end;
-$$;
-
--- {id, first_name, avatar} as the signed-in caller may see them: the way to name a person in any
--- answer. Runs inside the security definer functions.
-create or replace function private.person(p_id uuid)
-returns jsonb
-language sql
-stable
-set search_path = ''
-as $$
-  select jsonb_build_object(
-           'id', p.id,
-           'first_name', coalesce(v.first_name, p.first_name),
-           'avatar', coalesce(v.avatar, p.avatar))
-  from public.profiles p
-  left join private.block_views v on v.viewer_id = (select auth.uid()) and v.person_id = p.id
-  where p.id = p_id;
-$$;
 
 -- The first names of the other people in a chat, as p_me sees them.
-create or replace function private.chat_names(p_me uuid, p_conversation uuid)
+create function private.chat_names(p_me uuid, p_conversation uuid)
 returns jsonb
 language sql
 stable
@@ -429,33 +261,10 @@ as $$
   from seen s
   left join first_unreached u on true;
 $$;
-
 drop function private.block_started(uuid, uuid);
 
-create or replace function public.get_blocked()
-returns jsonb
-language plpgsql
-stable
-security definer
-set search_path = ''
-as $$
-declare
-  v_me uuid := private.require_profile();
-begin
-  return coalesce((
-    select jsonb_agg(private.person(b.blocked_id) || jsonb_build_object('blocked_at', b.created_at)
-                     order by b.created_at desc, b.blocked_id)
-    from public.blocks b
-    where b.blocker_id = v_me
-  ), '[]'::jsonb);
-end;
-$$;
-
--- ===========================================================================================
--- 4. Reading a chat
--- ===========================================================================================
-
--- The chat screen. After I left: who was in it then, without what came later.
+-- The chat screen: who is in it, as I may see them, what I am in it (me), and whether I can still
+-- write (can_send). After I left: who was in it then, without what came later.
 create or replace function public.get_chat(p_conversation uuid)
 returns jsonb
 language plpgsql
@@ -482,6 +291,7 @@ begin
                         'id', om.user_id,
                         'first_name', s.person ->> 'first_name',
                         'avatar', s.person -> 'avatar',
+                        'wears', s.person -> 'wears',
                         'role', om.role,
                         'joined_at', om.joined_at,
                         -- Not what came after I left, nor after a block between us.
@@ -515,9 +325,14 @@ begin
 end;
 $$;
 
--- Lists every chat, or a page: the chats older than p_before (the time of the last one I have),
--- at least p_limit of them, plus those that share the last one's time.
-create or replace function public.get_chats(p_before timestamptz default null, p_limit integer default null)
+-- My chats, newest first. Without arguments: all of them, which version 1 asks for. By page: p_limit
+-- (1 to 100) chats older than p_before, the time of the last row I have (its last message, else the
+-- chat itself). A page holds a few more when several share that last time, so the next one misses none.
+--   private.message_visible() decides what I may see. It is slow for thousands of lines, so what a
+-- block or hidden_messages takes out is left out first: else someone I blocked could write in our
+-- group chat until my list no longer loads.
+drop function public.get_chats();
+create function public.get_chats(p_before timestamptz default null, p_limit integer default null)
 returns jsonb
 language plpgsql
 stable
@@ -555,7 +370,8 @@ begin
                'members', (
                  select coalesce(jsonb_agg(
                           jsonb_build_object(
-                            'id', p.id, 'first_name', n.first_name, 'avatar', coalesce(v.avatar, p.avatar),
+                            'id', p.id, 'first_name', n.first_name,
+                            'avatar', coalesce(v.avatar, p.avatar), 'wears', coalesce(v.wears, p.wears),
                             'role', om.role,
                             'left', coalesce(om.left_at <= coalesce(v.since, 'infinity'), false))
                           order by om.joined_at, n.first_name, p.id), '[]'::jsonb)
@@ -683,7 +499,7 @@ end;
 $$;
 
 -- ===========================================================================================
--- 5. Direct reads
+-- 4. Direct reads
 -- ===========================================================================================
 -- The app (1.x too) reads two tables itself: messages and notifications. conversations and
 -- conversation_members go behind functions like all others: the second one still told a member who
@@ -729,9 +545,7 @@ $$;
 
 -- First my chats, by the index. The check of each message ran on every message of everybody when a
 -- request had no filter: seconds of work for an empty answer.
-drop policy messages_select_visible on public.messages;
-create policy messages_select_visible on public.messages
-  for select to authenticated
+alter policy messages_select_visible on public.messages
   using (
     conversation_id = any (array(select private.my_conversation_ids()))
     and private.can_read_message(id, conversation_id, sender_id, created_at)
@@ -743,15 +557,24 @@ create policy messages_select_visible on public.messages
 -- multiplies the size of the table away. Not so for messages: there the guess says only how much
 -- the average chat holds, and the same setting could make the planner sort a long chat for a page.
 alter table public.notifications alter column user_id set (n_distinct = -1);
-drop policy notifications_select_own on public.notifications;
-create policy notifications_select_own on public.notifications
-  for select to authenticated
+alter policy notifications_select_own on public.notifications
   using (user_id = any (array(select private.live_uid())));
 analyze public.notifications;
 
 -- ===========================================================================================
--- 6. Live events
+-- 5. Live events
 -- ===========================================================================================
+-- New messages and notifications used to arrive through Postgres Changes on public channels. Now
+-- triggers send them to private topics that only their owner can join, both tables leave the
+-- supabase_realtime publication, and Realtime's "Allow public access" can be switched off.
+--
+-- The topic of a signed-in device is "user:<user id>:<session id>". One per session, not one
+-- per person: Realtime checks a topic when it is joined and then lets it run for as long as the
+-- token does, so on a shared topic a lost phone would go on hearing messages for up to an hour
+-- after "sign out everywhere". A session that is gone here gets nothing.
+--
+-- A later live event is one more trigger that calls private.send_live(), and a handler in
+-- src/lib/realtime/.
 
 -- Sends one event to a private topic. Never raises.
 create function private.send_to_topic(p_topic text, p_event text, p_payload jsonb)
@@ -783,7 +606,7 @@ $$;
 -- Sends one event to a person: every device they are signed in on (the ten used last), and none
 -- while they are suspended. The caller decides that this person may know. Never raises: the app
 -- also catches up by itself.
-create or replace function private.send_live(p_user uuid, p_event text, p_payload jsonb)
+create function private.send_live(p_user uuid, p_event text, p_payload jsonb)
 returns void
 language plpgsql
 security definer
@@ -808,6 +631,83 @@ exception when others then
 end;
 $$;
 
+-- A new message, to every current member who may read it. A hidden or blocked message sends
+-- nothing, so not even its time shows. Runs after messages_after_insert (triggers fire in the
+-- order of their names), which is what hides it.
+create function private.live_on_message()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+set timezone = 'UTC'
+as $$
+begin
+  perform private.send_live(cm.user_id, 'message', jsonb_build_object(
+            'id', new.id,
+            'conversation_id', new.conversation_id,
+            'sender_id', new.sender_id,
+            'kind', new.kind,
+            'body', new.body,
+            'client_id', new.client_id,
+            'created_at', new.created_at))
+     from public.conversation_members cm
+    where cm.conversation_id = new.conversation_id
+      and cm.left_at is null
+      and private.message_visible(cm.user_id, new.id, new.conversation_id, new.sender_id, new.created_at);
+  return null;
+exception when others then
+  raise log 'meshfolk live: message skipped (%)', sqlstate;
+  return null;
+end;
+$$;
+
+-- A new notification, to its owner: ids and a kind.
+create function private.live_on_notification()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+set timezone = 'UTC'
+as $$
+begin
+  perform private.send_live(new.user_id, 'notification', jsonb_build_object(
+    'id', new.id,
+    'user_id', new.user_id,
+    'kind', new.kind,
+    'request_id', new.request_id,
+    'conversation_id', new.conversation_id,
+    'actor_id', new.actor_id,
+    'created_at', new.created_at));
+  return null;
+exception when others then
+  raise log 'meshfolk live: notification skipped (%)', sqlstate;
+  return null;
+end;
+$$;
+
+create trigger messages_live
+  after insert on public.messages
+  for each row execute function private.live_on_message();
+create trigger notifications_live
+  after insert on public.notifications
+  for each row execute function private.live_on_notification();
+
+-- Only that session may join its topic. There is no insert policy, so only the server speaks.
+create policy meshfolk_own_channel_read on realtime.messages
+  for select to authenticated
+  using (
+    realtime.messages.extension = 'broadcast'
+    and (select realtime.topic()) =
+        'user:' || (select private.live_uid())::text || ':' || (select auth.jwt() ->> 'session_id')
+  );
+
+-- Nothing is published any more. The publication itself belongs to Supabase and stays.
+alter publication supabase_realtime drop table public.messages, public.notifications;
+
+-- ===========================================================================================
+-- 6. Typing, "read", leaving
+-- ===========================================================================================
+
 -- Sends one event to the other members of a chat who are still in it, on the channel each has
 -- there. For a member whom a message of p_from would not reach it goes to a topic that nobody can
 -- join: with less to do, the call would end sooner, and typing for a while would tell a block.
@@ -826,11 +726,6 @@ as $$
     and cm.user_id <> p_from
     and cm.left_at is null;
 $$;
-
--- My last "typing" that went out, and whether I have not stopped since. Nobody can read them.
-alter table public.conversation_members
-  add column typing boolean not null default false,
-  add column typing_at timestamptz;
 
 -- Tells the other members that I am typing, or have stopped. The app repeats "typing" every
 -- 2 seconds. Sooner it is dropped without a word, and so is a second "stopped". One person types
@@ -920,30 +815,95 @@ begin
 end;
 $$;
 
--- ===========================================================================================
--- 7. Words of pushes
--- ===========================================================================================
--- An ask is for "you or someone you know", and the asker's introduction is theirs.
+-- Leave a group chat for good: "<first name> left" as a system line. Direct chats cannot be left. It
+-- holds my profile from the start: a change of my name at the same moment comes before it or after
+-- it, so the line never keeps the old one.
+create or replace function public.leave_conversation(p_conversation uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := private.require_profile();
+  v_name text;
+begin
+  select p.first_name into v_name from public.profiles p where p.id = v_me for key share;
 
-update private.push_kinds set body = 'Someone you met asks for your help' where kind = 'intro_request';
-update private.push_kinds set body = 'Your introduction is open' where kind = 'intro_accepted';
+  update public.conversation_members cm
+     set left_at = now()
+    from public.conversations c
+   where c.id = cm.conversation_id
+     and c.kind = 'intro'
+     and cm.conversation_id = p_conversation
+     and cm.user_id = v_me
+     and cm.left_at is null;
+
+  if not found then
+    raise exception 'not_allowed';
+  end if;
+
+  insert into public.messages (conversation_id, sender_id, kind, body, about_id)
+  values (p_conversation, null, 'system', v_name || ' left', v_me);
+end;
+$$;
 
 -- ===========================================================================================
--- Grants
+-- 7. What changed
 -- ===========================================================================================
+
+-- One call for an app that is open: which of its lists changed. Compare each value with the last
+-- one, fetch what differs. A value is a digest of the very answer its function gives me now, so
+-- it can never tell me more than that answer does, not even that something happened, and a field
+-- added to an answer counts by itself.
+--   network        get_network(), but for last_active_at, which moves with every message
+--   chats          get_chats()
+--   inbox          get_inbox()
+--   profile        get_my_profile()
+--   notifications  the id of my newest notification, 0 for none
+create function public.get_versions()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := private.require_profile();
+begin
+  return jsonb_build_object(
+    'network', (
+      select md5(coalesce(string_agg((n.item - 'last_active_at')::text, ',' order by n.ord), ''))
+      from jsonb_array_elements(public.get_network()) with ordinality as n(item, ord)),
+    'chats', md5(public.get_chats()::text),
+    'inbox', md5(public.get_inbox()::text || public.get_inbox_introductions()::text),
+    'profile', md5(public.get_my_profile()::text),
+    'notifications', (
+      select coalesce(max(x.id), 0) from public.notifications x where x.user_id = v_me));
+end;
+$$;
 
 revoke all on function
   private.new_id(timestamptz, bigint, integer),
   private.notifications_before_insert(),
-  private.freeze_view(uuid, uuid, timestamptz),
-  private.blocks_freeze_views(),
-  private.blocks_thaw_views(),
+  private.prune_notifications(),
+  private.chat_names(uuid, uuid),
+  public.get_chats(timestamptz, integer),
+  public.get_messages(uuid, bigint, integer),
   private.my_conversation_ids(),
   private.send_to_topic(text, text, jsonb),
+  private.send_live(uuid, text, jsonb),
+  private.live_on_message(),
+  private.live_on_notification(),
   private.send_to_chat(uuid, uuid, text, jsonb),
-  public.get_messages(uuid, bigint, integer)
+  public.get_versions()
 from public, anon, authenticated, service_role;
 
-grant execute on function public.get_messages(uuid, bigint, integer) to authenticated;
--- The policy on messages runs it as the caller, and it reads auth.uid() itself.
-grant execute on function private.my_conversation_ids() to authenticated;
+grant execute on function
+  public.get_chats(timestamptz, integer),
+  public.get_messages(uuid, bigint, integer),
+  public.get_versions()
+to authenticated;
+
+-- The policies run these as the signed-in caller; each speaks only about the caller.
+grant execute on function private.my_conversation_ids(), private.can_read_message(bigint, uuid, uuid, timestamptz) to authenticated;

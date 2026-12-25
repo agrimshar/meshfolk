@@ -145,8 +145,6 @@ const cases: Record<Names<MeshfolkApi>, () => Promise<unknown>> = {
     expect(JSON.stringify([mine, sams, danas, made, offered, keeps]), 'no ids').not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
   },
   markTourDone: () => leo.api.markTourDone(),
-  getTips: () => leo.api.getTips(),
-  dismissTips: async () => expect(await leo.api.dismissTips(['network', 'meet'])).toHaveLength(2),
   deleteAccount: async () => (await createUser('Gone')).api.deleteAccount(),
 
   // Meeting in person
@@ -248,7 +246,6 @@ const cases: Record<Names<MeshfolkApi>, () => Promise<unknown>> = {
   // Introduction requests
   createIntroRequest: () => ask(leo, sam),
   getAskStatus: async () => some(cached(queryKeys.askStatus, await agrim.api.getAskStatus()).mutuals),
-  getAskTopics: async () => expect(cached(queryKeys.askTopics(sam.id), await agrim.api.getAskTopics(sam.id))).toEqual([]),
   cancelIntroRequest: async () => priya.api.cancelIntroRequest(await ask(priya, sam)),
   helpDirectly: async () => {
     const id = await ask(priya, sam, 'Could you look at my deck?');
@@ -391,9 +388,8 @@ const cases: Record<Names<MeshfolkApi>, () => Promise<unknown>> = {
     expect(await agrim.api.listNotifications({ after_id: all[0].id })).toEqual(all.slice(1));
   },
 
-  registerPushToken: () => leo.api.registerPushToken(PHONE, 'ios'),
-  unregisterPushToken: async () => {
-    await leo.api.unregisterPushToken(PHONE);
+  registerPushToken: async () => {
+    await leo.api.registerPushToken(PHONE, 'ios');
     await expectApiError(leo.api.registerPushToken('not a token', 'android'), 'invalid_input');
   },
   getNotificationSettings: async () => expect(await priya.api.getNotificationSettings()).toEqual(ALL_ON),
@@ -460,9 +456,6 @@ const cases: Record<Names<MeshfolkApi>, () => Promise<unknown>> = {
     );
     expect(checkAnswer('ai.draft_vouch', aiText, answer).value.status).toBe('ok');
   },
-  // Version 1 shows nothing for it, whatever it asks.
-  'ai.suggestAsks': async () =>
-    expect(await agrim.api.ai.suggestAsks({ mutual_first_name: 'Sam', tags: ['figma'] })).toEqual({ status: 'unavailable' }),
 
   // Realtime: a live row has the same shape as a read one
   'realtime.onNotification': async () => {

@@ -1,6 +1,6 @@
--- Connecting is honest: a link and a bump no longer connect two people by themselves.
+-- Two people meet: a scan, a link, a bump.
 --
---   In-app scan   redeem_qr_token(), unchanged: it connects at once.
+--   In-app scan   redeem_qr_token() connects at once.
 --   Link          /c/<token> opened outside the scanner uses the code up and becomes a claim
 --                 (claim_qr_token), which a newcomer has 30 minutes to sign up with. Asking with
 --                 it (ask_to_connect) tells the code's owner, who has 24 hours to say yes
@@ -8,158 +8,12 @@
 --   Bump          Two calls close in time are only a proposal. Both phones show the same
 --                 picture and number, and both people say yes (bump_confirm).
 --
--- Every yes ends in private.connect_in_person(), which stays as it is. Its callers are now
--- answer_link_ask() and bump_confirm(); bump_connect() no longer calls it.
---
--- Connecting, asking, answering and blocking happen one at a time between the same two people
--- (private.lock_pair), however close together the calls arrive.
+-- Every yes ends in private.connect_in_person(). Connecting, asking, answering and blocking happen one
+-- at a time between the same two people (private.lock_pair), however close together the calls arrive.
 
 -- ===========================================================================================
--- 1. Notification kinds
+-- 1. The one place that connects two people
 -- ===========================================================================================
-
---   code_held  to a code's owner: a link used up the code on your screen, fetch a new one.
---   link_ask   to a code's owner: someone who opened your code as a link asks to connect.
--- Neither carries an id: nobody says who it was, get_link_asks() does.
---   link_yes   to the asker (actor_id: the owner), beside `connected` or `upgraded`, when the yes
---              came more than a minute after the ask. The one of them that is pushed.
--- The rule is added to the one that stands, whatever it is by now, so no other kind is lost.
-do $$
-declare
-  v_rule text;
-begin
-  select pg_get_expr(c.conbin, c.conrelid) into strict v_rule
-  from pg_constraint c
-  where c.conrelid = 'public.notifications'::regclass and c.conname = 'notifications_shape_check';
-
-  alter table public.notifications drop constraint notifications_shape_check;
-  execute format(
-    'alter table public.notifications add constraint notifications_shape_check check (
-       %s
-       or (kind in (''code_held'', ''link_ask'')
-             and actor_id is null and request_id is null and conversation_id is null)
-       or (kind = ''link_yes''
-             and actor_id is not null and request_id is null and conversation_id is null))',
-    v_rule);
-end;
-$$;
-
--- ===========================================================================================
--- 2. Two people: one thing at a time, and what I may see of someone I have met
--- ===========================================================================================
-
--- Whatever connects, asks, answers or blocks between two people waits here for its turn, so it
--- sees what the one before it did: a yes and a block sent at the same moment never leave a
--- blocked pair connected. It also holds both accounts: a deletion that has begun ends first, and
--- a later one waits. False when either of them is gone. Take it before locking a row of
--- link_claims or bump_pairs, or two calls can wait for each other.
-create function private.lock_pair(p_a uuid, p_b uuid)
-returns boolean
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_here integer;
-begin
-  perform pg_advisory_xact_lock(hashtextextended(
-    'meshfolk:pair:' || least(p_a, p_b)::text || ':' || greatest(p_a, p_b)::text, 0));
-  perform 1 from public.profiles p where p.id in (p_a, p_b) order by p.id for key share;
-  get diagnostics v_here = row_count;
-  return v_here = 2;
-end;
-$$;
-
--- block_user() waits here too. Somebody who deletes their account at this moment is gone when it
--- goes on, and that is a success, as for anyone who does not exist. (Before, the insert failed
--- with an error that named them.) Changed in place: one line of it.
-do $$
-declare
-  v_body text := pg_get_functiondef('public.block_user(uuid)'::regprocedure);
-  v_old constant text := 'if not exists (select 1 from public.profiles p where p.id = p_user) then';
-begin
-  if (length(v_body) - length(replace(v_body, v_old, ''))) / length(v_old) <> 1 then
-    raise exception 'connect safety: block_user does not hold its look for the person exactly once';
-  end if;
-  execute replace(v_body, v_old, 'if not private.lock_pair(v_me, p_user) then');
-end;
-$$;
-
--- The six fields of a scan's contact. Null unless they are in my network as `met`, so it is
--- also null after a block or a removal.
-create function private.contact_card(p_me uuid, p_other uuid)
-returns jsonb
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select jsonb_build_object(
-           'id', p.id, 'first_name', p.first_name, 'avatar', p.avatar,
-           'bio', p.bio, 'tags', to_jsonb(p.tags), 'connected_at', c.created_at)
-  from public.connections c
-  join public.profiles p on p.id = c.user_b
-  where c.user_a = p_me and c.user_b = p_other and c.kind = 'met';
-$$;
-
--- ===========================================================================================
--- 3. Links: the table
--- ===========================================================================================
-
--- One row per code used up by a link. Functions only: RLS on, no policy, no grant.
---   held       claimed, nobody has asked with it yet. Ends at expires_at.
---   asked      asked_by asks owner_id to connect. Ends 24 hours after asked_at.
---   connected  the owner said yes, or the two met some other way within the 24 hours.
---   closed     the owner said no, a block came between them, or a newer ask replaced it. The
---              row does not say which, and the asker reads it as `asked` until the 24 hours end.
--- Kept 7 days after the ask, like a closed request in Inbox; claim_qr_token() deletes the rest.
-create table public.link_claims (
-  id uuid primary key default gen_random_uuid(),
-  claim_hash text not null unique,
-  owner_id uuid not null references public.profiles (id) on delete cascade,
-  created_at timestamptz not null default now(),
-  expires_at timestamptz not null,
-  state text not null default 'held',
-  asked_by uuid references public.profiles (id) on delete cascade,
-  asked_at timestamptz,
-  constraint link_claims_hash_check check (claim_hash ~ '^[0-9a-f]{64}$'),
-  constraint link_claims_lifetime_check
-    check (expires_at > created_at and expires_at <= created_at + interval '30 minutes'),
-  constraint link_claims_not_self check (asked_by <> owner_id),
-  constraint link_claims_shape_check check (
-       (state = 'held' and asked_by is null and asked_at is null)
-    or (state in ('asked', 'connected', 'closed') and asked_by is not null and asked_at is not null)
-  )
-);
-create index link_claims_owner_idx on public.link_claims (owner_id, asked_at);
-create index link_claims_asked_by_idx on public.link_claims (asked_by, asked_at) where asked_by is not null;
-create index link_claims_expires_idx on public.link_claims (expires_at);
-
-alter table public.link_claims enable row level security;
-revoke all on public.link_claims from public, anon, authenticated, service_role;
-
--- A block closes an open ask between the two, for good: unblocking does not bring it back. The
--- lock lets a yes that is under way finish first; block_user() then deletes that connection too.
-create function private.blocks_close_link_asks()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  perform private.lock_pair(new.blocker_id, new.blocked_id);
-  update public.link_claims l
-     set state = 'closed'
-   where l.state = 'asked'
-     and ((l.owner_id = new.blocker_id and l.asked_by = new.blocked_id)
-       or (l.owner_id = new.blocked_id and l.asked_by = new.blocker_id));
-  return null;
-end;
-$$;
-
-create trigger blocks_close_link_asks
-  after insert on public.blocks
-  for each row execute function private.blocks_close_link_asks();
 
 -- Two people meet, by a scan, a bump or a yes. A pair with a block between them never does, also
 -- when the block came a moment ago. Their asks of the last 24 hours are settled, answered or not:
@@ -189,16 +43,264 @@ create trigger connections_before_met
   before insert or update of kind on public.connections
   for each row when (new.kind = 'met') execute function private.connections_before_met();
 
+-- What an `already` says besides the person. met_again: this call recorded a new meeting, so the
+-- newest one is from p_since or later ('infinity': it recorded none). last_met_at: the meeting before the newest one, so a second scan on the same
+-- day names the same date; null when there was only one. Any other outcome: false and null.
+create function private.met_again(p_outcome text, p_a uuid, p_b uuid, p_since timestamptz)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select jsonb_build_object(
+           'met_again', p_outcome = 'already' and coalesce(max(x.met_at) >= p_since, false),
+           'last_met_at', case when p_outcome = 'already' then (array_agg(x.met_at order by x.met_at desc))[2] end)
+  from (
+    select m.met_at from public.meetings m
+    where m.user_low = least(p_a, p_b) and m.user_high = greatest(p_a, p_b)
+    order by m.met_at desc
+    limit 2) as x;
+$$;
+
+-- Two people met in person: for a scan, a bump and a yes to a link (p_how: 'scan', 'bump', 'link').
+-- Records the meeting, at most one in 12 hours for a pair. A yes to a link that comes after the two
+-- connected some other way is no meeting.
+--   Outcomes, from the rows that were there:
+--     connected    none. Both get `connected`.
+--     upgraded     an introduction. Both get `upgraded`.
+--     reconnected  one of the two rows: one of them had removed the other. Both get `connected`,
+--                  and the connection keeps its first date.
+--     already      both. No connection changes. The one who is not calling gets `met_again` when
+--                  this is a new meeting, else `already_connected` when their code was scanned.
+-- Returns { outcome, met_again, last_met_at, a_sees, b_sees }: see private.met_again(); a_sees and
+-- b_sees are the card each one gets of the other.
+drop function private.connect_in_person(uuid, uuid);
+create function private.connect_in_person(p_a uuid, p_b uuid, p_how text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_caller uuid := case when auth.uid() = p_b then p_b else p_a end;
+  v_other uuid := case when auth.uid() = p_b then p_a else p_b end;
+  v_met integer;
+  v_introduced integer;
+  v_since timestamptz;
+  v_outcome text;
+  v_new boolean;
+begin
+  if p_a is null or p_b is null or p_a = p_b or not private.lock_pair(p_a, p_b) then
+    raise exception 'not_allowed';
+  end if;
+  -- Its own statement: it has to see a block that the lock waited for.
+  if private.blocked_either(p_a, p_b) then
+    raise exception 'not_allowed';
+  end if;
+
+  select count(*) filter (where c.kind = 'met'),
+         count(*) filter (where c.kind = 'introduced'),
+         min(c.created_at)
+    into v_met, v_introduced, v_since
+  from public.connections c
+  where (c.user_a = p_a and c.user_b = p_b)
+     or (c.user_a = p_b and c.user_b = p_a);
+
+  v_outcome := case
+                 when v_introduced > 0 then 'upgraded'
+                 when v_met = 2 then 'already'
+                 when v_met = 1 then 'reconnected'
+                 else 'connected'
+               end;
+
+  if v_outcome = 'connected' then
+    -- A first meeting starts from nothing, should a row ever have stayed behind.
+    delete from public.meetings m
+     where m.user_low = least(p_a, p_b) and m.user_high = greatest(p_a, p_b);
+  end if;
+  insert into public.meetings (user_low, user_high, how)
+  select least(p_a, p_b), greatest(p_a, p_b), p_how
+  where not (v_outcome = 'already' and p_how = 'link')
+    and not exists (
+      select 1 from public.meetings m
+      where m.user_low = least(p_a, p_b) and m.user_high = greatest(p_a, p_b)
+        and m.met_at > now() - interval '12 hours');
+  v_new := found;
+
+  if v_outcome <> 'already' then
+    -- "Met in person, <date>": the first meeting; an introduced pair meets now.
+    insert into public.connections as c (user_a, user_b, kind, introduced_by, created_at)
+    values (p_a, p_b, 'met', null, case when v_outcome = 'reconnected' then v_since else now() end),
+           (p_b, p_a, 'met', null, case when v_outcome = 'reconnected' then v_since else now() end)
+    on conflict (user_a, user_b) do update
+      set kind = 'met',
+          introduced_by = null,
+          created_at = excluded.created_at;
+
+    insert into public.notifications (user_id, kind, actor_id)
+    values (v_other, case when v_outcome = 'upgraded' then 'upgraded' else 'connected' end, v_caller),
+           (v_caller, case when v_outcome = 'upgraded' then 'upgraded' else 'connected' end, v_other);
+  elsif v_new then
+    insert into public.notifications (user_id, kind, actor_id) values (v_other, 'met_again', v_caller);
+  elsif p_how = 'scan' then
+    insert into public.notifications (user_id, kind, actor_id) values (v_other, 'already_connected', v_caller);
+  end if;
+
+  return jsonb_build_object(
+           'outcome', v_outcome,
+           'a_sees', private.contact_card(p_a, p_b),
+           'b_sees', private.contact_card(p_b, p_a))
+         -- Not now() alone: of two phones that scan each other, the one that waited may have begun first.
+         || private.met_again(v_outcome, p_a, p_b, case when v_new then now() else 'infinity' end);
+end;
+$$;
+
 -- ===========================================================================================
--- 4. Links: the functions
+-- 2. My code
 -- ===========================================================================================
 
--- claim_qr_token(token): I opened a live code as a link. Signed out or in: the one function
--- `anon` may call, because a newcomer has no account yet. Uses the code up in one atomic update
--- and returns { claim, expires_at } once: 32 random bytes as hex, good for 30 minutes, of which
--- only the hash is stored. Says nothing about the owner, who gets `code_held`.
--- A used or run-out code, my own code and a blocked owner: the same not_allowed.
--- No limit of its own: every claim costs one live code, and create_qr_token() limits those.
+-- A fresh code for my Meet screen: 32 random bytes, base64url, valid for 60 seconds and once. Only the
+-- SHA-256 hash is stored. One live code per person. The hourly limit counts codes nobody used: each
+-- scan of a host's code calls for a new one, and counting those locked a host out after about 30
+-- people. All codes together still have a ceiling, one every six seconds, because a used code costs a
+-- caller nothing (claim_qr_token() needs no account).
+create or replace function public.create_qr_token()
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := private.require_profile();
+  v_token text;
+  v_expires timestamptz := now() + interval '60 seconds';
+  v_unused integer;
+  v_all integer;
+begin
+  -- One call at a time per person, so the count below sees every earlier code.
+  perform pg_advisory_xact_lock(hashtextextended('meshfolk:qr:' || v_me::text, 0));
+
+  -- Housekeeping: a code older than an hour no longer counts for anything.
+  delete from public.qr_tokens t
+   where t.user_id = v_me and t.created_at <= now() - interval '1 hour';
+
+  -- Per person and rolling hour: 90 codes that nobody used (Meet makes at most 60), 600 in all.
+  select count(*) filter (where t.redeemed_at is null), count(*)
+    into v_unused, v_all
+  from public.qr_tokens t where t.user_id = v_me;
+  if v_unused >= 90 or v_all >= 600 then
+    raise exception 'rate_limited';
+  end if;
+
+  -- One live code per person: my other unused codes stop working within 5 seconds. The grace
+  -- covers the switch on screen (the app fetches the next code 3 seconds before the current
+  -- one ends, and shows it at the end), so the code on screen always works.
+  update public.qr_tokens t
+     set expires_at = now() + interval '5 seconds'
+   where t.user_id = v_me
+     and t.redeemed_at is null
+     and t.expires_at > now() + interval '5 seconds';
+
+  v_token := translate(encode(extensions.gen_random_bytes(32), 'base64'), '+/=', '-_');
+
+  insert into public.qr_tokens (token_hash, user_id, expires_at)
+  values (encode(sha256(convert_to(v_token, 'UTF8')), 'hex'), v_me, v_expires);
+
+  return jsonb_build_object('token', v_token, 'expires_at', v_expires);
+end;
+$$;
+
+-- redeem_qr_token(token): I scanned a code in the app, which connects us at once. Atomic: one UPDATE
+-- marks it redeemed, so only one phone wins. Unknown, expired, used, own and blocked codes all answer
+-- the same not_allowed. Returns the contact's fields (build 1 reads them alone) with outcome,
+-- met_again and last_met_at beside them.
+--   With a block between us the code is used up all the same, and its owner's screen moves on
+-- (`code_held`, as for a link). Left unused, one code would tell: refused here, and good as a link or
+-- for whoever stands next to me. To be kept, that has to be an answer and no exception, so every
+-- refusal of a code is one and the same: HTTP 400 with what `raise exception 'not_allowed'` sends.
+create or replace function public.redeem_qr_token(p_token text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := private.require_profile();
+  v_hash text;
+  v_owner uuid;
+  v_pair jsonb;
+begin
+  if p_token is null or char_length(p_token) not between 16 and 128 then
+    raise exception 'not_allowed';
+  end if;
+
+  v_hash := encode(sha256(convert_to(p_token, 'UTF8')), 'hex');
+
+  -- An owner who is deleting their account right now goes first, and the code with them.
+  perform 1
+  from public.qr_tokens t
+  join public.profiles p on p.id = t.user_id
+  where t.token_hash = v_hash
+  for key share of p;
+
+  update public.qr_tokens t
+     set redeemed_at = now()
+   where t.token_hash = v_hash
+     and t.redeemed_at is null
+     and t.expires_at > now()
+     and t.user_id <> v_me
+  returning t.user_id into v_owner;
+
+  if v_owner is null or private.blocked_either(v_owner, v_me) then
+    insert into public.notifications (user_id, kind) select v_owner, 'code_held' where v_owner is not null;
+    perform set_config('response.status', '400', true);
+    return jsonb_build_object('code', 'P0001', 'message', 'not_allowed', 'details', null, 'hint', null);
+  end if;
+
+  v_pair := private.connect_in_person(v_me, v_owner, 'scan');
+  return (v_pair -> 'a_sees') || (v_pair - 'a_sees' - 'b_sees');
+end;
+$$;
+
+-- ===========================================================================================
+-- 3. Links
+-- ===========================================================================================
+
+-- A block closes an open ask between the two, for good: unblocking does not bring it back. The
+-- lock lets a yes that is under way finish first; block_user() then deletes that connection too.
+create function private.blocks_close_link_asks()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform private.lock_pair(new.blocker_id, new.blocked_id);
+  update public.link_claims l
+     set state = 'closed'
+   where l.state = 'asked'
+     and ((l.owner_id = new.blocker_id and l.asked_by = new.blocked_id)
+       or (l.owner_id = new.blocked_id and l.asked_by = new.blocker_id));
+  return null;
+end;
+$$;
+
+create trigger blocks_close_link_asks
+  after insert on public.blocks
+  for each row execute function private.blocks_close_link_asks();
+
+-- claim_qr_token(token): I opened a code as a link. Signed out or in: the one function `anon` may
+-- call, because a newcomer has no account yet. Uses the code up in one atomic update and returns
+-- { claim, expires_at } once: 32 random bytes as hex, good for 30 minutes, of which only the hash is
+-- stored. Says nothing about the owner, who gets `code_held`.
+--   A code counts for 3 minutes from when it was made, also after a newer one took its place: over a
+-- weak signal the page takes that long to start. A claim connects nobody, and the owner still says
+-- yes. The in-app scanner, which connects at once, keeps to expires_at (redeem_qr_token()).
+--   A used or older code, and my own: the same not_allowed. A blocked owner is no reason to refuse:
+-- the same link would work signed out, and the difference would tell. ask_to_connect() swallows
+-- what comes after.
+-- No limit of its own: every claim costs one code, and create_qr_token() limits those.
 create function public.claim_qr_token(p_token text)
 returns jsonb
 language plpgsql
@@ -230,9 +332,8 @@ begin
      set redeemed_at = now()
    where t.token_hash = v_hash
      and t.redeemed_at is null
-     and t.expires_at > now()
+     and t.created_at > now() - interval '3 minutes'
      and t.user_id is distinct from v_me
-     and not private.blocked_either(t.user_id, v_me)
   returning t.user_id into v_owner;
 
   if v_owner is null then
@@ -344,8 +445,8 @@ end;
 $$;
 
 -- get_link_asks(): who asks to connect with me through a link of mine, newest first, at most 20:
--- [{ id, first_name, avatar, asked_at }]. `id` is the ask's, for answer_link_ask(). Nothing else
--- about the person: we are not connected yet. Leaves out anyone I have connected with since.
+-- [{ id, first_name, avatar, wears, asked_at }]. `id` is the ask's, for answer_link_ask(). Nothing
+-- else about the person: we are not connected yet. Leaves out anyone I have connected with since.
 create function public.get_link_asks()
 returns jsonb
 language plpgsql
@@ -360,11 +461,12 @@ begin
     select coalesce(
              jsonb_agg(
                jsonb_build_object(
-                 'id', a.id, 'first_name', a.first_name, 'avatar', a.avatar, 'asked_at', a.asked_at)
+                 'id', a.id, 'first_name', a.first_name, 'avatar', a.avatar, 'wears', a.wears,
+                 'asked_at', a.asked_at)
                order by a.asked_at desc, a.id),
              '[]'::jsonb)
     from (
-      select l.id, p.first_name, p.avatar, l.asked_at
+      select l.id, p.first_name, p.avatar, p.wears, l.asked_at
       from public.link_claims l
       join public.profiles p on p.id = l.asked_by
       where l.owner_id = v_me
@@ -440,7 +542,7 @@ begin
     raise exception 'not_allowed';
   end if;
 
-  v_pair := private.connect_in_person(v_me, v_asker);
+  v_pair := private.connect_in_person(v_me, v_asker, 'link');
   update public.link_claims l set state = 'connected' where l.id = p_id;
 
   -- Within the minute they stand here with the app open, and it shows them what `connected` says.
@@ -507,64 +609,39 @@ end;
 $$;
 
 -- ===========================================================================================
--- 5. Bump: the tables
+-- 4. Bump
 -- ===========================================================================================
 
--- One row per proposal: two bumps close in time, and what the two people said. Functions only.
---   open       waiting for a yes from both, for 30 seconds from made_at. After that it is over,
---              though the row still says open.
---   connected  both said yes; outcome is what connect_in_person() did.
---   ended      someone said no, or bumped again. The row does not say who.
--- Kept 30 minutes, for the cool-off in bump_connect(). Holds ids only, so bump_status() builds
--- the card when it is read and delete_account() has nothing to clean here: both keys cascade.
-create table public.bump_pairs (
-  id uuid primary key default gen_random_uuid(),
-  user_a uuid not null references public.profiles (id) on delete cascade,  -- bumped first
-  user_b uuid not null references public.profiles (id) on delete cascade,  -- whose bump found it
-  scene smallint not null,
-  number smallint not null,
-  made_at timestamptz not null default now(),
-  a_yes boolean not null default false,
-  b_yes boolean not null default false,
-  state text not null default 'open',
-  outcome text,
-  constraint bump_pairs_not_self check (user_a <> user_b),
-  constraint bump_pairs_sign_check check (scene between 0 and 19 and number between 10 and 99),
-  -- No connection without both answers, whatever the functions do.
-  constraint bump_pairs_shape_check check (
-       (state in ('open', 'ended') and outcome is null)
-    or (state = 'connected' and a_yes and b_yes and outcome is not null
-          and outcome in ('connected', 'upgraded', 'reconnected', 'already'))
-  )
-);
-create index bump_pairs_user_a_idx on public.bump_pairs (user_a, made_at);
-create index bump_pairs_user_b_idx on public.bump_pairs (user_b, made_at);
-create index bump_pairs_made_at_idx on public.bump_pairs (made_at);
-
-alter table public.bump_pairs enable row level security;
-revoke all on public.bump_pairs from public, anon, authenticated, service_role;
-
--- A bump is now a time and, once it is in a proposal, that proposal. Rows live 10 minutes, so
--- the ones in the old shape are dropped. Their constraints and index go with the columns.
-delete from public.bumps;
-alter table public.bumps
-  drop column state,
-  drop column matched_with,
-  drop column outcome,
-  add column pair_id uuid references public.bump_pairs (id) on delete cascade;
-create index bumps_pair_idx on public.bumps (pair_id) where pair_id is not null;
-
--- ===========================================================================================
--- 6. Bump: the functions
--- ===========================================================================================
+-- {"unclear": true} when at least two other people bumped within 1.5 seconds of my last bump, else {}.
+-- It goes with every `waiting`: if nothing comes of the bump, the phones may have been mixed up, and
+-- scanning the code is surer than another try. It counts everybody, also whoever blocked me: who was
+-- in the crowd would tell.
+create function private.bump_crowd(p_me uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case when count(distinct o.user_id) >= 2 then jsonb_build_object('unclear', true) else '{}'::jsonb end
+  from (
+    select b.at from public.bumps b
+    where b.user_id = p_me and b.at > now() - interval '60 seconds'
+    order by b.id desc
+    limit 1
+  ) as mine
+  join public.bumps o
+    on o.user_id <> p_me and o.at between mine.at - interval '1.5 seconds' and mine.at + interval '1.5 seconds';
+$$;
 
 -- What one of the two people may see of a proposal:
 --   { outcome: 'confirm', pair_id, sign: { scene: 0..19, number: 10..99 } }  it is open
---   { outcome, contact }                                                     both said yes
+--   { outcome, contact, met_again, last_met_at }                             both said yes
 --   { outcome: 'waiting' }                                                   anything else
--- No name, face or id before both said yes, and never why it is over. If the other person has
--- blocked me, it is over for me. If I have blocked them, it goes on to its 30 seconds and leads
--- to nothing: ending it at once would tell me that the person I blocked is the one I bumped.
+-- No name, face or id before both said yes, and never why it is over (private.bump_crowd() may add a
+-- reason that is about nobody). If the other person has blocked me, it is over for me. If I have
+-- blocked them, it goes on to its 30 seconds and leads to nothing: ending it at once would tell me
+-- that the person I blocked is the one I bumped.
 create function private.bump_view(p_me uuid, p_pair uuid)
 returns jsonb
 language plpgsql
@@ -585,7 +662,8 @@ begin
   if v_pair.state = 'connected' then
     v_contact := private.contact_card(p_me, v_pair.other);
     if v_contact is not null then
-      return jsonb_build_object('outcome', v_pair.outcome, 'contact', v_contact);
+      return jsonb_build_object('outcome', v_pair.outcome, 'contact', v_contact)
+        || private.met_again(v_pair.outcome, p_me, v_pair.other, v_pair.made_at);
     end if;
   elsif v_pair.state = 'open'
     and v_pair.made_at > now() - interval '30 seconds'
@@ -598,7 +676,7 @@ begin
       'sign', jsonb_build_object('scene', v_pair.scene, 'number', v_pair.number));
   end if;
 
-  return jsonb_build_object('outcome', 'waiting');
+  return jsonb_build_object('outcome', 'waiting') || private.bump_crowd(p_me);
 end;
 $$;
 
@@ -614,10 +692,12 @@ $$;
 --   proposal. A later bump is a new try: it ends the open proposal I had, as a no would.
 -- Someone who calls in a loop spoils a bump each time they land next to a real one, so:
 --   at most 20 calls in 10 minutes, and one bump each that can be found (the latest);
---   after 5 proposals in 30 minutes that did not connect, a cool-off until the first of them
---   is 30 minutes old. It counts for both people, since the server cannot tell who was in the
---   way, and so the same two people get at most 3 of them: nobody alone can push someone else
---   into the cool-off. Both limits answer rate_limited, before the shared lock.
+--   after 5 proposals in 30 minutes that I left without an answer, a cool-off until the first of
+--   them is 30 minutes old. Left: I bumped again while it was open, or let its 30 seconds run out. A
+--   no counts for neither of the two (it is the right answer to a stranger's bump), and what the
+--   other one does never counts for me. The same two people get at most 3 proposals that come to
+--   nothing.
+--   Both limits answer rate_limited, before the shared lock.
 create or replace function public.bump_connect()
 returns jsonb
 language plpgsql
@@ -643,7 +723,8 @@ begin
      or (select count(*) from public.bump_pairs p
           where v_me in (p.user_a, p.user_b)
             and p.made_at > v_at - interval '30 minutes'
-            and (p.state = 'ended'
+            and not case when p.user_a = v_me then p.a_yes else p.b_yes end
+            and (p.dropped_by = v_me
               or (p.state = 'open' and p.made_at <= v_at - interval '30 seconds'))) >= 5 then
     raise exception 'rate_limited';
   end if;
@@ -666,9 +747,10 @@ begin
     end if;
   end if;
 
+  -- One that ran out stays open: it counts for whoever did not answer.
   update public.bump_pairs p
-     set state = 'ended'
-   where v_me in (p.user_a, p.user_b) and p.state = 'open';
+     set state = 'ended', dropped_by = v_me
+   where v_me in (p.user_a, p.user_b) and p.state = 'open' and p.made_at > v_at - interval '30 seconds';
 
   select b.id, b.user_id into v_other_id, v_other
   from public.bumps b
@@ -690,7 +772,7 @@ begin
 
   if v_other is null then
     insert into public.bumps (user_id, at) values (v_me, v_at);
-    return jsonb_build_object('outcome', 'waiting');
+    return private.bump_view(v_me, null);
   end if;
 
   -- One of 1,800 signs, from the strong random source, and not one that another open proposal
@@ -739,7 +821,7 @@ begin
   from public.bump_pairs p
   where p.id = p_pair and v_me in (p.user_a, p.user_b);
   if not found or not private.lock_pair(v_pair.user_a, v_pair.user_b) then
-    return jsonb_build_object('outcome', 'waiting');
+    return private.bump_view(v_me, null);
   end if;
 
   -- The row lock makes the two answers run one after the other.
@@ -757,13 +839,13 @@ begin
 
   if not p_yes then
     update public.bump_pairs p set state = 'ended' where p.id = p_pair;
-    return jsonb_build_object('outcome', 'waiting');
+    return private.bump_view(v_me, p_pair);
   end if;
 
   update public.bump_pairs p set a_yes = v_pair.a_yes, b_yes = v_pair.b_yes where p.id = p_pair;
 
   if v_pair.a_yes and v_pair.b_yes and not private.blocked_either(v_pair.user_a, v_pair.user_b) then
-    v_outcome := private.connect_in_person(v_pair.user_a, v_pair.user_b) ->> 'outcome';
+    v_outcome := private.connect_in_person(v_pair.user_a, v_pair.user_b, 'bump') ->> 'outcome';
     update public.bump_pairs p set state = 'connected', outcome = v_outcome where p.id = p_pair;
   end if;
 
@@ -795,25 +877,28 @@ end;
 $$;
 
 -- ===========================================================================================
--- 7. Grants (security requirement 5). claim_qr_token() is the one function `anon` may call.
+-- Grants. claim_qr_token() is the one function `anon` may call.
 -- ===========================================================================================
 
 revoke all on function
-  private.lock_pair(uuid, uuid),
-  private.contact_card(uuid, uuid),
-  private.link_ask_view(uuid, uuid, text, timestamptz),
-  private.blocks_close_link_asks(),
   private.connections_before_met(),
-  private.bump_view(uuid, uuid),
+  private.met_again(text, uuid, uuid, timestamptz),
+  private.connect_in_person(uuid, uuid, text),
+  private.blocks_close_link_asks(),
   public.claim_qr_token(text),
   public.ask_to_connect(text),
   public.get_link_asks(),
   public.answer_link_ask(uuid, boolean),
+  private.link_ask_view(uuid, uuid, text, timestamptz),
   public.my_link_ask(),
+  private.bump_crowd(uuid),
+  private.bump_view(uuid, uuid),
   public.bump_confirm(uuid, boolean)
 from public, anon, authenticated, service_role;
 
-grant execute on function public.claim_qr_token(text) to anon, authenticated;
+grant execute on function
+  public.claim_qr_token(text)
+to anon, authenticated;
 
 grant execute on function
   public.ask_to_connect(text),

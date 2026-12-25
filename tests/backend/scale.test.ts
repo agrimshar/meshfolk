@@ -1,36 +1,14 @@
-// Fast at any size (20261224000600_scale.sql): the set-based search against the old rule, the
-// kept last activity, chats by page, versions, pruning, the code limit, an index for every
-// foreign key, and a time budget for a person with 150 and with 500 connections.
+// Fast at any size: the set-based search against the old rule, the
+// kept last activity, chats by page, versions, pruning, the code limit, and an index for every
+// foreign key. How long things may take: time-budgets.test.ts.
 //
-// The random worlds and the large network are built by helpers/scale.sql in one transaction with
-// triggers off, and rolled back.
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import pg from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+// The random worlds are built by helpers/scale.sql in one transaction with triggers off, and rolled back.
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ChatListItem } from '../../src/lib/api.types.ts';
 import { chatList } from '../../src/lib/contract/chats.ts';
 import { checkAnswer } from '../../src/lib/contract/check.ts';
-import { env } from './helpers/env.ts';
+import { scratch } from './helpers/scratch.ts';
 import { createUser, expectApiError, introduce, meet, signedOut, sleep, sql, sqlNoTriggers, type TestUser } from './helpers/world.ts';
-
-const helpers = readFileSync(path.join(import.meta.dirname, 'helpers/scale.sql'), 'utf8');
-
-/** One transaction with the helpers of scale.sql, rolled back at the end. */
-async function scratch() {
-  const db = new pg.Client({ connectionString: env.adminDbUrl });
-  await db.connect();
-  await db.query("begin; set local statement_timeout = '100s'; set local session_replication_role = replica");
-  await db.query(helpers);
-  return {
-    query: db.query.bind(db),
-    async close() {
-      await db.query('rollback');
-      await db.end();
-    },
-  };
-}
-type Scratch = Awaited<ReturnType<typeof scratch>>;
 
 const contact = async (me: TestUser, other: TestUser) => (await me.api.getNetwork()).find((c) => c.id === other.id);
 const lastActive = async (me: TestUser, other: TestUser) => (await contact(me, other))?.last_active_at;
@@ -331,108 +309,6 @@ describe('"Prefer: count=planned"', () => {
       const before = await guesses();
       await add('gen_random_uuid()', 3000);
       expect(await guesses()).toEqual(before);
-    } finally {
-      await db.close();
-    }
-  });
-});
-
-describe('time budgets', () => {
-  // The best of three: this machine does other things too.
-  async function best(db: Scratch, text: string) {
-    let ms = Infinity;
-    for (let i = 0; i < 3; i += 1) {
-      const start = performance.now();
-      await db.query(text);
-      ms = Math.min(ms, performance.now() - start);
-    }
-    return Math.round(ms);
-  }
-
-  for (const { connections, search } of [{ connections: 150, search: 300 }, { connections: 500, search: 1000 }]) {
-    describe(`${connections} connections, each with ${connections} of their own`, () => {
-      let db: Scratch;
-      beforeAll(async () => {
-        db = await scratch();
-        await db.query(`select pg_temp.large_world(${connections}, ${connections})`);
-        await db.query('set local session_replication_role = origin');
-      });
-      afterAll(() => db.close());
-
-      it.each([
-        ['search with a sentence', `select public.search_network('{}', 'I need help with design')`, search],
-        ['search with a long ask and tags', `select public.search_network('{law,photography}', 'A designer who runs marathons, invests in biotech and speaks French')`, search],
-        ['the network list', 'select public.get_network()', 300],
-        ['all chats', 'select public.get_chats()', 500],
-        ['a page of chats', 'select public.get_chats(now(), 30)', 300],
-        ['what changed', 'select public.get_versions()', 500],
-        ['tags for the AI', 'select public.ai_network_tags((select auth.uid()))', 1500],
-      ])('%s', async (_name, text, budget) => {
-        expect(await best(db, text)).toBeLessThan(budget);
-      });
-    });
-  }
-
-  it('20,000 lines I cannot see in a group chat cost my list next to nothing', async () => {
-    const db = await scratch();
-    try {
-      const { rows: [{ me }] } = await db.query('select pg_temp.large_world(3, 3) as me');
-      // Three group chats: I blocked the writer, the writer blocked me, the lines were never delivered.
-      await db.query(`
-        insert into public.conversations (id, kind, created_at) select md5(c.id::text)::uuid, 'intro', now() - interval '50 days' from big_chats c;
-        insert into public.conversation_members (conversation_id, user_id, role, joined_at)
-          select md5(c.id::text)::uuid, u.id, u.role, now() - interval '50 days'
-          from big_chats c cross join lateral (values (c.other, 'target'), ('${me}'::uuid, 'requester')) as u(id, role);
-        insert into public.messages (conversation_id, sender_id, kind, body, created_at)
-          select md5(c.id::text)::uuid, c.other, 'text', 'Hello?', now() - interval '49 days' + s * interval '1 minute'
-          from generate_series(1, 20000) as s cross join big_chats c;
-        insert into public.blocks (blocker_id, blocked_id, created_at)
-          select case n when 1 then '${me}'::uuid else other end, case n when 1 then other else '${me}'::uuid end, now() - interval '50 days'
-          from big_chats where n in (1, 2);
-        insert into private.hidden_messages (message_id, user_id)
-          select m.id, '${me}' from public.messages m join big_chats c on c.n = 3 and m.conversation_id = md5(c.id::text)::uuid;
-        analyze public.messages, private.hidden_messages, public.blocks;
-        set local session_replication_role = origin`);
-      const { rows: [{ chats }] } = await db.query(`
-        select jsonb_path_query_array(public.get_chats(), '$[*] ? (@.kind == "intro")') as chats`);
-      expect((chats as ChatListItem[]).map((c) => [c.last_message, c.unread])).toEqual(Array(3).fill([null, false]));
-      expect(await best(db, 'select public.get_chats()')).toBeLessThan(400);
-    } finally {
-      await db.close();
-    }
-  });
-
-  it('a page of a chat of 5,000 messages, and a request for everybody\'s messages', async () => {
-    const db = await scratch();
-    try {
-      const { rows: [{ me }] } = await db.query('select pg_temp.large_world(3, 3) as me');
-      const { rows: [{ chat }] } = await db.query('select id as chat from big_chats where n = 1');
-      // Mine, and 60,000 in 12,000 chats of others.
-      await db.query(`
-        insert into public.messages (conversation_id, sender_id, kind, body, created_at)
-          select '${chat}', case when s % 2 = 0 then '${me}'::uuid else c.other end, 'text', 'An ordinary message.', now() - interval '19 days' + s * interval '1 minute'
-          from generate_series(1, 5000) as s cross join big_chats c where c.n = 1;
-        insert into public.messages (conversation_id, sender_id, kind, body)
-          select o.id, c.other, 'text', 'Not mine.'
-          from (select gen_random_uuid() as id from generate_series(1, 12000)) as o cross join generate_series(1, 5) cross join big_chats c where c.n = 2;
-        analyze public.messages;
-        set local session_replication_role = origin`);
-      const { rows: [{ middle }] } = await db.query(`select id as middle from public.messages where conversation_id = '${chat}' order by id offset 2500 limit 1`);
-      const { rows: [{ page }] } = await db.query(`select public.get_messages('${chat}', ${middle}, 50) as page`);
-      expect(page).toHaveLength(50);
-      expect(page[0].id).toBeLessThan(Number(middle));
-      const direct = `select id, body from public.messages where conversation_id = '${chat}' and id < ${middle} order by id desc limit 50`;
-
-      await db.query('set local role authenticated');
-      // Both ways to plan it: PostgREST keeps its statements, and Postgres picks one of the two.
-      for (const mode of ['force_custom_plan', 'force_generic_plan']) {
-        await db.query(`set local plan_cache_mode = ${mode}`);
-        expect(await best(db, `select public.get_messages('${chat}', ${middle}, 50)`), mode).toBeLessThan(50);
-        expect(await best(db, `select public.get_messages('${chat}')`), mode).toBeLessThan(50);
-        // What 1.x does, and the same with nothing to find it by.
-        expect(await best(db, direct), mode).toBeLessThan(500);
-        expect(await best(db, 'select id from public.messages order by body limit 1000'), mode).toBeLessThan(1000);
-      }
     } finally {
       await db.close();
     }

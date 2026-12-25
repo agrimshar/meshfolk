@@ -33,5 +33,12 @@ begin
   delete from public.conversations c
    where c.id = any (v_chats)
      and not exists (select 1 from public.conversation_members cm where cm.conversation_id = c.id);
+
+  -- Whoever stays in one: "read" makes an open chat ask get_chat() again, which knows who is left.
+  -- Without it, a message to a chat that is empty by now read "Sent" for up to a minute.
+  perform private.send_to_topic('conversation:' || cm.conversation_id::text || ':' || cm.user_id::text, 'read',
+                                jsonb_build_object('conversation_id', cm.conversation_id))
+     from public.conversation_members cm
+    where cm.conversation_id = any (v_chats) and cm.left_at is null;
 end;
 $function$;

@@ -1,4 +1,4 @@
-// Introduce two people, and thank the one who did (supabase/migrations/20261224000900_introduce.sql).
+// Introduce two people, and thank the one who did (supabase/migrations/20261224000800_introducing.sql).
 //
 // The two big comparisons come first: until both said yes, nobody can tell one ending from another.
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -522,6 +522,8 @@ describe('limits', () => {
     await fillUp(busy.noah);
     const id = await offer(busy.ines, busy.mia, busy.noah);
     expect(await busy.noah.api.getInboxIntroductions()).toHaveLength(6);
+    // Six were put to him; of the seventh he hears nothing.
+    expect(await kinds(busy.noah)).toEqual(Array(6).fill('intro_offer'));
     await expectApiError(busy.noah.api.answerIntroduction(id, true), 'not_allowed');
     expect(await status(busy.mia, id)).toBe('needs_answer');
     expect((await busy.noah.api.exportMyData()).introduced).toHaveLength(6);
@@ -721,10 +723,15 @@ describe('the thank-you', () => {
     const { chat } = await opened(w);
     const askNow = async (user: TestUser) => (await user.api.getOpenThanks()).map((t) => t.ask_now);
     await w.mia.api.sendMessage({ conversation_id: chat, body: 'Hello' });
-    await ageChat(chat, 7);
-    expect(await askNow(w.mia)).toEqual([false]);
+    await ageChat(chat, 6.9);
     // In their own chat counts too.
-    await w.noah.api.sendMessage({ conversation_id: await w.noah.api.openDirectChat(w.mia.id), body: 'Hi Mia' });
+    const own = await w.noah.api.openDirectChat(w.mia.id);
+    await w.noah.api.sendMessage({ conversation_id: own, body: 'Hi Mia' });
+    expect([await askNow(w.mia), await askNow(w.noah)]).toEqual([[false], [false]]);
+    await sql('delete from public.messages where conversation_id = $1', [own]);
+    await ageChat(chat, 0.1);
+    expect(await askNow(w.mia)).toEqual([false]);
+    await w.noah.api.sendMessage({ conversation_id: own, body: 'Hi Mia' });
     expect([await askNow(w.mia), await askNow(w.noah)]).toEqual([[true], [true]]);
     await w.mia.api.dismissThanks(chat);
     await w.mia.api.dismissThanks(chat);
@@ -750,21 +757,27 @@ describe('the thank-you', () => {
   });
 
   it('two people who never stop writing cost no more than two who said hello', async () => {
-    const w = await world();
+    const [w, few] = [await world(), await world()];
     const { chat } = await opened(w);
+    const { chat: short } = await opened(few);
+    for (const user of [few.mia, few.noah]) await user.api.sendMessage({ conversation_id: short, body: 'Hello' });
     await sqlNoTriggers(`
       insert into public.messages (conversation_id, sender_id, kind, body)
       select $1, (array[$2, $3]::uuid[])[1 + n % 2], 'text', 'And another thing' from generate_series(1, 20000) n`, [chat, w.mia.id, w.noah.id]);
     await sql('analyze public.messages');
-    await sqlNoTriggers("update public.conversations set created_at = created_at - interval '8 days' where id = $1", [chat]);
-    let best = Infinity;
-    for (let i = 0; i < 4; i += 1) {
-      const start = performance.now();
-      expect(await w.mia.api.getOpenThanks()).toMatchObject([{ ask_now: true }]);
-      best = Math.min(best, performance.now() - start);
+    await sqlNoTriggers("update public.conversations set created_at = created_at - interval '8 days' where id = any ($1)", [[chat, short]]);
+    // Turn by turn, so that both meet the same computer.
+    const best = { many: Infinity, two: Infinity };
+    for (let i = 0; i < 8; i += 1) {
+      for (const [name, user] of [['many', w.mia], ['two', few.mia]] as const) {
+        const start = performance.now();
+        expect(await user.api.getOpenThanks()).toMatchObject([{ ask_now: true }]);
+        best[name] = Math.min(best[name], performance.now() - start);
+      }
     }
     await sqlNoTriggers('delete from public.messages where conversation_id = $1', [chat]);
-    expect(best).toBeLessThan(120);
+    // Reading all 20,000 takes 25 ms and more.
+    expect(best.many, JSON.stringify(best)).toBeLessThan(best.two * 2 + 10);
   });
 
   it('after an ask only the one who asked is asked', async () => {

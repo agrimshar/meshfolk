@@ -1,5 +1,5 @@
 // Remember people: my private line (set_note), the days two people met (redeem_qr_token,
-// connect_in_person) and their story (get_story). supabase/migrations/20261224000700_memory.sql.
+// connect_in_person) and their story (get_story). supabase/migrations/20261224*: network, meeting, introducing.
 import pg from 'pg';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { BumpProposal, StoryFact } from '../../src/lib/api.types.ts';

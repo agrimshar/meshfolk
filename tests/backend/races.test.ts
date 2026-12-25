@@ -1,5 +1,5 @@
 // Two calls at the same moment, and an account deleted in the middle: links and bumps
-// (private.lock_pair in supabase/migrations/20261224000200_connect_safety.sql). One of the two
+// (private.lock_pair in supabase/migrations/20261224000400_people.sql). One of the two
 // calls runs in a transaction that stays open while the other arrives through the API, so every
 // test meets the same moment on every run.
 import pg from 'pg';

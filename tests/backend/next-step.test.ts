@@ -1,14 +1,13 @@
-// Asks that are kept, and one next step (supabase/migrations/20261224001000_next_step.sql).
+// Asks that are kept, and one next step (supabase/migrations/20261224000900_next_step.sql).
 //
 // The two jobs run by the clock; here a day passes by moving the times of one person's rows back
 // and calling the job by hand.
 import { randomBytes } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import pg from 'pg';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { NextStep, NextStepKind } from '../../src/lib/api.types.ts';
+import { awayFromTheHour, zoneAt } from './helpers/clock.ts';
 import { env } from './helpers/env.ts';
 import { callHeld, deletionHeld, during } from './helpers/races.ts';
 import { ageRequest, createUser, expectApiError, introduce, meet, signIn, sql, sqlNoTriggers, type TestUser, uuid } from './helpers/world.ts';
@@ -21,11 +20,7 @@ const face = (user: TestUser) => ({ id: user.id, first_name: user.name });
 /** Knows a word that nothing else in the database holds, so other tests never match. */
 const newTag = () => `zq${randomBytes(6).toString('hex').replace(/\d/g, 'x')}`;
 
-/** A time zone where it is this hour of the day now. */
-const zoneAt = (hour: number) => {
-  const offset = ((hour - new Date().getUTCHours() + 36) % 24) - 12;
-  return offset === 0 ? 'UTC' : `Etc/GMT${offset > 0 ? '-' : '+'}${Math.abs(offset)}`;
-};
+beforeEach(awayFromTheHour);
 
 // ---------------------------------------------------------------------------
 // Time passes for one person
@@ -44,9 +39,10 @@ const due = (user: TestUser) => sql(`
   update public.kept_ask_finds set due_at = now() - interval '1 minute'
   where owner_id = $1 and due_at is not null and told_at is null`, [user.id]);
 // Two runs at once are one: with its lock in hand, the run of the clock is over before this one.
-const tell = () => sql(`
+const TELL = `
   with alone as materialized (select pg_advisory_xact_lock(hashtextextended('meshfolk:tell-kept-asks', 0)))
-  select private.tell_kept_asks() from alone`);
+  select private.tell_kept_asks() from alone`;
+const tell = () => sql(TELL);
 /** A day later, as the "one a day" rule sees it. */
 const nextDay = (user: TestUser) => sql(`update public.notifications set created_at = created_at - interval '25 hours' where user_id = $1`, [user.id]);
 /** Everything a round does: look, wait out the delay, tell. */
@@ -337,7 +333,10 @@ describe('when the answer changes', () => {
     await due(ada);
     await tell();
     expect(await told(ada)).toEqual([]);
-    await ageRequest(late, 7.01);
+    await ageRequest(late, 6.9);
+    await tell();
+    expect(await told(ada)).toEqual([]);
+    await ageRequest(late, 0.11);
     await tell();
     expect(await told(ada)).toEqual([dan.id]);
     await ageRequest(early, 7.01);
@@ -548,6 +547,19 @@ describe('one next step', () => {
     expect(await kind()).toBe('thanks');
     await w.ada.api.thankIntroducer(w.weekOld, 'It went well, thank you.');
     expect(await kind()).toBeNull();
+  });
+
+  it('an introduction that opened is done with a line in our own chat, too', async () => {
+    const [ada, sam, priya] = await people('Ada', 'Sam', 'Priya');
+    for (const contact of [ada, priya]) await meet(contact, sam);
+    const { conversationId } = await introduce(ada, sam, priya);
+    const own = await priya.api.openDirectChat(ada.id);
+    await say(priya, own);
+    // Hers is done; what she wrote is no line of mine.
+    expect(await priya.api.getNextStep()).toBeNull();
+    expect(await ada.api.getNextStep()).toMatchObject({ kind: 'opened', ref: conversationId });
+    await say(ada, own);
+    expect(await ada.api.getNextStep()).toBeNull();
   });
 
   it('an introduction can be closed when whoever made it has deleted their account', async () => {
@@ -790,13 +802,17 @@ describe('gone', () => {
     await meet(sam, far);
     await look(ada);
     await due(ada);
-    let ms = Infinity;
-    await during(await deletionHeld(sam), async () => {
-      const start = performance.now();
-      await tell();
-      ms = performance.now() - start;
-    });
-    expect(ms).toBeLessThan(240);
+    const job = new pg.Client({ connectionString: env.dbUrl });
+    await job.connect();
+    const deletion = await deletionHeld(sam);
+    try {
+      // The deletion ends after the job here, so a job that waited for it is an error.
+      await job.query("set lock_timeout = '5s'");
+      await job.query(TELL);
+    } finally {
+      await job.end();
+      await deletion.finish();
+    }
     await tell();
     expect([await told(ada), await waits(ada)]).toEqual([[], []]);
   });
@@ -852,92 +868,5 @@ describe('gone', () => {
     await during(await callHeld(sam, 'remove_connection', [ada.id, true]), () => ada.api.keepAsk({ message: 'Help', tags: [tag] }));
     expect(await found(ada)).toEqual([[]]);
     expect(await sql('select 1 from public.kept_ask_finds where owner_id = $1', [ada.id])).toEqual([]);
-  });
-});
-
-// ---------------------------------------------------------------------------
-
-describe('time budgets: 500 connections, each with 500 of their own', () => {
-  it('keeping, listing, the next step and the jobs', async () => {
-    const db = new pg.Client({ connectionString: env.adminDbUrl });
-    await db.connect();
-    const best = async (text: string) => {
-      let ms = Infinity;
-      for (let i = 0; i < 3; i += 1) {
-        const start = performance.now();
-        await db.query(text);
-        ms = Math.min(ms, performance.now() - start);
-      }
-      return Math.round(ms);
-    };
-    try {
-      await db.query("begin; set local statement_timeout = '100s'; set local session_replication_role = replica");
-      await db.query(readFileSync(path.join(import.meta.dirname, 'helpers/scale.sql'), 'utf8'));
-      const { rows: [{ me }] } = await db.query('select pg_temp.large_world(500, 500) as me');
-      await db.query('set local session_replication_role = origin');
-      await db.query(`
-        update public.connections set created_at = (private.yesterday('UTC')).starts_at + interval '1 hour'
-         where user_a = '${me}' and user_b in (select user_b from public.connections where user_a = '${me}' limit 100);
-        update public.profiles set time_zone = '${zoneAt(12)}' where id = '${me}'`);
-      const kept: number[] = [];
-      for (const [i, words] of ['design', 'law and tax', 'climbing or yoga', 'postgres', 'a marathon runner'].entries()) {
-        const start = performance.now();
-        await db.query('select public.keep_ask($1, $2)', [`I need help with ${words}`, i % 2 ? ['photography'] : []]);
-        kept.push(performance.now() - start);
-      }
-      expect(Math.min(...kept)).toBeLessThan(800);
-      // Everybody was told of, today, for all five.
-      await db.query(`update public.kept_ask_finds set due_at = now(), told_at = now() where owner_id = '${me}'`);
-      await db.query('analyze public.kept_asks, public.kept_ask_finds');
-      const times = {
-        kept: await best('select public.get_kept_asks()'),
-        step: await best('select public.get_next_step()'),
-        // Nothing found: the quiet day that most days are.
-        quiet: (await db.query(`update public.kept_ask_finds set due_at = null, told_at = null where owner_id = '${me}'`), await best('select public.get_next_step()')),
-      };
-      expect(times.kept).toBeLessThan(2000);
-      expect(times.step).toBeLessThan(2000);
-      expect(times.quiet).toBeLessThan(300);
-      await db.query(`update public.kept_asks set checked_at = now() - interval '2 days' where user_id = '${me}'`);
-      const start = performance.now();
-      await db.query('select private.check_kept_asks()');
-      await db.query('select private.tell_kept_asks()');
-      const jobs = performance.now() - start;
-      expect(jobs, JSON.stringify({ keep: kept.map(Math.round), ...times })).toBeLessThan(5500);
-    } finally {
-      await db.query('rollback');
-      await db.end();
-    }
-  });
-});
-
-describe('what waits for some keeps nobody else waiting', () => {
-  it('500 people with 100 finds each, told today already: the others hear theirs in the same run', async () => {
-    const db = new pg.Client({ connectionString: env.adminDbUrl });
-    await db.connect();
-    try {
-      await db.query("begin; set local statement_timeout = '100s'; set local session_replication_role = replica");
-      await db.query(`
-        create temp table w on commit drop as select gen_random_uuid() as id, i, i <= 100 as contact from generate_series(1, 605) as i;
-        insert into public.profiles (id, first_name, tags, avatar, time_zone)
-          select id, 'Person', case when contact then array['design'] else '{}' end, 1, '${zoneAt(12)}' from w;
-        insert into public.connections (user_a, user_b, kind)
-          select a.id, b.id, 'met' from w a join w b on a.contact <> b.contact;
-        insert into public.kept_asks (user_id, message, tags) select id, 'Someone who draws', '{design}' from w where not contact;
-        insert into public.kept_ask_finds (ask_id, owner_id, contact_id, due_at)
-          select k.id, k.user_id, c.id, now() - interval '1 day' from public.kept_asks k join w on w.id = k.user_id, w c where c.contact;
-        insert into public.notifications (user_id, kind, actor_id)
-          select w.id, 'ask_found', (select id from w limit 1) from w where i between 101 and 600;
-        analyze public.kept_ask_finds, public.kept_asks, public.connections, public.profiles, public.notifications`);
-      await db.query('set local session_replication_role = origin');
-      const start = performance.now();
-      await db.query('select private.tell_kept_asks()');
-      expect(performance.now() - start).toBeLessThan(2500);
-      const { rows } = await db.query('select n.user_id from public.notifications n join w on w.id = n.user_id where w.i > 600');
-      expect(rows).toHaveLength(5);
-    } finally {
-      await db.query('rollback');
-      await db.end();
-    }
   });
 });

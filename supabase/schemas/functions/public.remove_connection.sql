@@ -45,16 +45,7 @@ begin
       and r.created_at > now() - private.request_ttl()
       and (v_me, p_contact) in ((r.mutual_id, t.target_id), (t.target_id, r.mutual_id))
   loop
-    perform private.close_target(v_row.request_id, v_row.target_id, 'removed', v_me, null);
+    perform private.close_target(v_row.request_id, v_row.target_id, 'removed', v_me);
   end loop;
-
-  -- A masked close ends for the requester here too, as after a block between the same two.
-  update public.intro_targets t
-     set requester_closed_at = now()
-    from public.intro_requests r
-   where r.id = t.request_id
-     and t.requester_closed_at > now()
-     and ((v_me, p_contact) in ((r.requester_id, r.mutual_id), (r.mutual_id, r.requester_id))
-       or (v_me, p_contact) in ((r.mutual_id, t.target_id), (t.target_id, r.mutual_id)));
 end;
 $function$;

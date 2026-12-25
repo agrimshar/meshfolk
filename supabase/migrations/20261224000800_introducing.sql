@@ -1,12 +1,5 @@
--- Introduce two people, and thank the one who did.
---
--- 1. open_introduction()        what happens when an introduction opens, for both paths: someone I
---                               was asked to introduce said yes (respond_to_intro), or two people I
---                               introduced myself both said yes (answer_introduction).
--- 2. introduce_two(), answer_introduction(), get_inbox_introductions()
--- 3. get_introductions()        my private list from both paths, and the threads in my network.
--- 4. thank_introducer(), dismiss_thanks(), get_open_thanks()
--- 5. The story, the data download, reminders, pushes and versions know the new path.
+-- Introduce two people, thank the one who did, the story of a connection, and the reminder of the last
+-- day to answer.
 --
 -- What each of the three reads, from the day of the introduction, a yes from both and their own
 -- answer alone:
@@ -17,20 +10,18 @@
 -- An introduction that can never open (a block, a suspension, a removal, a no) reads the same for
 -- everyone else until day 7. Only what the reader did shows at once: their own no, and their own
 -- block of the introducer, which hides it. An introducer who deletes their account takes it along.
---
--- Written in full here, from what they were: respond_to_intro, private.introductions and
--- send_answer_reminders. Changed in place, in whatever they are by now: push_allowed, push_claim,
--- get_versions, export_my_data and notifications_shape_check.
 
 -- ===========================================================================================
 -- 1. An introduction opens
 -- ===========================================================================================
 
--- Connects the two and opens the group chat of the three: the system line, then what the
+-- For both paths: someone I was asked to introduce said yes (respond_to_intro), or two people I
+-- introduced myself both said yes (answer_introduction).
+--   Connects the two and opens the group chat of the three: the system line, then what the
 -- introducer wrote. Returns the chat. Two people who are connected already just get the chat; if
 -- one of them had removed the other, they have each other again. A met row is never touched.
 --   The caller holds the three pairs (private.hold_pairs) and has checked that nobody blocked
--- anybody. private.erase_person() finds the system line by its wording. The roles are the ones
+-- anybody. private.lines_naming() finds the system line by its wording. The roles are the ones
 -- that every app build knows: p_first counts as the one who asked, p_second as the one picked.
 create function private.open_introduction(
   p_introducer uuid, p_first uuid, p_second uuid, p_notes text[], p_request uuid default null)
@@ -76,232 +67,9 @@ begin
 end;
 $$;
 
--- A target's answer. A no changes nothing for anyone else.
-create or replace function public.respond_to_intro(p_request uuid, p_accept boolean)
-returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_me uuid;
-  v_requester uuid;
-  v_mutual uuid;
-  v_note text;
-  v_conversation uuid;
-begin
-  if p_accept is null then
-    raise exception 'invalid_input';
-  end if;
-  v_me := private.require_profile();
-
-  select r.requester_id, r.mutual_id into v_requester, v_mutual
-  from public.intro_targets t
-  join public.intro_requests r on r.id = t.request_id
-  where t.request_id = p_request and t.target_id = v_me and t.status <> 'held';
-  if v_requester is null
-     or (p_accept and not private.hold_pairs(array[v_requester, v_requester, v_mutual],
-                                             array[v_mutual, v_me, v_me])) then
-    raise exception 'not_allowed';
-  end if;
-
-  -- The request row is locked so two targets who answer at once come one after the other.
-  perform 1
-  from public.intro_requests r
-  where r.id = p_request
-    and r.status in ('vouched', 'accepted')
-    and now() < r.created_at + private.request_ttl()
-  for update;
-  if found then
-    select t.vouch_note into v_note
-    from public.intro_targets t
-    where t.request_id = p_request and t.target_id = v_me and t.status = 'pending'
-    for update;
-  end if;
-  if v_note is null then
-    perform private.refuse_answer(v_me, p_request);
-  end if;
-
-  if not p_accept then
-    perform private.close_target(p_request, v_me, 'ignored', v_me, null);
-    return jsonb_build_object('conversation_id', null);
-  end if;
-
-  -- A block between any two of the three ends every path (security requirement 3).
-  -- block_user() already closes such rows; this is the second lock on the door.
-  if private.blocked_either(v_requester, v_mutual)
-     or private.blocked_either(v_requester, v_me)
-     or private.blocked_either(v_mutual, v_me) then
-    perform private.refuse_answer(v_me, p_request);
-  end if;
-
-  v_conversation := private.open_introduction(v_mutual, v_requester, v_me, array[v_note], p_request);
-
-  update public.intro_targets t
-     set status = 'accepted', answered_at = now(), conversation_id = v_conversation
-   where t.request_id = p_request and t.target_id = v_me;
-  update public.intro_requests r
-     set status = 'accepted', closed_at = now()
-   where r.id = p_request and r.status = 'vouched';
-
-  insert into public.notifications (user_id, kind, request_id, conversation_id)
-  values (v_requester, 'intro_accepted', p_request, v_conversation),
-         (v_mutual, 'intro_opened', p_request, v_conversation);
-
-  return jsonb_build_object('conversation_id', v_conversation);
-end;
-$$;
-
 -- ===========================================================================================
 -- 2. Introduce two people
 -- ===========================================================================================
-
--- One introduction. Its people are in introduction_sides, so that one who deletes their account
--- takes only their own side along: the other two must not notice.
---   ended_at: it can never open any more. Nobody is ever told, and nothing they read depends on it.
-create table public.introductions (
-  id uuid primary key default gen_random_uuid(),
-  introducer_id uuid not null references public.profiles (id) on delete cascade,
-  created_at timestamptz not null default now(),
-  opened_at timestamptz,
-  ended_at timestamptz,
-  conversation_id uuid references public.conversations (id) on delete set null,
-  constraint introductions_end_check check (opened_at is null or ended_at is null),
-  constraint introductions_chat_check check (conversation_id is null or opened_at is not null)
-);
-create index introductions_introducer_idx on public.introductions (introducer_id, created_at);
-create index introductions_conversation_idx on public.introductions (conversation_id)
-  where conversation_id is not null;
--- For the reminders.
-create index introductions_created_idx on public.introductions (created_at);
-
--- note: what the introducer wrote to this person.
--- delivered: false when it was never put to them (they removed the introducer, are suspended, or
--- have enough to answer already). It reads like silence to everyone else.
--- created_at: that of the introduction, here for the index.
-create table public.introduction_sides (
-  introduction_id uuid not null references public.introductions (id) on delete cascade,
-  person_id uuid not null references public.profiles (id) on delete cascade,
-  side smallint not null,
-  note text not null,
-  delivered boolean not null,
-  answer boolean,
-  answered_at timestamptz,
-  created_at timestamptz not null default now(),
-  primary key (introduction_id, person_id),
-  constraint introduction_sides_side_key unique (introduction_id, side),
-  constraint introduction_sides_side_check check (side in (1, 2)),
-  constraint introduction_sides_note_check check (char_length(note) between 1 and 500),
-  constraint introduction_sides_answer_check check (
-    (answer is null) = (answered_at is null) and (delivered or answer is null))
-);
-create index introduction_sides_person_idx on public.introduction_sides (person_id, created_at);
-
-create trigger introduction_sides_check_text
-  before insert or update of note on public.introduction_sides
-  for each row execute function private.check_text('text', 'note');
-
-alter table public.introductions enable row level security;
-alter table public.introduction_sides enable row level security;
-revoke all on public.introductions, public.introduction_sides from public, anon, authenticated, service_role;
-
--- intro_offer      to each of the two: someone wants to introduce me (introduction_id).
--- intro_opened     to the introducer and to the one who said yes first (introduction_id,
---                  conversation_id). Whoever says yes last is looking at it.
--- answer_reminder  one day left, as for an ask (introduction_id).
--- The app cannot read introduction_id: the kind alone tells it what to load again.
-alter table public.notifications
-  add column introduction_id uuid references public.introductions (id) on delete cascade;
-create index notifications_introduction_idx on public.notifications (introduction_id)
-  where introduction_id is not null;
-create unique index notifications_introduction_reminder_idx on public.notifications (introduction_id, user_id)
-  where kind = 'answer_reminder';
-
-do $$
-declare
-  v_rule text;
-begin
-  select pg_get_expr(c.conbin, c.conrelid) into strict v_rule
-  from pg_constraint c
-  where c.conrelid = 'public.notifications'::regclass and c.conname = 'notifications_shape_check';
-
-  alter table public.notifications drop constraint notifications_shape_check;
-  execute format(
-    'alter table public.notifications add constraint notifications_shape_check check (
-       (introduction_id is null and (%s))
-       or (introduction_id is not null and request_id is null and actor_id is null
-             and ((kind = ''intro_opened'' and conversation_id is not null)
-               or (kind in (''intro_offer'', ''answer_reminder'') and conversation_id is null))))',
-    v_rule);
-end;
-$$;
-
-insert into private.push_kinds (kind, setting, body, path, hours) values
-  ('intro_offer', 'introductions', 'Someone you met would like to introduce you', '/inbox', 72);
-
--- What the push says to one of the two who were introduced, where the introducer reads `body`.
-alter table private.push_kinds
-  add column body_introduced text,
-  add constraint push_kinds_body_introduced_check check (char_length(body_introduced) between 1 and 100);
-update private.push_kinds set body_introduced = 'Your introduction is open' where kind = 'intro_opened';
-
--- Does a text name this person? Whole words, whatever the case, the accents and a possessive s.
--- The first word of the name counts, and any longer one ("Mary Ann Miller": Mary, Miller). A name
--- that is an ordinary word too ("Will", "Can") or one letter counts when it is written like a
--- name; "a" and "I" never do. Scripts that put no space between words: the whole name, anywhere.
---   p_reader: the name of whoever reads the text. A word of their own name gives nobody away: not
--- "Sam" to a Sam who is introduced to a Sam, nor "Mary" to Mary Ann who is introduced to Mary Lou.
-create function private.names_person(p_text text, p_name text, p_reader text default '')
-returns boolean
-language sql
-immutable
-set search_path = ''
-as $$
-  select case
-    when p_name ~ '[\u0E00-\u0E7F\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]' then
-      char_length(p_name) > 1
-      and private.fold_text(p_name) <> private.fold_text(p_reader)
-      and position(btrim(private.fold_text(p_name)) in private.fold_text(p_text)) > 0
-    else exists (
-      select 1
-      from regexp_split_to_table(btrim(private.fold_text(p_name)), ' ') with ordinality as w (word, n)
-      where w.word not in ('', 'a', 'i')
-        and (w.n = 1 or char_length(w.word) > 3)
-        and position(' ' || w.word || ' ' in private.fold_text(p_text)) > 0
-        and position(' ' || w.word || ' ' in private.fold_text(p_reader)) = 0
-        and ((char_length(w.word) > 1
-              and w.word not in ('an', 'are', 'art', 'bill', 'can', 'chase', 'dawn', 'do', 'drew', 'even',
-                                 'faith', 'frank', 'grace', 'guy', 'he', 'hope', 'hunter', 'in', 'joy',
-                                 'long', 'mark', 'may', 'my', 'odd', 'per', 'rich', 'rose', 'see', 'sky',
-                                 'so', 'song', 'star', 'summer', 'sun', 'sunny', 'the', 'to', 'will', 'you'))
-             or private.strip_invisible(p_text) ~ ('\m(' || initcap(w.word) || '|' || upper(w.word) || ')\M')))
-  end;
-$$;
-
--- This group chat, while p_me is in it.
-create function private.chat_i_am_in(p_me uuid, p_conversation uuid)
-returns uuid
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select cm.conversation_id
-  from public.conversation_members cm
-  where cm.conversation_id = p_conversation and cm.user_id = p_me and cm.left_at is null;
-$$;
-
--- As a list shows them to p_me: null once their account is gone, or while I block them.
-create function private.person_for(p_me uuid, p_id uuid)
-returns jsonb
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select private.person(p_id)
-  where not exists (select 1 from public.blocks b where b.blocker_id = p_me and b.blocked_id = p_id);
-$$;
 
 -- An introduction that waits for p_user's answer, as far as they know.
 create function private.introduction_waits_for(p_user uuid, p_introduction uuid)
@@ -584,6 +352,19 @@ create trigger blocks_end_introductions
   after insert on public.blocks
   for each row execute function private.blocks_end_introductions();
 
+-- This group chat, while p_me is in it.
+create function private.chat_i_am_in(p_me uuid, p_conversation uuid)
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select cm.conversation_id
+  from public.conversation_members cm
+  where cm.conversation_id = p_conversation and cm.user_id = p_me and cm.left_at is null;
+$$;
+
 -- The Inbox beside get_inbox(), which keeps its shape for older app builds: every introduction
 -- that waits, and finished ones for 7 days. What needs my answer first, then waiting, opened,
 -- closed; newest first in each group.
@@ -663,10 +444,6 @@ begin
   ), '[]'::jsonb);
 end;
 $$;
-
--- ===========================================================================================
--- 3. Introductions I made
--- ===========================================================================================
 
 -- { introductions, threads }: for me alone.
 --   introductions: from both paths, newest first, at most 200: `people` (the one who asked and the
@@ -757,24 +534,8 @@ end;
 $$;
 
 -- ===========================================================================================
--- 4. Thank the one who did
+-- 3. Thank the one who did
 -- ===========================================================================================
-
--- One row for each introduced person and group chat, when there is something to keep: message_id is
--- the thank-you (an ordinary message in their chat with the introducer), or null after "Not now",
--- which says only that this person is not asked again.
-create table public.introduction_thanks (
-  conversation_id uuid not null references public.conversations (id) on delete cascade,
-  user_id uuid not null references public.profiles (id) on delete cascade,
-  message_id bigint references public.messages (id) on delete cascade,
-  primary key (conversation_id, user_id)
-);
-create index introduction_thanks_user_idx on public.introduction_thanks (user_id);
-create index introduction_thanks_message_idx on public.introduction_thanks (message_id)
-  where message_id is not null;
-
-alter table public.introduction_thanks enable row level security;
-revoke all on public.introduction_thanks from public, anon, authenticated, service_role;
 
 -- Who introduced p_me in this group chat. Null when I was not introduced there, or when they are gone.
 create function private.introducer_of(p_me uuid, p_conversation uuid)
@@ -930,11 +691,13 @@ end;
 $$;
 
 -- ===========================================================================================
--- 5. What already was
+-- 4. The story of a connection
 -- ===========================================================================================
 
--- Every introduction p_me was one of the two in, from both paths.
-create or replace function private.introductions(p_me uuid)
+-- Every introduction p_me was one of the two in, from both paths: who made it, who was on the other
+-- side, and when. get_story() reads only this, so a new way of introducing people is one more branch
+-- here and nothing there.
+create function private.introductions(p_me uuid)
 returns table (introducer uuid, other uuid, at timestamptz)
 language sql
 stable
@@ -961,10 +724,96 @@ as $$
   where s.person_id = p_me;
 $$;
 
+-- get_story(contact): the dated facts of this connection, oldest first: [{ kind, at, person, how }].
+--   introduced_by  someone introduced us: person made the introduction.
+--   met, met_again the days we met. how: 'scan', 'bump' or 'link', null for what was not written down
+--                  then. A link opened from far away connects too, so that is no meeting in person.
+--   introduced_me  the contact introduced me to someone: person is who that was.
+-- Only facts the contact knows too. A person is named only while they are in my own network.
+-- After a removal or a block either way, or when their account is gone, introduced_by stays
+-- without the name, and introduced_me, which says nothing without it, is left out.
+-- Not in my network: not_allowed.
+create function public.get_story(p_contact uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := private.require_profile();
+  v_kind text;
+  v_since timestamptz;
+begin
+  select c.kind, c.created_at into v_kind, v_since
+  from public.connections c
+  where c.user_a = v_me and c.user_b = p_contact
+    and not private.blocked_either(v_me, p_contact);
+  if v_kind is null then
+    raise exception 'not_allowed';
+  end if;
+
+  return (
+    with facts as (
+      select 'introduced_by' as kind, i.at, i.introducer as person, null::text as how
+      from private.introductions(v_me) i
+      where i.other = p_contact
+      union all
+      select 'introduced_me', i.at, i.other, null
+      from private.introductions(v_me) i
+      join public.connections c on c.user_a = v_me and c.user_b = i.other
+      where i.introducer = p_contact
+      union all
+      select case when row_number() over (order by m.met_at) = 1 then 'met' else 'met_again' end,
+             m.met_at, null, m.how
+      from public.meetings m
+      where m.user_low = least(v_me, p_contact) and m.user_high = greatest(v_me, p_contact)
+    ),
+    -- How we got connected is always told, also when who introduced us deleted their account and
+    -- the request went with it.
+    told as (
+      select f.kind, f.at, f.person, f.how from facts f
+      union all
+      select b.kind, v_since, null, null
+      from (values (case v_kind when 'met' then 'met' else 'introduced_by' end)) as b (kind)
+      where not exists (select 1 from facts f where f.kind = b.kind)
+    )
+    select jsonb_agg(
+             jsonb_build_object(
+               'kind', t.kind,
+               'at', t.at,
+               'person', case when c.user_b is not null then private.person(c.user_b) end,
+               'how', t.how)
+             order by t.at, t.kind, t.person)
+    from told t
+    left join public.connections c on c.user_a = v_me and c.user_b = t.person
+  );
+end;
+$$;
+
+-- ===========================================================================================
+-- 5. One reminder, for an ask and for an introduction
+-- ===========================================================================================
+
+-- The hour of the day there. A zone the server no longer knows counts as UTC.
+create function private.local_hour(p_zone text)
+returns integer
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  return extract(hour from now() at time zone p_zone);
+exception when invalid_parameter_value then
+  return extract(hour from now() at time zone 'UTC');
+end;
+$$;
+
 -- Once per ask or introduction, to the person who can still answer it, in the last 24 hours of
 -- their own time and between 9 and 20 where they are. Never to the asker or the introducer, and not
 -- while reminders are off or paused.
-create or replace function private.send_answer_reminders()
+create function private.send_answer_reminders()
 returns void
 language sql
 security definer
@@ -1001,94 +850,32 @@ as $$
   on conflict do nothing;
 $$;
 
--- A pattern that is there exactly once, and what takes its place.
 do $$
-declare
-  v_change record;
-  v_body text;
 begin
-  for v_change in
-    select x.fn, x.pattern, x.new
-    from (values
-      -- Pushed only while there is still something to answer.
-      ('private.push_allowed(uuid, bigint, bigint)', '(when ''answer_reminder'' then) (exists \()',
-       E'when ''intro_offer'' then private.introduction_waits_for(p_user, n.introduction_id)
-            \\1 private.introduction_waits_for(p_user, n.introduction_id) or \\2'),
-      -- To whoever was introduced, their own words (push_kinds.body_introduced).
-      ('public.push_claim(integer)', '(''body'', )k\.body,(.*left join public\.notifications n on n\.id = o\.notification_id)',
-       E'\\1coalesce(case when i.person_id is not null then k.body_introduced end, k.body),\\2
-      left join public.introduction_sides i on i.introduction_id = n.introduction_id and i.person_id = o.user_id'),
-      -- Older builds load the Inbox once more than they need; newer ones load both lists.
-      ('public.get_versions()', 'md5\(public\.get_inbox\(\)::text\)',
-       'md5(public.get_inbox()::text || public.get_inbox_introductions()::text)'),
-      -- What I wrote to the two I introduced, and what I answered when somebody introduced me. The
-      -- introducer's words to me are theirs, and so is a line that never reached me.
-      ('public.export_my_data()', '(where r\.mutual_id = v_me\),)',
-       E'\\1
-    ''introductions'', (
-      select coalesce(jsonb_agg(
-               jsonb_build_object(
-                 ''people'', (
-                   select coalesce(jsonb_agg(jsonb_build_object(''first_name'', p.first_name, ''note'', s.note)
-                                             order by s.side), ''[]''::jsonb)
-                   from public.introduction_sides s
-                   join public.profiles p on p.id = s.person_id
-                   where s.introduction_id = i.id),
-                 ''made_at'', i.created_at,
-                 ''status'', case
-                             when i.opened_at is not null then ''opened''
-                             when now() < i.created_at + private.request_ttl() then ''waiting''
-                             else ''closed''
-                           end)
-               order by i.created_at, i.id), ''[]''::jsonb)
-      from public.introductions i
-      where i.introducer_id = v_me),
-    ''introduced'', (
-      select coalesce(jsonb_agg(
-               jsonb_build_object(
-                 ''by'', p.first_name, ''offered_at'', i.created_at,
-                 ''answer'', case s.answer when true then ''yes'' when false then ''no'' end,
-                 ''answered_at'', s.answered_at,
-                 ''introduced_to'', (
-                   select op.first_name
-                   from public.introduction_sides o
-                   join public.profiles op on op.id = o.person_id
-                   where o.introduction_id = i.id and o.person_id <> v_me and i.opened_at is not null))
-               order by i.created_at, i.id), ''[]''::jsonb)
-      from public.introduction_sides s
-      join public.introductions i on i.id = s.introduction_id
-      join public.profiles p on p.id = i.introducer_id
-      where s.person_id = v_me and s.delivered),')
-    ) as x (fn, pattern, new)
-  loop
-    v_body := pg_get_functiondef(v_change.fn::regprocedure);
-    if regexp_count(v_body, v_change.pattern) <> 1 then
-      raise exception 'introduce: % does not hold % exactly once', v_change.fn, v_change.pattern;
-    end if;
-    execute regexp_replace(v_body, v_change.pattern, v_change.new);
-  end loop;
+  if exists (select 1 from pg_catalog.pg_available_extensions e where e.name = 'pg_cron') then
+    create extension if not exists pg_cron;
+    perform cron.schedule('meshfolk-answer-reminders', '4-59/15 * * * *', 'select private.send_answer_reminders()');
+  end if;
 end;
 $$;
 
--- ===========================================================================================
--- Grants
--- ===========================================================================================
-
 revoke all on function
   private.open_introduction(uuid, uuid, uuid, text[], uuid),
-  private.names_person(text, text, text),
-  private.chat_i_am_in(uuid, uuid),
-  private.person_for(uuid, uuid),
   private.introduction_waits_for(uuid, uuid),
-  private.blocks_end_introductions(),
-  private.introducer_of(uuid, uuid),
   public.introduce_two(uuid, uuid, text, text),
   public.answer_introduction(uuid, boolean),
+  private.blocks_end_introductions(),
+  private.chat_i_am_in(uuid, uuid),
   public.get_inbox_introductions(),
   public.get_introductions(),
+  private.introducer_of(uuid, uuid),
   public.thank_introducer(uuid, text),
   public.dismiss_thanks(uuid),
-  public.get_open_thanks()
+  public.get_open_thanks(),
+  private.introductions(uuid),
+  public.get_story(uuid),
+  private.local_hour(text),
+  private.send_answer_reminders()
 from public, anon, authenticated, service_role;
 
 grant execute on function
@@ -1098,5 +885,6 @@ grant execute on function
   public.get_introductions(),
   public.thank_introducer(uuid, text),
   public.dismiss_thanks(uuid),
-  public.get_open_thanks()
+  public.get_open_thanks(),
+  public.get_story(uuid)
 to authenticated;

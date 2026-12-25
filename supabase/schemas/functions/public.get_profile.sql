@@ -19,7 +19,8 @@ begin
            'kind', c.kind,
            'connected_at', c.created_at,
            'bio', case when c.kind = 'met' then p.bio end,
-           'introduced_by_name', case when c.kind = 'introduced' then ip.first_name end,
+           'introduced_by_name', case when c.kind = 'introduced'
+                                     then private.person(c.introduced_by) ->> 'first_name' end,
            'intro_conversation_id', case when c.kind = 'introduced' then (
               select conv.id
               from public.conversations conv
@@ -35,7 +36,6 @@ begin
     into v_result
   from public.connections c
   join public.profiles p on p.id = c.user_b
-  left join public.profiles ip on ip.id = c.introduced_by
   left join public.connection_notes k on k.owner_id = v_me and k.contact_id = c.user_b
   where c.user_a = v_me
     and c.user_b = p_contact

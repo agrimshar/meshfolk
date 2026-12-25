@@ -16,13 +16,18 @@ begin
       v_text := replace(v_text, v_name, '(name)');
     end if;
   end loop;
-  -- The others word by word, as names_person() knows them: "will" is a word, "Will" is Will.
+  -- The others word by word, as names_person() knows them: "will" is a word, "Will" is Will. The later
+  -- parts of a name go too when they are short ("Ann" in "Fay Ann"), but only with a capital: "de" and
+  -- "la" are words.
   return (
     select string_agg(
              case when w.word ~ '[[:alpha:]]' and exists (
-                         select 1 from unnest(p_names) as n (name)
+                         select 1
+                         from unnest(p_names) as n (name)
+                         cross join lateral regexp_split_to_table(btrim(n.name), '\s+') as part (word)
                          where n.name !~ '[\u0E00-\u0E7F\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]'
-                           and private.names_person(w.word, n.name))
+                           and (private.names_person(w.word, n.name)
+                                or (w.word ~ '^[[:upper:]]' and private.names_person(w.word, part.word))))
                   then '(name)' else w.word end, '' order by w.ord)
     from (select m.run[1] as word, m.ord
           from regexp_matches(v_text,

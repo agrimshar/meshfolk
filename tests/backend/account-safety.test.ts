@@ -1,4 +1,4 @@
-// Account safety (supabase/migrations/20261224000100_account_safety.sql).
+// Account safety (supabase/migrations/20261224000300_accounts.sql).
 //
 // 1. Signing out ends the session in the database at once, on every way in.
 // 2. Suspension: the person is out, everyone else sees only what a block or a pass looks like.
@@ -720,6 +720,14 @@ describe('reports outlive the accounts', () => {
     for (const { line } of rows) for (const word of [bad.id, good.id, bad.email, good.email, 'Bram', 'Gwen']) expect(line).not.toContain(word);
     const columns = await sql<{ column_name: string }>("select column_name from information_schema.columns where table_schema = 'private' and table_name = 'kept_reports' order by ordinal_position");
     expect(columns.map((c) => c.column_name)).toEqual(['report_id', 'reason', 'reported_at', 'email_hash', 'message_body', 'message_sent_at', 'note', 'handled_at', 'reported_id']);
+  });
+
+  it('the kept texts lose every part of a name, and no word of the text', async () => {
+    const clean = async (text: string, ...names: string[]) =>
+      (await sql<{ t: string }>('select private.without_names($1, $2::text[]) as t', [text, names]))[0]!.t;
+    expect(await clean("Fay Ann wrote. Ann's words, not Anna's.", 'Fay Ann', 'Will')).toBe("(name) (name) wrote. (name) words, not Anna's.");
+    expect(await clean('Will said he will. Ana de la Cruz: la casa de Cruz.', 'Ana de la Cruz', 'Will'))
+      .toBe('(name) said he will. (name) de la (name): la casa de (name).');
   });
 
   it('gone after 180 days, by the daily job', async () => {

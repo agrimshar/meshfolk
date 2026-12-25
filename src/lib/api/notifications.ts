@@ -50,11 +50,6 @@ export function notificationsApi({ client }: ApiContext) {
       await unwrap('register_push_token', nothing, client.rpc('register_push_token', { p_token: token, p_platform: platform }));
     },
 
-    /** Signed in. This phone is told nothing more. A session that ends takes its token with it. */
-    async unregisterPushToken(token: string): Promise<void> {
-      await unwrap('unregister_push_token', nothing, client.rpc('unregister_push_token', { p_token: token }));
-    },
-
     /** Onboarded. */
     async getNotificationSettings(): Promise<NotificationSettings> {
       return unwrap('get_notification_settings', notificationSettings, client.rpc('get_notification_settings'));

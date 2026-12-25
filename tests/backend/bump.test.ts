@@ -1,6 +1,5 @@
 // Bump: two phones bumped together get the same picture and number, and both people say yes
-// (bump_connect, bump_status, bump_confirm). supabase/migrations/20261224000200_connect_safety.sql,
-// and 20261224001300_ask_meet.sql for `unclear` and the cool-off.
+// (bump_connect, bump_status, bump_confirm). supabase/migrations/20261224000600_meeting.sql.
 // Bumps pair by arrival time only, so a stray open row from one test could match the next
 // test's call: every test starts with empty tables and fresh users.
 import { beforeEach, describe, expect, it } from 'vitest';

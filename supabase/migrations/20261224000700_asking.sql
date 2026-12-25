@@ -15,14 +15,9 @@
 -- that must not arrive (a block, a removal, an ask that ended unseen) is kept as `held`: it is
 -- never delivered and reads like silence, so the list and the answer never show who knows or
 -- blocks whom.
---
--- Written in full here: request_items, close_request, close_target, open_for_requester,
--- create_intro_request, cancel_intro_request, get_ask_status, get_vouch_candidates, submit_vouch,
--- pass_on_request, respond_to_intro and the two guards. Gone: roll_up_request, vouch_eligible.
--- Changed in place, in whatever they are by now: push_allowed, export_my_data, remove_connection.
 
 -- ===========================================================================================
--- The clock
+-- 1. Rules that hold for every ask
 -- ===========================================================================================
 
 -- How long the connector has. private.request_ttl() is the whole ask, and a target's time.
@@ -33,59 +28,9 @@ immutable
 set search_path = ''
 as $$ select interval '4 days' $$;
 
--- ===========================================================================================
--- Tables
--- ===========================================================================================
-
--- helped: the connector helped themselves, before any vouch.
--- cancelled_at: when the asker stopped waiting. closed_at is when the ask really ended, which only
--- its own side may see.
-alter table public.intro_requests
-  add column cancelled_at timestamptz,
-  drop constraint intro_requests_status_check,
-  drop constraint intro_requests_close_reason_check,
-  drop constraint intro_requests_shape_check;
-
--- Asks from before: what their asker already read as closed stays closed. Nobody's silence closes
--- an ask any more, so `answered` goes.
-alter table public.intro_requests disable trigger intro_requests_guard;
-update public.intro_requests r
-   set cancelled_at = case when not exists (
-                             select 1 from public.intro_targets t
-                             where t.request_id = r.id and t.requester_closed_at > now())
-                           then r.closed_at end,
-       close_reason = case when r.close_reason = 'answered' then 'cancelled' else r.close_reason end
- where r.status = 'closed';
-alter table public.intro_requests enable trigger intro_requests_guard;
-
-alter table public.intro_requests
-  add constraint intro_requests_status_check
-    check (status in ('pending_vouch', 'vouched', 'accepted', 'helped', 'closed')),
-  add constraint intro_requests_close_reason_check
-    check (close_reason in ('passed', 'blocked', 'removed', 'cancelled')),
-  add constraint intro_requests_shape_check check (
-       (status = 'pending_vouch' and vouched_at is null and closed_at is null and close_reason is null)
-    or (status = 'vouched' and vouched_at is not null and closed_at is null and close_reason is null)
-    or (status = 'accepted' and vouched_at is not null and closed_at is not null and close_reason is null)
-    or (status = 'helped' and vouched_at is null and closed_at is not null and close_reason is null)
-    or (status = 'closed' and closed_at is not null and close_reason is not null)),
-  add constraint intro_requests_cancelled_check check (cancelled_at is null or status = 'closed');
-
--- For the reminders.
-create index intro_requests_created_idx on public.intro_requests (created_at);
-
--- held: picked, never delivered.
-alter table public.intro_targets
-  drop constraint intro_targets_status_check,
-  drop constraint intro_targets_shape_check,
-  add constraint intro_targets_status_check check (status in ('pending', 'accepted', 'held', 'closed')),
-  add constraint intro_targets_shape_check check (
-       (status in ('pending', 'held') and answered_at is null and closed_at is null and close_reason is null
-          and conversation_id is null)
-    or (status = 'accepted' and answered_at is not null and closed_at is null and close_reason is null)
-    or (status = 'closed' and closed_at is not null and close_reason is not null
-          and (answered_at is not null) = (close_reason = 'ignored')));
-
+-- An ask moves forward and never back: pending_vouch, then vouched, helped or closed; vouched, then
+-- accepted or closed. A finished one changes only by the closed_by set-null of a deleted profile, or
+-- when its asker stops waiting (cancelled_at). Who it belongs to and what was asked never change.
 create or replace function private.intro_requests_guard()
 returns trigger
 language plpgsql
@@ -126,6 +71,8 @@ begin
 end;
 $$;
 
+-- A pick moves pending -> accepted or closed; held ones stay. A finished row changes only by set-null
+-- cascades (closed_by, conversation_id).
 create or replace function private.intro_targets_guard()
 returns trigger
 language plpgsql
@@ -150,9 +97,7 @@ begin
     if (new.status, new.answered_at, new.closed_at, new.close_reason)
          is not distinct from (old.status, old.answered_at, old.closed_at, old.close_reason)
        and (new.closed_by is not distinct from old.closed_by or new.closed_by is null)
-       and (new.conversation_id is not distinct from old.conversation_id or new.conversation_id is null)
-       and (new.requester_closed_at is not distinct from old.requester_closed_at
-            or new.requester_closed_at < old.requester_closed_at) then
+       and (new.conversation_id is not distinct from old.conversation_id or new.conversation_id is null) then
       return new;
     end if;
     raise exception 'a finished intro target cannot change';
@@ -162,52 +107,6 @@ begin
   return new;
 end;
 $$;
-
--- When it is day for this person. Only their own export shows it.
-alter table public.profiles
-  add column time_zone text not null default 'UTC',
-  add constraint profiles_time_zone_check check (char_length(time_zone) between 1 and 64);
-
--- ===========================================================================================
--- Kinds
--- ===========================================================================================
-
--- intro_opened     to the connector: someone they picked said yes (request_id, conversation_id).
--- intro_helped     to the asker: the connector helps themselves (request_id, conversation_id).
--- answer_reminder  to whoever holds the ask: one day left (request_id).
--- Added to the rule that stands, whatever it is.
-do $$
-declare
-  v_rule text;
-begin
-  select pg_get_expr(c.conbin, c.conrelid) into strict v_rule
-  from pg_constraint c
-  where c.conrelid = 'public.notifications'::regclass and c.conname = 'notifications_shape_check';
-
-  alter table public.notifications drop constraint notifications_shape_check;
-  execute format(
-    'alter table public.notifications add constraint notifications_shape_check check (
-       %s
-       or (kind in (''intro_opened'', ''intro_helped'')
-             and request_id is not null and conversation_id is not null and actor_id is null)
-       or (kind = ''answer_reminder''
-             and request_id is not null and conversation_id is null and actor_id is null))',
-    v_rule);
-end;
-$$;
-
--- One reminder per person and ask.
-create unique index notifications_answer_reminder_idx on public.notifications (request_id, user_id)
-  where kind = 'answer_reminder';
-
-insert into private.push_kinds (kind, setting, body, path, hours) values
-  ('intro_opened', 'introductions', 'Someone said yes to your introduction', '/chat/:conversation', 72),
-  ('intro_helped', 'introductions', 'Someone can help with what you asked', '/chat/:conversation', 72),
-  ('answer_reminder', 'reminders', 'Your time to answer is nearly over', '/inbox', 12);
-
--- ===========================================================================================
--- Shared rules
--- ===========================================================================================
 
 -- Does the asker still read it as waiting? From what they know alone: their ask, a yes, their own
 -- cancel and the time.
@@ -240,38 +139,6 @@ as $$
     and private.open_for_requester(r.status, r.created_at, r.cancelled_at)
     and not exists (select 1 from public.blocks b
                     where b.blocker_id = p_user and b.blocked_id = r.mutual_id);
-$$;
-
--- Nobody blocks, removes, meets or deletes any of these pairs until the transaction ends. Always
--- in one order, and always before a request row is locked. False when one of them is gone.
-create function private.hold_pairs(p_a uuid[], p_b uuid[])
-returns boolean
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_pair record;
-begin
-  for v_pair in
-    select distinct least(x.a, x.b) as low, greatest(x.a, x.b) as high
-    from unnest(p_a, p_b) as x (a, b)
-    order by 1, 2
-  loop
-    if not private.lock_pair(v_pair.low, v_pair.high) then
-      return false;
-    end if;
-  end loop;
-
-  perform 1
-  from (select x.a, x.b from unnest(p_a, p_b) as x (a, b)
-        union
-        select x.b, x.a from unnest(p_a, p_b) as x (a, b)) as p
-  join public.connections c on c.user_a = p.a and c.user_b = p.b
-  order by c.user_a, c.user_b
-  for key share of c;
-  return true;
-end;
 $$;
 
 -- The people an ask names stay until the transaction ends. A deletion locks the person first and
@@ -375,8 +242,9 @@ end;
 $$;
 
 -- Ends one introduction. The request stays as it is: neither the asker nor the connector may
--- notice. p_mask is what block_user() and suspend_user() still pass; nothing reads it any more.
-create or replace function private.close_target(p_request uuid, p_target uuid, p_reason text, p_by uuid, p_mask timestamptz)
+-- notice. The target is told, unless it was their own answer ('ignored').
+drop function private.close_target(uuid, uuid, text, uuid, timestamptz);
+create function private.close_target(p_request uuid, p_target uuid, p_reason text, p_by uuid)
 returns void
 language plpgsql
 security definer
@@ -398,9 +266,10 @@ end;
 $$;
 
 drop function private.roll_up_request(uuid);
+drop function private.vouch_eligible(uuid, uuid, uuid);
 
 -- ===========================================================================================
--- The Inbox
+-- 2. The Inbox
 -- ===========================================================================================
 
 -- The direct chat of the two, and the newest group chat of an ask, while p_me is in it.
@@ -661,13 +530,41 @@ as $$
                     where bl.blocker_id = p_viewer and bl.blocked_id in (g.requester_id, g.mutual_id));
 $$;
 
+-- The requests that are open, and those that ended within 7 days. First what needs my answer, by when
+-- it closes (an ask after 4 days, an introduction after 7); then waiting, accepted and closed ones,
+-- each by the newest.
+create or replace function public.get_inbox()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := private.require_profile();
+begin
+  return coalesce((
+    select jsonb_agg(i.item order by
+             i.group_rank,
+             case when i.needs_answer then (i.item ->> 'answer_by')::timestamptz end,
+             i.activity_at desc, i.sort_at desc, i.item ->> 'id')
+    from private.request_items(v_me) i
+    where i.done_at is null or i.done_at > now() - private.request_ttl()
+  ), '[]'::jsonb);
+end;
+$$;
+
 -- ===========================================================================================
--- Asking
+-- 3. Asking
 -- ===========================================================================================
 
 -- Ask p_mutual for help or an introduction. The same words and tags again while that ask is open
 -- (a double tap, a retry) answer with its id. Any other words are another ask: ask_open.
--- What get_ask_status() says about my own asks to them comes first. Were it last, not_allowed
+--   Between two asks to the same person are 12 hours (ask_cooldown), unless the earlier one got a yes:
+-- an introduction, or "I can help". The asker sees both at once, so the wait told them nothing. After
+-- any other ending the wait stays whole: that it stopped early would say that the ask has ended. At
+-- most 5 open asks (ask_open_limit) and 10 in 24 hours (ask_daily_limit).
+--   What get_ask_status() says about my own asks to them comes first. Were it last, not_allowed
 -- would tell me that an ask which reads waiting was ended by a removal or a block.
 create or replace function public.create_intro_request(p_mutual uuid, p_message text, p_tags text[] default '{}')
 returns uuid
@@ -712,6 +609,7 @@ begin
     if exists (
       select 1 from public.intro_requests r
       where r.requester_id = v_me and r.mutual_id = p_mutual
+        and r.status not in ('accepted', 'helped')
         and r.created_at > now() - interval '12 hours'
     ) then
       raise exception 'ask_cooldown';
@@ -753,35 +651,9 @@ begin
 end;
 $$;
 
--- "Stop waiting". Works for as long as the ask reads as waiting, also when it ended unseen.
-create or replace function public.cancel_intro_request(p_request uuid)
-returns void
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_me uuid := private.require_profile();
-begin
-  if exists (select 1 from public.intro_requests r where r.id = p_request and r.requester_id = v_me) then
-    perform private.hold_people(p_request);
-  end if;
-
-  perform 1
-  from public.intro_requests r
-  where r.id = p_request
-    and r.requester_id = v_me
-    and private.open_for_requester(r.status, r.created_at, r.cancelled_at)
-  for update;
-  if not found then
-    raise exception 'not_allowed';
-  end if;
-
-  perform private.close_request(p_request, 'cancelled', v_me);
-  update public.intro_requests r set cancelled_at = now() where r.id = p_request;
-end;
-$$;
-
+-- What the app needs to draw the limits before they are hit. My own asks only.
+--   mutuals: one entry per person with an open ask (as I see it) or a cooldown.
+--   daily_free_at: when the daily count drops below the limit, if it is at the limit.
 create or replace function public.get_ask_status()
 returns jsonb
 language plpgsql
@@ -818,8 +690,9 @@ begin
   from (
     select r.mutual_id,
            (array_agg(o.id order by o.created_at desc) filter (where o.id is not null))[1] as open_id,
-           case when max(r.created_at) > now() - interval '12 hours'
-                then max(r.created_at) + interval '12 hours' end as cooldown_until
+           case when max(r.created_at) filter (where r.status not in ('accepted', 'helped')) > now() - interval '12 hours'
+                then max(r.created_at) filter (where r.status not in ('accepted', 'helped')) + interval '12 hours'
+           end as cooldown_until
     from public.intro_requests r
     left join private.open_asks(v_me) o on o.id = r.id
     where r.requester_id = v_me
@@ -838,8 +711,40 @@ begin
 end;
 $$;
 
+-- "Stop waiting". Works for as long as the ask reads as waiting, also when it ended unseen.
+create or replace function public.cancel_intro_request(p_request uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := private.require_profile();
+begin
+  if exists (select 1 from public.intro_requests r where r.id = p_request and r.requester_id = v_me) then
+    perform private.hold_people(p_request);
+  end if;
+
+  perform 1
+  from public.intro_requests r
+  where r.id = p_request
+    and r.requester_id = v_me
+    and private.open_for_requester(r.status, r.created_at, r.cancelled_at)
+  for update;
+  if not found then
+    raise exception 'not_allowed';
+  end if;
+
+  perform private.close_request(p_request, 'cancelled', v_me);
+  update public.intro_requests r set cancelled_at = now() where r.id = p_request;
+  -- Always the same time. After a pass there is nobody left to tell, and that is a few milliseconds
+  -- faster than an ask that still stood.
+  perform pg_sleep(extract(epoch from now() + interval '100 milliseconds' - clock_timestamp()));
+end;
+$$;
+
 -- ===========================================================================================
--- Three answers
+-- 4. Three answers
 -- ===========================================================================================
 
 -- Whom I can introduce: everyone I have met, as get_network() lists them, without the asker and
@@ -879,12 +784,12 @@ begin
   return coalesce((
     select jsonb_agg(
              jsonb_build_object(
-               'id', x.id, 'first_name', x.first_name, 'avatar', x.avatar,
+               'id', x.id, 'first_name', x.first_name, 'avatar', x.avatar, 'wears', x.wears,
                'tags', to_jsonb(x.tags), 'matched_tags', to_jsonb(x.hits),
                'match', cardinality(x.hits) > 0, 'note', x.note)
              order by x.exact desc, cardinality(x.hits) desc, x.last_activity_at desc, x.id)
     from (
-      select p.id, p.first_name, p.avatar, p.tags, c.last_activity_at, k.body as note,
+      select p.id, p.first_name, p.avatar, p.wears, p.tags, c.last_activity_at, k.body as note,
              private.tag_hits(p.tags, v_tags, v_lexemes) as hits,
              (select count(*) from unnest(p.tags) as u(tag) where u.tag = any (v_tags)) as exact
       from public.connections c
@@ -1117,8 +1022,12 @@ begin
 end;
 $$;
 
--- A target's answer. A no changes nothing for anyone else. Two people who are connected already
--- just get the chat; if one of them had removed the other, they have each other again.
+-- A target's answer. A no changes nothing for anyone else. A yes opens the introduction
+-- (private.open_introduction), a group chat of the three.
+--   A yes to somebody who blocked me since closes my card and tells me so, all of it exactly as when
+-- they had stopped waiting a moment ago. Only refused, the card would go on asking for an answer that
+-- never works, as nothing else does. An exception would take the closing back, so the refusal is
+-- written out as the answer.
 create or replace function public.respond_to_intro(p_request uuid, p_accept boolean)
 returns jsonb
 language plpgsql
@@ -1131,7 +1040,6 @@ declare
   v_mutual uuid;
   v_note text;
   v_conversation uuid;
-  v_mutual_name text;
 begin
   if p_accept is null then
     raise exception 'invalid_input';
@@ -1166,46 +1074,20 @@ begin
   end if;
 
   if not p_accept then
-    perform private.close_target(p_request, v_me, 'ignored', v_me, null);
+    perform private.close_target(p_request, v_me, 'ignored', v_me);
     return jsonb_build_object('conversation_id', null);
   end if;
 
   -- A block between any two of the three ends every path (security requirement 3).
-  -- block_user() already closes such rows; this is the second lock on the door.
   if private.blocked_either(v_requester, v_mutual)
      or private.blocked_either(v_requester, v_me)
      or private.blocked_either(v_mutual, v_me) then
-    perform private.refuse_answer(v_me, p_request);
+    perform private.close_target(p_request, v_me, 'blocked', null);
+    perform set_config('response.status', '400', true);
+    return jsonb_build_object('code', 'P0001', 'message', 'not_allowed', 'hint', 'too_late', 'details', null);
   end if;
 
-  insert into public.connections (user_a, user_b, kind, introduced_by, created_at)
-  select c.user_b, c.user_a, c.kind, c.introduced_by, c.created_at
-  from public.connections c
-  where (c.user_a = v_requester and c.user_b = v_me) or (c.user_a = v_me and c.user_b = v_requester)
-  on conflict (user_a, user_b) do nothing;
-  if not private.connected_either(v_requester, v_me) then
-    insert into public.connections (user_a, user_b, kind, introduced_by)
-    values (v_requester, v_me, 'introduced', v_mutual),
-           (v_me, v_requester, 'introduced', v_mutual)
-    on conflict (user_a, user_b) do nothing;
-  end if;
-
-  insert into public.conversations (kind, request_id)
-  values ('intro', p_request)
-  returning id into v_conversation;
-
-  insert into public.conversation_members (conversation_id, user_id, role)
-  values (v_conversation, v_requester, 'requester'),
-         (v_conversation, v_mutual, 'introducer'),
-         (v_conversation, v_me, 'target');
-
-  select p.first_name into v_mutual_name from public.profiles p where p.id = v_mutual;
-
-  insert into public.messages (conversation_id, sender_id, kind, body)
-  values (v_conversation, null, 'system',
-          v_mutual_name || ' introduced you. Everyone here can see this chat.');
-  insert into public.messages (conversation_id, sender_id, kind, body)
-  values (v_conversation, v_mutual, 'intro', v_note);
+  v_conversation := private.open_introduction(v_mutual, v_requester, v_me, array[v_note], p_request);
 
   update public.intro_targets t
      set status = 'accepted', answered_at = now(), conversation_id = v_conversation
@@ -1222,162 +1104,18 @@ begin
 end;
 $$;
 
-drop function private.vouch_eligible(uuid, uuid, uuid);
-
--- ===========================================================================================
--- One reminder
--- ===========================================================================================
-
--- The app says which time zone the phone is in: an IANA name ("Europe/Berlin").
-create function public.set_time_zone(p_zone text)
-returns void
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_me uuid := private.require_profile();
-begin
-  if p_zone is null or char_length(p_zone) > 64 or p_zone !~ '^[A-Za-z]{2,}([/_+-][A-Za-z0-9]+)*$' then
-    raise exception 'invalid_input';
-  end if;
-  begin
-    perform now() at time zone p_zone;
-  exception when invalid_parameter_value then
-    raise exception 'invalid_input';
-  end;
-  update public.profiles p set time_zone = p_zone where p.id = v_me and p.time_zone <> p_zone;
-end;
-$$;
-
--- The hour of the day there. A zone the server no longer knows counts as UTC.
-create function private.local_hour(p_zone text)
-returns integer
-language plpgsql
-stable
-security definer
-set search_path = ''
-as $$
-begin
-  return extract(hour from now() at time zone p_zone);
-exception when invalid_parameter_value then
-  return extract(hour from now() at time zone 'UTC');
-end;
-$$;
-
--- Once per ask, to the person who can still answer it, in the last 24 hours of their own time and
--- between 9 and 20 where they are. Never to the asker, and not while reminders are off or paused.
-create function private.send_answer_reminders()
-returns void
-language sql
-security definer
-set search_path = ''
-as $$
-  insert into public.notifications (user_id, kind, request_id)
-  select h.user_id, 'answer_reminder', h.request_id
-  from (
-    select r.mutual_id as user_id, r.id as request_id
-    from public.intro_requests r
-    where r.status = 'pending_vouch'
-      and r.created_at > now() - private.answer_ttl()
-      and r.created_at <= now() - private.answer_ttl() + interval '24 hours'
-    union all
-    select t.target_id, r.id
-    from public.intro_requests r
-    join public.intro_targets t on t.request_id = r.id and t.status = 'pending'
-    where r.created_at > now() - private.request_ttl()
-      and r.created_at <= now() - private.request_ttl() + interval '24 hours'
-  ) h
-  join public.profiles p on p.id = h.user_id
-  left join private.notification_settings s on s.user_id = h.user_id
-  where coalesce(s.reminders, true)
-    and (s.paused_until is null or s.paused_until <= now())
-    and not private.is_suspended(h.user_id)
-    and private.local_hour(p.time_zone) between 9 and 19
-  on conflict (request_id, user_id) where kind = 'answer_reminder' do nothing;
-$$;
-
-do $$
-begin
-  if exists (select 1 from pg_catalog.pg_available_extensions e where e.name = 'pg_cron') then
-    create extension if not exists pg_cron;
-    perform cron.schedule('meshfolk-answer-reminders', '4-59/15 * * * *', 'select private.send_answer_reminders()');
-  end if;
-end;
-$$;
-
--- ===========================================================================================
--- Small changes in functions that other migrations own
--- ===========================================================================================
-
--- A pattern that is there exactly once, and what takes its place.
-do $$
-declare
-  v_change record;
-  v_body text;
-begin
-  for v_change in
-    select x.fn, x.pattern, x.new
-    from (values
-      -- A reminder leaves only while there is still something to answer.
-      ('private.push_allowed(uuid, bigint, bigint)',
-       '(t\.request_id = n\.request_id and t\.target_id = p_user and t\.status = ''pending''\))',
-       E'\\1
-            when ''answer_reminder'' then exists (
-              select 1 from public.intro_requests r
-              where r.id = n.request_id
-                and ((r.mutual_id = p_user and r.status = ''pending_vouch''
-                      and now() < r.created_at + private.answer_ttl())
-                     or (now() < r.created_at + private.request_ttl()
-                         and exists (select 1 from public.intro_targets t
-                                     where t.request_id = r.id and t.target_id = p_user
-                                       and t.status = ''pending''))))'),
-      ('public.export_my_data()',
-       'case when r\.status = ''accepted'' then ''accepted'' else ''closed'' end\),',
-       E'case when r.status in (''accepted'', ''helped'') then ''accepted'' else ''closed'' end),
-                 ''helped'', r.status = ''helped'','),
-      ('public.export_my_data()', '(''tour_done_at'', p\.tour_done_at,)',
-       E'\\1\n               ''time_zone'', p.time_zone,'),
-      -- The two people first, then their rows, as everywhere: with someone who is deleting their
-      -- account it would otherwise end in a deadlock.
-      ('public.remove_connection(uuid, boolean)',
-       '(delete from public\.connections c where c\.user_a = v_me and c\.user_b = p_contact;)',
-       E'if not private.lock_pair(v_me, p_contact) then
-    raise exception ''not_allowed'';
-  end if;
-
-  \\1')
-    ) as x (fn, pattern, new)
-  loop
-    v_body := pg_get_functiondef(v_change.fn::regprocedure);
-    if regexp_count(v_body, v_change.pattern) <> 1 then
-      raise exception 'asking: % does not hold % exactly once', v_change.fn, v_change.pattern;
-    end if;
-    execute regexp_replace(v_body, v_change.pattern, v_change.new);
-  end loop;
-end;
-$$;
-
--- ===========================================================================================
--- Grants
--- ===========================================================================================
-
 revoke all on function
   private.answer_ttl(),
   private.open_for_requester(text, timestamptz, timestamptz),
   private.open_asks(uuid),
-  private.hold_pairs(uuid[], uuid[]),
   private.hold_people(uuid),
   private.refuse_answer(uuid, uuid, boolean),
+  private.close_target(uuid, uuid, text, uuid),
   private.direct_chat(uuid, uuid),
   private.intro_chat(uuid, uuid),
-  private.local_hour(text),
-  private.send_answer_reminders(),
-  public.help_directly(uuid, text),
-  public.set_time_zone(text)
+  public.help_directly(uuid, text)
 from public, anon, authenticated, service_role;
 
 grant execute on function
-  public.help_directly(uuid, text),
-  public.set_time_zone(text)
+  public.help_directly(uuid, text)
 to authenticated;

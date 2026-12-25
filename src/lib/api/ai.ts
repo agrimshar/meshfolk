@@ -1,5 +1,4 @@
 import {
-  aiAsks,
   aiBio,
   type AiResult,
   aiTags,
@@ -8,7 +7,6 @@ import {
   type BioFromSpeech,
   type DraftIntroInput,
   type DraftVouchInput,
-  type SuggestAsksInput,
 } from '../contract/ai.ts';
 import type { Schema } from '../contract/schema.ts';
 import { type ApiContext, ApiError, check } from './context.ts';
@@ -73,10 +71,6 @@ export function aiApi({ client }: ApiContext) {
      */
     draftVouch(input: DraftVouchInput): Promise<AiResult<string>> {
       return invoke('draft_vouch', aiText, input, (a) => a.text);
-    },
-    /** Onboarded. 1 to 3 short asks (60 characters at most) for the Ask popup's chips (fixes F23). */
-    suggestAsks(input: SuggestAsksInput): Promise<AiResult<string[]>> {
-      return invoke('suggest_asks', aiAsks, input, (a) => a.asks);
     },
   };
 }

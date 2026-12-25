@@ -1,6 +1,6 @@
 // Introduction requests: asking, the three answers, and the limits on asking.
 //
-// One clock (supabase/migrations/20261224000800_asking.sql). An ask lives 7 days: the person asked
+// One clock (supabase/migrations/20261224000700_asking.sql). An ask lives 7 days: the person asked
 // answers until day 4, each person they pick until day 7. Until then nobody learns of a pass, an
 // ignore, a block, a removal or a cancel by anyone else.
 import { person, tags } from './people.ts';

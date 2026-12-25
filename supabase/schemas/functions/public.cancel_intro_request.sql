@@ -25,5 +25,8 @@ begin
 
   perform private.close_request(p_request, 'cancelled', v_me);
   update public.intro_requests r set cancelled_at = now() where r.id = p_request;
+  -- Always the same time. After a pass there is nobody left to tell, and that is a few milliseconds
+  -- faster than an ask that still stood.
+  perform pg_sleep(extract(epoch from now() + interval '100 milliseconds' - clock_timestamp()));
 end;
 $function$;

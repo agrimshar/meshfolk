@@ -1,6 +1,6 @@
 // Links: /c/<token> uses the code up and becomes a claim (claim_qr_token), the person asks with
 // it (ask_to_connect), and the code's owner answers (get_link_asks, answer_link_ask). The asker
-// follows it with my_link_ask. supabase/migrations/20261224000200_connect_safety.sql.
+// follows it with my_link_ask. supabase/migrations/20261224000600_meeting.sql.
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { ConnectedContact, RedeemOutcome } from '../../src/lib/api.types.ts';

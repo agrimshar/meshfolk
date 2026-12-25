@@ -28,7 +28,7 @@ begin
       and t.status = 'pending'
       and r.created_at > now() - private.request_ttl()
   loop
-    perform private.close_target(v_row.request_id, p_user, 'blocked', p_user, null);
+    perform private.close_target(v_row.request_id, p_user, 'blocked', p_user);
   end loop;
 
   delete from public.qr_tokens q where q.user_id = p_user;

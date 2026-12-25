@@ -11,117 +11,9 @@
 --
 -- A kind added later needs its row in private.push_kinds. A kind with no row sends nothing.
 
--- ---------------------------------------------------------------------------
--- Tables. All in `private`, closed to every API role: functions only.
--- ---------------------------------------------------------------------------
-
--- What a push says, where a tap goes (:conversation is replaced by the chat's id), which setting
--- turns it off, and for how many hours it still makes sense: Apple and Google hold it that long
--- for a phone that is off. Kinds are those of public.notifications, and 'message'.
--- Left out on purpose: connected, upgraded, already_connected and code_held (the app shows the
--- scan itself; link_yes is the one that somebody waits for) and intro_closed (a closed request is
--- never announced).
-create table private.push_kinds (
-  kind text primary key,
-  setting text not null,
-  body text not null,
-  path text not null,
-  hours integer not null default 72,
-  constraint push_kinds_setting_check check (setting in ('introductions', 'messages', 'reminders')),
-  constraint push_kinds_body_check check (char_length(body) between 1 and 100),
-  constraint push_kinds_path_check check (path ~ '^/[a-z]+(/:conversation)?$'),
-  constraint push_kinds_hours_check check (hours between 6 and 168)
-);
-
-insert into private.push_kinds (kind, setting, body, path, hours) values
-  ('intro_request', 'introductions', 'Someone asks you for an introduction', '/inbox', 72),
-  ('intro_vouched', 'introductions', 'Someone you met would like to introduce you', '/inbox', 72),
-  ('intro_accepted', 'introductions', 'An introduction was accepted', '/chat/:conversation', 72),
-  ('link_ask', 'introductions', 'Someone scanned your code and wants to connect', '/inbox', 24),
-  ('link_yes', 'introductions', 'You are connected with someone new', '/network', 72),
-  ('message', 'messages', 'You have a new message', '/chat/:conversation', 72);
-
--- One row per phone. The token is the key: it belongs to the last account that registered it, and
--- it goes with the session that did. Signed out here, from elsewhere or everywhere: no more pushes.
-create table private.push_tokens (
-  token text primary key,
-  user_id uuid not null references public.profiles (id) on delete cascade,
-  platform text not null,
-  registered_at timestamptz not null default now(),
-  session_id uuid not null references auth.sessions (id) on delete cascade,
-  constraint push_tokens_token_check
-    check (token ~ '^(ExponentPushToken|ExpoPushToken)\[[A-Za-z0-9_-]{10,128}\]$'),
-  constraint push_tokens_platform_check check (platform in ('ios', 'android'))
-);
-create index push_tokens_user_idx on private.push_tokens (user_id, registered_at);
-create index push_tokens_session_idx on private.push_tokens (session_id);
-
--- No row means the defaults: everything on, no pause.
-create table private.notification_settings (
-  user_id uuid primary key references public.profiles (id) on delete cascade,
-  introductions boolean not null default true,
-  messages boolean not null default true,
-  reminders boolean not null default true,
-  paused_until timestamptz
-);
-
--- One row per phone and event, until it is sent, no longer allowed, or 6 hours old.
--- next_at: when a worker may take it. A claim moves it 2 minutes on, so a worker that dies gives
--- its rows back; `claim` lets only the worker that holds a row report on it.
-create table private.push_outbox (
-  id bigint generated always as identity primary key,
-  user_id uuid not null references public.profiles (id) on delete cascade,
-  token text not null references private.push_tokens (token) on delete cascade,
-  notification_id bigint references public.notifications (id) on delete cascade,
-  message_id bigint references public.messages (id) on delete cascade,
-  attempts integer not null default 0,
-  claim uuid,
-  next_at timestamptz not null default now(),
-  created_at timestamptz not null default now(),
-  constraint push_outbox_event_check check (num_nonnulls(notification_id, message_id) = 1),
-  constraint push_outbox_notification_key unique (notification_id, token),
-  constraint push_outbox_message_key unique (message_id, token)
-);
-create index push_outbox_next_idx on private.push_outbox (next_at, id);
-create index push_outbox_user_idx on private.push_outbox (user_id);
-create index push_outbox_token_idx on private.push_outbox (token);
-
--- The last message push per person and chat, so a chat pushes once until it is read.
--- sent: a phone's push reached Expo. While false, the row counts only as long as the push waits
--- in the outbox: a push that never went out does not silence the chat.
-create table private.push_unread (
-  user_id uuid not null references public.profiles (id) on delete cascade,
-  conversation_id uuid not null references public.conversations (id) on delete cascade,
-  pushed_at timestamptz not null,
-  sent boolean not null default false,
-  primary key (user_id, conversation_id)
-);
-create index push_unread_conversation_idx on private.push_unread (conversation_id);
-
--- Expo's tickets, until the receipt is read (Expo keeps receipts for 24 hours). A ticket says
--- which phone, never what was sent.
-create table private.push_tickets (
-  ticket text primary key,
-  token text not null references private.push_tokens (token) on delete cascade,
-  sent_at timestamptz not null default now(),
-  check_at timestamptz not null default now() + interval '15 minutes'
-);
-create index push_tickets_token_idx on private.push_tickets (token);
-create index push_tickets_check_idx on private.push_tickets (check_at);
-
-alter table private.push_kinds enable row level security;
-alter table private.push_tokens enable row level security;
-alter table private.notification_settings enable row level security;
-alter table private.push_outbox enable row level security;
-alter table private.push_unread enable row level security;
-alter table private.push_tickets enable row level security;
-revoke all on private.push_kinds, private.push_tokens, private.notification_settings,
-              private.push_outbox, private.push_unread, private.push_tickets
-  from public, anon, authenticated, service_role;
-
--- ---------------------------------------------------------------------------
--- The app's functions
--- ---------------------------------------------------------------------------
+-- ===========================================================================================
+-- 1. The app's functions
+-- ===========================================================================================
 
 -- This phone belongs to me now, whoever had it before, for as long as I stay signed in on it. At
 -- most 10 phones a person: the one registered longest ago makes room.
@@ -254,9 +146,9 @@ begin
 end;
 $$;
 
--- ---------------------------------------------------------------------------
--- What may be pushed
--- ---------------------------------------------------------------------------
+-- ===========================================================================================
+-- 2. What may be pushed
+-- ===========================================================================================
 
 -- May this person's phone show this event, right now? Asked when the event happens and again
 -- when the push leaves, so what was muted, read, blocked, answered or paused in between stays
@@ -307,6 +199,17 @@ begin
             when 'intro_vouched' then exists (
               select 1 from public.intro_targets t
               where t.request_id = n.request_id and t.target_id = p_user and t.status = 'pending')
+            when 'intro_offer' then private.introduction_waits_for(p_user, n.introduction_id)
+            when 'ask_found' then private.told_find_stands(p_user, n.actor_id)
+            when 'answer_reminder' then private.introduction_waits_for(p_user, n.introduction_id) or exists (
+              select 1 from public.intro_requests r
+              where r.id = n.request_id
+                and ((r.mutual_id = p_user and r.status = 'pending_vouch'
+                      and now() < r.created_at + private.answer_ttl())
+                     or (now() < r.created_at + private.request_ttl()
+                         and exists (select 1 from public.intro_targets t
+                                     where t.request_id = r.id and t.target_id = p_user
+                                       and t.status = 'pending'))))
             when 'link_yes' then private.met_both(p_user, n.actor_id)
             else true
           end;
@@ -334,10 +237,10 @@ begin
 end;
 $$;
 
--- ---------------------------------------------------------------------------
--- Filling the outbox. A push problem never fails the insert it follows. The short lock_timeout is
--- part of that: a statement_timeout, 8 s for the app's calls, is no exception that can be caught.
--- ---------------------------------------------------------------------------
+-- ===========================================================================================
+-- 3. Filling the outbox. A push problem never fails the insert it follows. The short lock_timeout is
+--    part of that: a statement_timeout, 8 s for the app's calls, is no exception that can be caught.
+-- ===========================================================================================
 
 -- Wakes the `push` function, once per transaction. Vault holds its address (push_url) and the
 -- shared secret (push_secret); without them, or without pg_net, this does nothing.
@@ -470,9 +373,9 @@ create trigger messages_push
   after insert on public.messages
   for each row execute function private.push_on_message();
 
--- ---------------------------------------------------------------------------
--- The `push` Edge Function's side (service_role only)
--- ---------------------------------------------------------------------------
+-- ===========================================================================================
+-- 4. The `push` Edge Function's side (service_role only)
+-- ===========================================================================================
 
 create function private.push_expire()
 returns void
@@ -544,12 +447,13 @@ begin
     'messages', (
       select coalesce(jsonb_agg(
                jsonb_build_object(
-                 'id', o.id, 'to', o.token, 'kind', k.kind, 'body', k.body,
+                 'id', o.id, 'to', o.token, 'kind', k.kind, 'body', coalesce(case when i.person_id is not null then k.body_introduced end, k.body),
                  'ttl', k.hours * 3600 - floor(extract(epoch from now() - o.created_at))::integer,
                  'path', replace(k.path, ':conversation', coalesce(n.conversation_id::text, m.conversation_id::text, '')))
                order by o.id), '[]'::jsonb)
       from private.push_outbox o
       left join public.notifications n on n.id = o.notification_id
+      left join public.introduction_sides i on i.introduction_id = n.introduction_id and i.person_id = o.user_id
       left join public.messages m on m.id = o.message_id
       join private.push_kinds k on k.kind = coalesce(n.kind, 'message')
       where o.id = any (v_send)));
@@ -687,24 +591,20 @@ begin
 end;
 $$;
 
--- ---------------------------------------------------------------------------
--- Grants
--- ---------------------------------------------------------------------------
-
 revoke all on function
   public.register_push_token(text, text),
   public.unregister_push_token(text),
   public.get_notification_settings(),
   public.set_notification_settings(jsonb),
-  public.push_claim(integer),
-  public.push_done(uuid, jsonb),
-  public.push_receipts_claim(integer),
-  public.push_receipts_done(text[], text[]),
   private.push_allowed(uuid, bigint, bigint),
   private.push_wake(),
   private.push_on_notification(),
   private.push_on_message(),
   private.push_expire(),
+  public.push_claim(integer),
+  public.push_done(uuid, jsonb),
+  public.push_receipts_claim(integer),
+  public.push_receipts_done(text[], text[]),
   private.push_sweep()
 from public, anon, authenticated, service_role;
 
@@ -722,10 +622,7 @@ grant execute on function
   public.push_receipts_done(text[], text[])
 to service_role;
 
--- ---------------------------------------------------------------------------
--- Extensions and the one-minute job (both ship with Supabase, hosted and local)
--- ---------------------------------------------------------------------------
-
+-- Extensions and the one-minute job (both ship with Supabase, hosted and local).
 do $$
 begin
   if exists (select 1 from pg_catalog.pg_available_extensions e where e.name = 'pg_net') then

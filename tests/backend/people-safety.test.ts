@@ -1,4 +1,4 @@
-// People and safety (supabase/migrations/20261224001200_people_safety.sql), through the public
+// People and safety (supabase/migrations/20261224*: text, accounts, reports), through the public
 // API as real signed-in people, and through Auth's own code against stand-in providers
 // (helpers/oauthStub.ts, needs Docker) where somebody comes back with the same address.
 import { randomBytes } from 'node:crypto';
@@ -290,6 +290,30 @@ describe('reports', () => {
     expect(await open()).toEqual([]);
     expect(await sql('select way from private.suspended_ways where way = private.report_email_hash($1)', [hank.email])).toHaveLength(1);
     await expect(sql("select private.suspend_reported(-1, 'x')")).rejects.toThrow('leads to nobody');
+  });
+
+  it('a decision by number, about an account that is gone and whose address is suspended already, changes the whole case', async () => {
+    const [vera, hank, second] = [await createUser('Vera'), await createUser('Hank'), await createUser('Hank')];
+    await vera.api.reportUser({ user_id: hank.id, reason: 'spam' });
+    const report = await reportOf(hank);
+    await sql("select private.suspend_user($1, 'threats')", [hank.id]);
+    // The same person also came with Google, and has another account by it.
+    const [{ case_id: decision }] = await sql<{ case_id: string }>(
+      `insert into private.suspended_ways (way, case_id, reason)
+       select private.provider_hash('google', $1::text), s.case_id, s.reason from private.suspensions s where s.user_id = $1::uuid returning case_id`, [hank.id]);
+    await sql("insert into private.suspensions (user_id, reason, case_id) values ($1, 'threats', $2)", [second.id, decision]);
+    await hank.api.deleteAccount();
+
+    const end = new Date(Date.now() + 7 * 86_400_000);
+    await sql("select private.suspend_reported($1, 'spam', $2, 'staff')", [report, end]);
+    const all = await sql(
+      `select reason, until, created_by from private.suspended_ways where case_id = $1
+       union all select reason, until, created_by from private.suspensions where case_id = $1`, [decision]);
+    expect(all).toEqual(Array.from({ length: 3 }, () => ({ reason: 'spam', until: end, created_by: 'staff' })));
+    // And lifting it by address lifts all of it.
+    await sql('select private.unsuspend_address($1)', [hank.email]);
+    expect(await suspended(second.id)).toBe(false);
+    expect(await sql('select 1 from private.suspended_ways where case_id = $1', [decision])).toEqual([]);
   });
 
   it('tell the owner, when an address is set: the number and the reason, and nothing else', async () => {

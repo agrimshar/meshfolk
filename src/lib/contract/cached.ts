@@ -15,7 +15,6 @@ import { story } from './memory.ts';
 import { contactProfile, network } from './network.ts';
 import { keptAsks } from './nextStep.ts';
 import { notificationSettings } from './notifications.ts';
-import { tags } from './people.ts';
 import { myProfileOrNone } from './profile.ts';
 import { askStatus, inbox, vouchCandidates } from './requests.ts';
 import { blockedPeople } from './safety.ts';
@@ -51,8 +50,6 @@ const cached: Record<string, Cached | ((key: readonly unknown[]) => Cached)> = {
   blocked: blockedPeople,
   'notification-settings': notificationSettings,
   'ask-status': askStatus,
-  'ask-topics': tags,
-  'suggested-asks': null,
   versions: listVersions,
 };
 

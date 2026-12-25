@@ -1,4 +1,4 @@
-// Asking, attacked (supabase/migrations/20261224000800_asking.sql): what a curious person can try
+// Asking, attacked (supabase/migrations/20261224000700_asking.sql): what a curious person can try
 // over the public API, and two calls at the same moment. The day by day comparisons are in
 // asking.test.ts.
 import { randomBytes } from 'node:crypto';

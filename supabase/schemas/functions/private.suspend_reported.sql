@@ -9,6 +9,7 @@ AS $function$
 declare
   v_user uuid;
   v_hash text;
+  v_case uuid;
 begin
   select coalesce(k.reported_id, h.user_id), k.email_hash into v_user, v_hash
   from private.kept_reports k
@@ -22,10 +23,21 @@ begin
     if p_until <= now() then
       raise exception 'p_until is in the past';
     end if;
+    -- An address that is suspended already: its decision changes, for every account and every way of
+    -- the case, as in suspend_user().
+    select w.case_id into v_case
+    from private.suspended_ways w
+    where w.way = v_hash and (w.until is null or w.until > now());
+    v_case := coalesce(v_case, gen_random_uuid());
     insert into private.suspended_ways as w (way, case_id, reason, until, created_by)
-    values (v_hash, gen_random_uuid(), p_reason, p_until, p_by)
-    on conflict (way) do update
-      set reason = excluded.reason, until = excluded.until, created_by = excluded.created_by;
+    values (v_hash, v_case, p_reason, p_until, p_by)
+    on conflict (way) do update set case_id = excluded.case_id;
+    update private.suspensions s
+       set reason = p_reason, until = p_until, created_by = p_by
+     where s.case_id = v_case;
+    update private.suspended_ways w
+       set reason = p_reason, until = p_until, created_by = p_by
+     where w.case_id = v_case;
     -- They may be back already.
     perform private.recall_suspension(a.user_id)
     from private.proven_addresses a

@@ -56,7 +56,7 @@ begin
       and (p_me, p_user) in ((r.mutual_id, t.target_id), (t.target_id, r.mutual_id),
                              (t.target_id, r.requester_id))
   loop
-    perform private.close_target(v_row.request_id, v_row.target_id, 'blocked', p_me, null);
+    perform private.close_target(v_row.request_id, v_row.target_id, 'blocked', p_me);
   end loop;
 end;
 $function$;

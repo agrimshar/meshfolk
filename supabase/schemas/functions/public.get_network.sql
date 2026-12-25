@@ -19,7 +19,7 @@ begin
                'tags', to_jsonb(n.tags),
                'kind', n.kind,
                'connected_at', n.connected_at,
-               'introduced_by_name', n.introduced_by_name,
+               'introduced_by_name', private.person(n.introduced_by) ->> 'first_name',
                'last_active_at', n.last_active_at,
                'closeness_rank', n.closeness_rank,
                'note', (select k.body from public.connection_notes k
@@ -28,14 +28,13 @@ begin
     from (
       select p.id, p.first_name, p.avatar, p.wears, p.tags, c.kind,
              c.created_at as connected_at,
-             ip.first_name as introduced_by_name,
+             c.introduced_by,
              c.last_activity_at as last_active_at,
              case when c.kind = 'met' then
                row_number() over (partition by c.kind order by c.last_activity_at desc, p.first_name, p.id)
              end as closeness_rank
       from public.connections c
       join public.profiles p on p.id = c.user_b
-      left join public.profiles ip on ip.id = c.introduced_by
       where c.user_a = v_me
         and not exists (select 1 from public.blocks b where b.blocker_id = v_me and b.blocked_id = c.user_b)
         and not exists (select 1 from public.blocks b where b.blocker_id = c.user_b and b.blocked_id = v_me)

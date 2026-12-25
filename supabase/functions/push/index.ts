@@ -1,5 +1,5 @@
 // Edge Function `push`: sends what waits in private.push_outbox to Expo's push service, and reads
-// Expo's receipts. See core.ts for the rules and supabase/migrations/20261224000400_push.sql for
+// Expo's receipts. See core.ts for the rules and supabase/migrations/20261224001100_push.sql for
 // the queue. This file only does HTTP, the secret and the database calls.
 //
 // Called by the database, never by the app: private.push_wake (pg_net) after an insert, and

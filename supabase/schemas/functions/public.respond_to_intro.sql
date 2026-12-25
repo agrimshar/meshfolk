@@ -46,7 +46,7 @@ begin
   end if;
 
   if not p_accept then
-    perform private.close_target(p_request, v_me, 'ignored', v_me, null);
+    perform private.close_target(p_request, v_me, 'ignored', v_me);
     return jsonb_build_object('conversation_id', null);
   end if;
 
@@ -54,7 +54,7 @@ begin
   if private.blocked_either(v_requester, v_mutual)
      or private.blocked_either(v_requester, v_me)
      or private.blocked_either(v_mutual, v_me) then
-    perform private.close_target(p_request, v_me, 'blocked', null, null);
+    perform private.close_target(p_request, v_me, 'blocked', null);
     perform set_config('response.status', '400', true);
     return jsonb_build_object('code', 'P0001', 'message', 'not_allowed', 'hint', 'too_late', 'details', null);
   end if;

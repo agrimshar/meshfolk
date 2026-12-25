@@ -1,4 +1,4 @@
-// What a chat gives away (20261224001100_chat_safety.sql): ids that count nothing, a block that
+// What a chat gives away (20261224001000_chats.sql): ids that count nothing, a block that
 // freezes the other person, no direct read of who is in a chat, live events only when there is
 // news, and a chat's messages by page.
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -197,6 +197,37 @@ describe('a block freezes the other person', () => {
     expect(bodies(await hank.api.listMessages(group))).toContain('Mia introduced you. Everyone here can see this chat.');
   });
 
+  it('also where they only stand beside somebody else: who introduced us, and in my download', async () => {
+    const [vera, mia, hank] = [await createUser('Vera'), await createUser('Mia'), await createUser('Hank', { tags: ['sailing'] })];
+    await meet(mia, vera);
+    await meet(mia, hank);
+    await introduce(vera, mia, hank);
+    // Once more, by Mia herself.
+    const pair = await mia.api.introduceTwo({ a: { person_id: vera.id, note: 'You both sail.' }, b: { person_id: hank.id, note: 'You both sail.' } });
+    await vera.api.answerIntroduction(pair, true);
+    await hank.api.answerIntroduction(pair, true);
+    await vera.api.blockUser(mia.id);
+    const read = async () => ({
+      network: await vera.api.getNetwork(), page: await vera.api.getProfile(hank.id),
+      search: (await vera.api.searchNetwork({ tags: ['sailing'] })).direct,
+      hers: { ...(await vera.api.exportMyData()), exported_at: null },
+      his: { ...(await mia.api.exportMyData()), exported_at: null, profile: null },
+    });
+    const before = await read();
+    expect(before.network.map((c) => c.introduced_by_name)).toEqual(['Mia']);
+    expect(before.page.introduced_by_name).toBe('Mia');
+    expect(before.search.map((c) => c.introduced_by_name)).toEqual(['Mia']);
+    expect(before.hers).toMatchObject({
+      connections: [{ introduced_by: 'Mia' }], asks: [{ asked: 'Mia' }], introduced: [{ by: 'Mia', introduced_to: 'Hank' }], blocked: [{ first_name: 'Mia' }],
+    });
+    expect(before.his).toMatchObject({ vouches: [{ for: 'Vera', to: 'Hank' }], introductions: [{ people: [{ first_name: 'Vera' }, { first_name: 'Hank' }] }] });
+
+    await mia.api.updateProfile({ first_name: 'I am near you' });
+    await vera.api.updateProfile({ first_name: 'Verity' });
+    const after = await read();
+    expect({ ...after, hers: { ...after.hers, profile: null } }).toEqual({ ...before, hers: { ...before.hers, profile: null } });
+  });
+
   it('a line about somebody I blocked reaches no phone of mine', async () => {
     await warmRealtime();
     const { vera, mia, hank, group } = await groupOfThree();
@@ -311,6 +342,23 @@ describe('typing and "read"', () => {
     await stop();
   });
 
+  it('the last other person deletes the account: an open group chat hears "read", looks again and finds nobody', async () => {
+    const { vera, mia, hank, group } = await groupOfThree();
+    const [atVera, atMia] = [await listen(vera, group), await listen(mia, group)];
+    await hank.api.deleteAccount();
+    await waitFor(() => (atVera.heard.length && atMia.heard.length ? true : undefined));
+    expect((await vera.api.getChat(group)).members.map((m) => m.id)).toEqual([mia.id]);
+    // Who has left hears no more of the chat, as of everything else in it.
+    await mia.api.leaveConversation(group);
+    await mia.api.deleteAccount();
+    await waitFor(() => (atVera.heard.length > 1 ? true : undefined));
+    await sleep(1000);
+    expect({ vera: atVera.heard, mia: atMia.heard }).toEqual({ vera: ['read', 'read'], mia: ['read'] });
+    await expectApiError(vera.api.getChat(group), 'not_allowed');
+    expect(await sql("select topic from realtime.messages where topic like 'conversation:%'")).toEqual([]);
+    await Promise.all([atVera.stop(), atMia.stop()]);
+  });
+
   it('nothing of it is kept, also where a block keeps an event back', async () => {
     const { vera, hank, group } = await groupOfThree();
     await vera.api.blockUser(hank.id);
@@ -380,7 +428,10 @@ describe('"Stop waiting"', () => {
       const id = await ada.api.createIntroRequest({ mutual_id: kai.id, message: 'Who sails?', tags: [] });
       await act(kai, id, tia);
       const before = await ada.api.listNotifications();
+      const from = performance.now();
       await ada.api.cancelIntroRequest(id);
+      // After a pass there is nobody to tell. It must not be quicker for it.
+      expect(performance.now() - from, what).toBeGreaterThan(100);
       seen[what] = { new: (await ada.api.listNotifications()).length - before.length, kinds: before.map((n) => n.kind) };
       await ageRequest(id, 1);
     }

@@ -1,4 +1,4 @@
-// Asking and meeting, after the review (supabase/migrations/20261224001300_ask_meet.sql): how much a
+// Asking and meeting, after the review (supabase/migrations/20261224*: network, meeting, asking): how much a
 // person can search, what a block may show, a link that arrives late, the wait after a yes, what is
 // answered first, a closed ask on Network, and how two people met. The bump is in bump.test.ts.
 import { randomBytes } from 'node:crypto';
@@ -154,7 +154,7 @@ describe('a block shows nowhere', () => {
     const [ada, hub, stranger] = await people('Ada', 'Hub', 'Stranger');
     await meet(hub, ada);
     for (let i = 0; i < 5; i += 1) await meet(await createUser('Far', { tags: ['law'] }), hub);
-    for (const id of [hub.id, stranger.id, uuid()]) expect(await ada.api.getAskTopics(id)).toEqual([]);
+    for (const id of [hub.id, stranger.id, uuid()]) expect((await ada.client.rpc('get_ask_topics', { p_mutual: id })).data).toEqual([]);
   });
 });
 

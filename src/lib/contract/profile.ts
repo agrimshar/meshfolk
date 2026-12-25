@@ -1,6 +1,6 @@
-// My own profile, and build 1's first-time tips.
+// My own profile.
 import { person, tags } from './people.ts';
-import { bool, type Infer, isoDateTime, list, nullable, object, oneOf, text } from './schema.ts';
+import { bool, type Infer, isoDateTime, nullable, object, text } from './schema.ts';
 
 export const myProfile = object({
   ...person.fields,
@@ -34,7 +34,3 @@ export interface UpdateProfileInput {
   /** I am 18 or older. The time of the first yes is kept, and no later call moves it. */
   adult?: true;
 }
-
-export const tipId = oneOf('network', 'meet', 'inbox');
-export type TipId = Infer<typeof tipId>;
-export const tipIds = list(tipId);

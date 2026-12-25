@@ -245,14 +245,14 @@ isOneToOne: false
                   ]
                 },"intro_targets": {
                   Row: {
-                    "answered_at": string | null,"close_reason": string | null,"closed_at": string | null,"closed_by": string | null,"conversation_id": string | null,"created_at": string,"pick": number,"request_id": string,"requester_closed_at": string | null,"status": string,"target_id": string,"updated_at": string,"vouch_note": string
+                    "answered_at": string | null,"close_reason": string | null,"closed_at": string | null,"closed_by": string | null,"conversation_id": string | null,"created_at": string,"pick": number,"request_id": string,"status": string,"target_id": string,"updated_at": string,"vouch_note": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "answered_at"?: string | null,"close_reason"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"conversation_id"?: string | null,"created_at"?: string,"pick"?: number,"request_id": string,"requester_closed_at"?: string | null,"status"?: string,"target_id": string,"updated_at"?: string,"vouch_note": string
+                    "answered_at"?: string | null,"close_reason"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"conversation_id"?: string | null,"created_at"?: string,"pick"?: number,"request_id": string,"status"?: string,"target_id": string,"updated_at"?: string,"vouch_note": string
                   }
                   Update: {
-                    "answered_at"?: string | null,"close_reason"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"conversation_id"?: string | null,"created_at"?: string,"pick"?: number,"request_id"?: string,"requester_closed_at"?: string | null,"status"?: string,"target_id"?: string,"updated_at"?: string,"vouch_note"?: string
+                    "answered_at"?: string | null,"close_reason"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"conversation_id"?: string | null,"created_at"?: string,"pick"?: number,"request_id"?: string,"status"?: string,"target_id"?: string,"updated_at"?: string,"vouch_note"?: string
                   }
                   Relationships: [
                     {

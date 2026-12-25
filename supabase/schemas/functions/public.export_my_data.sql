@@ -33,7 +33,7 @@ begin
       select coalesce(jsonb_agg(
                jsonb_build_object(
                  'first_name', p.first_name, 'kind', c.kind, 'connected_at', c.created_at,
-                 'introduced_by', ip.first_name,
+                 'introduced_by', private.person(c.introduced_by) ->> 'first_name',
                  'note', (
                    select jsonb_build_object('text', k.body, 'written_at', k.updated_at)
                    from public.connection_notes k
@@ -46,7 +46,6 @@ begin
                order by c.created_at, p.id), '[]'::jsonb)
       from public.connections c
       join public.profiles p on p.id = c.user_b
-      left join public.profiles ip on ip.id = c.introduced_by
       where c.user_a = v_me and not private.blocked_either(v_me, c.user_b)),
     -- My asks through a code I opened as a link, as my_link_ask() shows the latest: a name comes
     -- with the yes.
@@ -64,7 +63,7 @@ begin
     'asks', (
       select coalesce(jsonb_agg(
                jsonb_build_object(
-                 'asked', p.first_name, 'message', r.message, 'tags', to_jsonb(r.tags),
+                 'asked', private.person(r.mutual_id) ->> 'first_name', 'message', r.message, 'tags', to_jsonb(r.tags),
                  'asked_at', r.created_at,
                  'status', coalesce(i.item ->> 'status',
                                     case when r.status in ('accepted', 'helped') then 'accepted' else 'closed' end),
@@ -72,29 +71,27 @@ begin
                  'introduced_to', i.item -> 'target' ->> 'first_name')
                order by r.created_at, r.id), '[]'::jsonb)
       from public.intro_requests r
-      join public.profiles p on p.id = r.mutual_id
       left join private.request_items(v_me) i
         on i.item ->> 'id' = r.id::text and i.item ->> 'role' = 'requester'
       where r.requester_id = v_me),
     'vouches', (
       select coalesce(jsonb_agg(
                jsonb_build_object(
-                 'for', rp.first_name, 'to', tp.first_name, 'note', t.vouch_note,
+                 'for', private.person(r.requester_id) ->> 'first_name',
+                 'to', private.person(t.target_id) ->> 'first_name', 'note', t.vouch_note,
                  'vouched_at', t.created_at)
                order by t.created_at, t.pick), '[]'::jsonb)
       from public.intro_targets t
       join public.intro_requests r on r.id = t.request_id
-      join public.profiles rp on rp.id = r.requester_id
-      join public.profiles tp on tp.id = t.target_id
       where r.mutual_id = v_me),
     'introductions', (
       select coalesce(jsonb_agg(
                jsonb_build_object(
                  'people', (
-                   select coalesce(jsonb_agg(jsonb_build_object('first_name', p.first_name, 'note', s.note)
+                   select coalesce(jsonb_agg(jsonb_build_object('first_name', private.person(s.person_id) ->> 'first_name',
+                                                                'note', s.note)
                                              order by s.side), '[]'::jsonb)
                    from public.introduction_sides s
-                   join public.profiles p on p.id = s.person_id
                    where s.introduction_id = i.id),
                  'made_at', i.created_at,
                  'status', case
@@ -108,18 +105,16 @@ begin
     'introduced', (
       select coalesce(jsonb_agg(
                jsonb_build_object(
-                 'by', p.first_name, 'offered_at', i.created_at,
+                 'by', private.person(i.introducer_id) ->> 'first_name', 'offered_at', i.created_at,
                  'answer', case s.answer when true then 'yes' when false then 'no' end,
                  'answered_at', s.answered_at,
                  'introduced_to', (
-                   select op.first_name
+                   select private.person(o.person_id) ->> 'first_name'
                    from public.introduction_sides o
-                   join public.profiles op on op.id = o.person_id
                    where o.introduction_id = i.id and o.person_id <> v_me and i.opened_at is not null))
                order by i.created_at, i.id), '[]'::jsonb)
       from public.introduction_sides s
       join public.introductions i on i.id = s.introduction_id
-      join public.profiles p on p.id = i.introducer_id
       where s.person_id = v_me and s.delivered),
     'kept_asks', (
       select coalesce(jsonb_agg(
@@ -152,10 +147,10 @@ begin
       where m.sender_id = v_me and m.kind = 'text'),
     'blocked', (
       select coalesce(jsonb_agg(
-               jsonb_build_object('first_name', p.first_name, 'blocked_at', b.created_at)
-               order by b.created_at, p.id), '[]'::jsonb)
+               jsonb_build_object('first_name', private.person(b.blocked_id) ->> 'first_name',
+                                  'blocked_at', b.created_at)
+               order by b.created_at, b.blocked_id), '[]'::jsonb)
       from public.blocks b
-      join public.profiles p on p.id = b.blocked_id
       where b.blocker_id = v_me),
     'settings', (
       select jsonb_build_object(

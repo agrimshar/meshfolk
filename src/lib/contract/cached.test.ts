@@ -37,7 +37,6 @@ const ROWS: Partial<Record<keyof typeof queryKeys, { key: readonly unknown[]; da
   blocked: { key: queryKeys.blocked, data: [] },
   notificationSettings: { key: queryKeys.notificationSettings, data: { introductions: true, messages: true, reminders: false, paused_until: null } },
   askStatus: { key: queryKeys.askStatus, data: { open_count: 0, open_limit: 5, daily_count: 0, daily_limit: 10, daily_free_at: null, mutuals: [] } },
-  askTopics: { key: queryKeys.askTopics(ID), data: ['figma'] },
   versions: { key: queryKeys.versions, data: { network: { version: 'a1', at: 1 }, chats: null, inbox: null, profile: null } },
 };
 
@@ -50,7 +49,6 @@ const OFF_THE_DEVICE: [key: readonly unknown[], data: unknown][] = [
   [queryKeys.introDraft(ID, 'design'), ok('Hi Sam')],
   [queryKeys.vouchDraft(ID, ID), { status: 'unavailable' }],
   [queryKeys.bioTags('I draw'), ok(['figma'])],
-  [queryKeys.suggestedAsks(ID, ['figma']), ok(['A logo review'])],
 ];
 
 /** The first word of every key; the "all of these" keys share theirs with one above. */

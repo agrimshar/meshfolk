@@ -141,12 +141,11 @@ describe('Catalog', () => {
       select table_name, column_name, grantee from information_schema.column_privileges
       where table_schema = 'private' and grantee in ('anon', 'authenticated', 'service_role', 'PUBLIC')`);
     expect(columns).toEqual([]);
-    // about_id (messages), all of conversation_members, requester_closed_at (intro_targets)
-    // and tour_done_at, ai_enabled and adult_confirmed_at (profiles) are never granted.
+    // about_id (messages), all of conversation_members, and tour_done_at, ai_enabled and adult_confirmed_at (profiles) are never granted.
     const added = await sql(`
       select table_name, column_name, grantee from information_schema.column_privileges
       where table_schema = 'public'
-        and column_name in ('about_id', 'removed_at', 'hidden_before', 'typing', 'typing_at', 'requester_closed_at', 'tour_done_at', 'ai_enabled', 'adult_confirmed_at')
+        and column_name in ('about_id', 'removed_at', 'hidden_before', 'typing', 'typing_at', 'tour_done_at', 'ai_enabled', 'adult_confirmed_at')
         and grantee in ('anon', 'authenticated')`);
     expect(added).toEqual([]);
   });

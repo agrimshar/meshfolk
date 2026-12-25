@@ -1,4 +1,4 @@
-// Content safety, the AI choice and data rights (20261224000500_content_safety.sql), through
+// Content safety, the AI choice and data rights (supabase/migrations/20261224*: text, people, reports), through
 // the public API as real signed-in people. The `ai` function itself is in ai.test.ts.
 // Blocked words are read from private.blocked_terms, so this file spells out none of the slurs.
 import pg from 'pg';

@@ -190,7 +190,7 @@ beforeAll(async () => {
   await priya.api.reportUser({ user_id: bo.id, reason: 'spam' });
   await agrim.api.reportUser({ user_id: priya.id, reason: 'other', note: 'a note' });
   await priya.api.createQrToken();
-  await priya.api.dismissTips(['network']);
+  await priya.client.rpc('dismiss_tips', { p_tips: ['network'] });
   await sql('update public.profiles set ai_enabled = true where id = $1', [priya.id]);
   await sql('select public.ai_allow_call($1, $2)', [priya.id, 'tags_from_bio']);
 
@@ -561,7 +561,7 @@ describe('signing up again with the same email', () => {
     expect(await api.getPastRequests()).toEqual([]);
     expect(await api.getChats()).toEqual([]);
     expect(await api.getBlocked()).toEqual([]);
-    expect(await api.getTips()).toEqual([]);
+    expect((await client.rpc('get_tips')).data).toEqual([]);
     expect(await api.listNotifications()).toEqual([]);
     // Nobody is connected to, blocking or blocked by the new account.
     expect(await sql('select 1 from public.connections where user_a = $1 or user_b = $1', [id])).toEqual([]);

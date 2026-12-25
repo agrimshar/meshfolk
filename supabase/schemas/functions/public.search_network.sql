@@ -23,13 +23,12 @@ begin
                jsonb_build_object(
                  'id', p.id, 'first_name', p.first_name, 'avatar', p.avatar, 'wears', p.wears,
                  'tags', to_jsonb(p.tags), 'kind', c.kind,
-                 'introduced_by_name', ip.first_name,
+                 'introduced_by_name', private.person(c.introduced_by) ->> 'first_name',
                  'matched_tags', d.item -> 'tags')
                order by d.ord), '[]'::jsonb)
       from jsonb_array_elements(v_found -> 'direct') with ordinality as d(item, ord)
       join public.connections c on c.user_a = v_me and c.user_b = (d.item ->> 'id')::uuid
       join public.profiles p on p.id = c.user_b
-      left join public.profiles ip on ip.id = c.introduced_by
       where d.ord <= 50),
     'through', (
       select coalesce(jsonb_agg(

@@ -1,4 +1,3 @@
-import { tags } from '../contract/people.ts';
 import {
   type AskStatus,
   askStatus,
@@ -48,14 +47,6 @@ export function requestsApi({ client }: ApiContext) {
     /** Onboarded. My limits on asking, and the mutuals I may not ask now (fixes F24). */
     async getAskStatus(): Promise<AskStatus> {
       return unwrap('get_ask_status', askStatus, client.rpc('get_ask_status'));
-    },
-
-    /**
-     * Onboarded. Always []. For app builds up to 1.1.0, which show nothing for it: a list of what
-     * the people behind a contact share could point at one of them.
-     */
-    async getAskTopics(mutualId: Uuid): Promise<string[]> {
-      return unwrap('get_ask_topics', tags, client.rpc('get_ask_topics', { p_mutual: mutualId }));
     },
 
     /**

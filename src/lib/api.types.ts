@@ -7,7 +7,7 @@
 
 export type { IsoDateTime, Uuid } from './contract/schema.ts';
 export type { ConnectionKind, Person } from './contract/people.ts';
-export type { MyProfile, TipId, UpdateProfileInput } from './contract/profile.ts';
+export type { MyProfile, UpdateProfileInput } from './contract/profile.ts';
 export type {
   AskToConnectResult,
   BumpProposal,
@@ -83,7 +83,7 @@ export type {
 export type { BlockedPerson, ReportInput, ReportLinkAskInput, ReportMessageInput, ReportReason } from './contract/safety.ts';
 export type { MyData } from './contract/export.ts';
 export type { ListVersions, Versions } from './contract/versions.ts';
-export type { AiConsent, AiResult, BioFromSpeech, DraftIntroInput, DraftVouchInput, SuggestAsksInput } from './contract/ai.ts';
+export type { AiConsent, AiResult, BioFromSpeech, DraftIntroInput, DraftVouchInput } from './contract/ai.ts';
 export type { ConversationChannel, ConversationChannelHandlers, LiveStatus, Unsubscribe } from './contract/realtime.ts';
 
 /**
@@ -96,7 +96,7 @@ export type { ConversationChannel, ConversationChannelHandlers, LiveStatus, Unsu
  * - rate_limited:    too many requests, messages, reports or live QR codes; try later.
  * - not_allowed:     not possible: missing, not yours, already answered, expired, blocked or
  *                    not connected. Pick the words from the screen (for a scan: "That code has
- *                    expired"; for a request: "This request has closed").
+ *                    expired"; for a request: "This has closed").
  * - too_late:        my answer to a request that did reach me came after it was over: its time ran
  *                    out, or someone ended it (never says which).
  * - text_not_allowed: the server's word filter refused what I wrote. Only I am told.

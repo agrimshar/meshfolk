@@ -51,14 +51,6 @@ export const queryKeys = {
   notificationSettings: ['notification-settings'] as const,
   /** My ask limits and the mutuals I may not ask now (get_ask_status, fixes F24). */
   askStatus: ['ask-status'] as const,
-  /** Tags the people a mutual can introduce me to hold (get_ask_topics, fixes F23). */
-  askTopics: (mutualId: string) => ['ask-topics', mutualId] as const,
-  /** Every mutual's topics; invalidate with this. */
-  askTopicsAll: ['ask-topics'] as const,
-  /** AI suggested asks for a mutual and its topics (suggest_asks, fixes F23). */
-  suggestedAsks: (mutualId: string, tags: readonly string[]) => ['suggested-asks', mutualId, ...tags] as const,
-  /** Every suggested-asks entry for one mutual (dropped when they leave my network, F20). */
-  suggestedAsksFor: (mutualId: string) => ['suggested-asks', mutualId] as const,
   /** Every intro draft to one mutual (dropped when they leave my network, F20). */
   introDraftsFor: (mutualId: string) => ['draft', 'intro', mutualId] as const,
   /** The version of each list that live updates watch (src/lib/realtime/versions.ts). Not a call. */
