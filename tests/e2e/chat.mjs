@@ -21,6 +21,7 @@
 // refused    Words the filter refuses: a kind line, Edit puts them back into the composer.
 // failed     The server does not answer: "Not sent." with "Try again" and "Discard", and in the list.
 // offline    The banner; the message says that it waits, and goes when the phone is back.
+// silent     The same on a line that carries nothing while the browser says it is online.
 // newest     Scrolled up in a long thread, a button leads to the newest and says when there is more;
 //            what I read stays where it is; the days stand between. One new message changes itself
 //            and the one before it, however many are above.
@@ -299,6 +300,24 @@ await R.check('offline: it says so, waits, and goes when the phone is back', asy
   expect(!(await texts(group)).includes('Written in a tunnel'), 'it was sent without a network');
   await agrim.ctx.setOffline(false);
   expect(await waitFor(async () => (await texts(group)).includes('Written in a tunnel'), { timeout: 30000 }), 'it was not sent');
+  await gone(agrim, agrim.page.getByText("You're offline", { exact: false }), 'the banner');
+  await gone(agrim, inThread(agrim, 'Waiting to send'), 'the waiting line');
+});
+
+await R.check('silent: a line that carries nothing, though the phone says it is online: it waits and goes by itself', async () => {
+  const silent = (route) => route.abort('failed');
+  const calls = /\/(rest|auth|functions)\/v1\//;
+  await agrim.page.route(calls, silent);
+  expect(await agrim.page.evaluate(() => navigator.onLine), 'the browser knows');
+  await send(agrim, 'Written on a train');
+  await sees(agrim, 'Waiting to send');
+  await sees(agrim, "You're offline. Your messages send when you're back.");
+  // Longer than four tries take.
+  await sleep(12000);
+  expect(!(await agrim.button('Try again').count()), 'it gave up');
+  expect(!(await texts(group)).includes('Written on a train'), 'it was sent without a line');
+  await agrim.page.unroute(calls, silent);
+  expect(await waitFor(async () => (await texts(group)).filter((t) => t === 'Written on a train').length === 1, { timeout: 15000 }), 'it was not sent by itself');
   await gone(agrim, agrim.page.getByText("You're offline", { exact: false }), 'the banner');
   await gone(agrim, inThread(agrim, 'Waiting to send'), 'the waiting line');
 });

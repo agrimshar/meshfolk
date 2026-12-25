@@ -20,6 +20,7 @@ vi.mock('@/lib/env', () => ({ env: { supabaseUrl: 'https://server.example' } }))
 vi.mock('react-native', () => ({ Platform: { OS: 'ios' }, AppState: { addEventListener: () => ({ remove: () => undefined }) } }));
 vi.mock('@/lib/backend', () => ({ api: {} }));
 vi.mock('@/lib/supabase', () => ({
+  lineWatch: { watch: () => () => undefined, wake: () => undefined },
   sessionKeeper: { person: async () => phone.person, watch: () => () => undefined, wake: () => undefined, check: async () => undefined },
 }));
 vi.mock('@/features/settings/shareFile', () => ({ clearSharedFiles: () => undefined }));

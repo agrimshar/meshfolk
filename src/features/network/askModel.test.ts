@@ -71,6 +71,8 @@ describe('midSentence (a tag label inside the drafted request)', () => {
   it('lowercases a capitalised first word in any language', () => {
     expect(midSentence('Fundraising')).toBe('fundraising');
     expect(midSentence('Développement web')).toBe('développement web');
+    expect(midSentence('Spanish')).toBe('Spanish');
+    expect(midSentence('New York real estate')).toBe('New York real estate');
     expect(midSentence('Éducation')).toBe('éducation');
     expect(midSentence('E\u0301ducation')).toBe('e\u0301ducation');
     expect(midSentence('Ölförderung')).toBe('ölförderung');

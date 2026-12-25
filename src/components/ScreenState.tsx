@@ -26,7 +26,7 @@ export type ScreenStateProps = {
   /** A better next step than "Go back", or a quiet second one next to "Try again". */
   action?: StateAction;
   /**
-   * loading: what will stand here. rows: people on the paper. card: rows in a card (Inbox).
+   * loading: what will stand here. rows: people on the paper. words: my own, large. card: rows in a card (Inbox).
    * profile: a person's page. chat: bubbles. network: the faces. @default 'rows'
    */
   shape?: LoadingShape;

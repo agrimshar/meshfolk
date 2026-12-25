@@ -28,7 +28,7 @@ Tracking: **No.** No advertising identifier, no analytics or advertising code, s
 
 On Android, Google's part that reads the codes (ML Kit) would tell Google how it is used and on what phone. Our build takes out the address it reports to (`scripts/with-no-extras.js`), so none of [what Google lists for it](https://developers.google.com/ml-kit/android-data-disclosure) belongs in the Play form.
 
-The library that notices a lost connection (NetInfo) would ask a server of Google every minute whether the internet is there. Ours asks our own server instead (`src/lib/reach.ts`), so Google does not learn when the app is open.
+The library that notices a lost connection (NetInfo) would ask a server of Google every minute whether the internet is there. Ours asks our own server instead (`src/lib/reach.ts`), so Google does not learn when the app is open. When a call gets no answer the app asks the same question itself, with no session in it (`src/lib/lineWatch.ts`).
 
 ### Permissions and why
 

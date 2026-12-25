@@ -3,7 +3,7 @@ import type { AskStatus, NetworkContact } from '@/lib/api.types';
 import { atTime } from '@/lib/clock';
 import { errorText } from '@/lib/errors';
 import { countPeople, joinNames, tidy } from '@/lib/format';
-import { formatTag } from '@/lib/tags';
+import { beginsWithName, formatTag } from '@/lib/tags';
 
 /** The longest ask, in characters (the search field and the Ask popup). */
 export const MAX_ASK = 500;
@@ -146,13 +146,13 @@ export function nextAskChange(status: AskStatus | undefined, now: Date): number 
 
 /**
  * "Fundraising" -> "fundraising", "Développement web" -> "développement web" for use
- * mid-sentence; acronyms ("ML hiring", "iOS") stay. Letters of any language; counted in
+ * mid-sentence; acronyms ("ML hiring", "iOS") and names ("Spanish") stay. Letters of any language; counted in
  * characters, so a letter outside the BMP is never cut in two.
  */
 export function midSentence(label: string): string {
   const first = label.split(' ')[0] ?? '';
   const head = Array.from(first)[0] ?? '';
-  return Array.from(first).length > 1 && /^\p{Lu}[\p{Ll}\p{M}\p{N}]*$/u.test(first)
+  return Array.from(first).length > 1 && !beginsWithName(label) && /^\p{Lu}[\p{Ll}\p{M}\p{N}]*$/u.test(first)
     ? head.toLowerCase() + label.slice(head.length)
     : label;
 }

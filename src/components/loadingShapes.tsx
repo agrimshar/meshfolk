@@ -5,14 +5,15 @@ import { useTheme } from '@/theme';
 
 import { avatarSizes } from './Avatar';
 import { useQuietFill } from './ground';
-import { SkeletonCard, SkeletonCircle, SkeletonProfile, SkeletonRow } from './Skeleton';
+import { SkeletonCard, SkeletonCircle, SkeletonLine, SkeletonProfile, SkeletonRow } from './Skeleton';
 import { useFrameInsets } from './useFrameInsets';
 
-export type LoadingShape = 'rows' | 'card' | 'profile' | 'chat' | 'network';
+export type LoadingShape = 'rows' | 'words' | 'card' | 'profile' | 'chat' | 'network';
 
 /** What each kind of screen looks like before its content comes, in the places the content will have (ScreenState). */
 export const loadingShapes: Record<LoadingShape, () => ReactNode> = {
   rows: Rows,
+  words: Words,
   card: Card,
   profile: Profile,
   chat: Chat,
@@ -25,6 +26,21 @@ function Rows() {
     <View style={{ paddingTop: space[4], paddingHorizontal: space[2] }}>
       {[0, 1, 2, 3, 4].map((row) => (
         <SkeletonRow key={row} />
+      ))}
+    </View>
+  );
+}
+
+/** My own words, large on the paper, and a quiet line under them. */
+function Words() {
+  const { space } = useTheme();
+  return (
+    <View style={{ paddingTop: space[4], paddingHorizontal: space[2], gap: space[10] }}>
+      {(['72%', '56%'] as const).map((width) => (
+        <View key={width} style={{ gap: space[2] }}>
+          <SkeletonLine variant="popupTitle" width={width} />
+          <SkeletonLine variant="bodySmall" width="28%" />
+        </View>
       ))}
     </View>
   );

@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePathname } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { AppState } from 'react-native';
 
 import { useScreenPopupOpen } from '@/components/openPopups';
 import { useSession } from '@/features/auth/session';
@@ -18,8 +17,10 @@ import { closeConnected, closeMetAgain, connectedStore, metAgainStore, showRedee
 import type { ConnectedVM, MetAgainVM } from './model';
 import { useTie, type TieModel } from './useTie';
 
-/** Asks closed with X: they come back when the app is opened again. */
-const laterStore = createStore<string[]>([]);
+/** Asks closed with X. They do not come up by themselves again: the next step on Network keeps them until they are over. */
+const laterStore = createStore<string[]>([], { persistKey: 'link-asks-later' });
+/** An ask lasts 24 hours, so the newest few are all that can still matter. */
+const LATER_KEPT = 50;
 /** The next step on Network ("Nora scanned your code"): one that was closed comes up again. */
 export const askAgain = (id: string) => laterStore.set((ids) => ids.filter((other) => other !== id));
 
@@ -35,7 +36,7 @@ export type MeetPopup =
       pending: 'yes' | 'no' | null;
       error: string | null;
       answer: (yes: boolean) => void;
-      /** X, or a tap beside it: no answer, ask me later. */
+      /** X, or a tap beside it: no answer. It waits on Network. */
       later: () => void;
       report: () => void;
     }
@@ -107,6 +108,15 @@ export function useMeetPopups({ harness = false }: { harness?: boolean } = {}): 
 function useLinkAsks(enabled: boolean) {
   const client = useQueryClient();
   const later = useStore(laterStore);
+  /** Before that, one that was closed could come up for a moment. */
+  const [laterRead, setLaterRead] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void laterStore.ready.then(() => live && setLaterRead(true));
+    return () => {
+      live = false;
+    };
+  }, []);
   const [sending, setSending] = useState<{ id: string; yes: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -114,16 +124,8 @@ function useLinkAsks(enabled: boolean) {
   if (!enabled && reporting) setReporting(null);
   const query = useQuery({ queryKey: queryKeys.linkAsks, queryFn: () => api.getLinkAsks(), enabled });
   const [showing, setShowing] = useState<string | null>(null);
-  const ask = enabled ? nextAsk(query.data ?? [], later, new Date(), showing) : null;
+  const ask = enabled && laterRead ? nextAsk(query.data ?? [], later, new Date(), showing) : null;
   if ((ask?.id ?? null) !== showing) setShowing(ask?.id ?? null);
-
-  // Opened again: those put off ask once more.
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active' && laterStore.get().length > 0) laterStore.set([]);
-    });
-    return () => sub.remove();
-  }, []);
 
   /** Answered or over: gone from here, and from the next step on Network, which names the same ask. */
   const drop = (id: string) => {
@@ -161,7 +163,7 @@ function useLinkAsks(enabled: boolean) {
     later: () => {
       if (!ask || sending) return;
       setError(null);
-      laterStore.set((ids) => [...ids, ask.id]);
+      laterStore.set((ids) => [...ids, ask.id].slice(-LATER_KEPT));
     },
     report: () => {
       if (!ask || sending) return;

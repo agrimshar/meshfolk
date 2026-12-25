@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { View } from 'react-native';
 
-import { Button, Figure, flapRise, JoinedFaces, Popup, Text, usePopupSwitch } from '@/components';
+import { Button, flapRise, JoinedFaces, Popup, Text, usePopupSwitch } from '@/components';
 import { wordsVariant } from '@/features/introduce/offerModel';
 import { NotePaper } from '@/features/introduce/NotePaper';
 import { prepareChime } from '@/features/meet/chime';
@@ -16,7 +16,7 @@ import { useMoment, type MomentModel } from './useMoment';
  * - it opened: the two joined by whoever knows both, "Sam introduced you to Priya", Sam's own line and
  *   the way to say hello. Sam gets his: "Priya said yes", "You introduced them."
  * - "Sam can help": the thread from me to Sam.
- * - a thank-you, its echo: all of the words on note paper.
+ * - a thank-you, its echo: the thread from me to whoever wrote, and all of the words on note paper.
  */
 export function Moments() {
   const m = useMoment();
@@ -72,20 +72,19 @@ function Picture({ moment, m }: Pick<MomentPopupProps, 'moment' | 'm'>) {
   const { durations } = useTheme().motion;
   const reduced = useReducedMotion();
   const faceOf = (p: Moment['first']) => (p === 'me' ? { face: m.myFace, name: 'You' } : { face: p.face, name: p.firstName });
-  const { by, kind } = moment;
+  const { by } = moment;
   useEffect(() => {
     m.shown();
     if (by) {
       prepareChime();
       return undefined;
     }
-    // The thread has drawn itself, or the note lies there.
-    const timer = setTimeout(m.landed, reduced ? durations.reduced : kind === 'thanked' ? durations.standard : durations.standard + durations.progress);
+    // The thread has drawn itself.
+    const timer = setTimeout(m.landed, reduced ? durations.reduced : durations.standard + durations.progress);
     return () => clearTimeout(timer);
     // Once, with its first frame.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  if (kind === 'thanked') return <Figure scene="letter" height={160} />;
   if (!by) return <JoinedFaces first={faceOf(moment.first)} second={faceOf(moment.second)} seed={moment.key} names draw drawDelay={durations.standard} />;
   return (
     <IntroducedFaces

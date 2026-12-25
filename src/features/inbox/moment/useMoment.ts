@@ -77,7 +77,7 @@ export type MomentModel = {
   myFace: number;
   /** It is on screen now. */
   shown: () => void;
-  /** The faces are joined, or the words lie there. */
+  /** The faces are joined. */
   landed: () => void;
   open: () => void;
   close: () => void;

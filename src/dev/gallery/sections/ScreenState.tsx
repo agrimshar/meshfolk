@@ -23,9 +23,9 @@ function Failed() {
 function ScreenStateSection() {
   return (
     <View style={{ gap: 20 }}>
-      <Sample label="loading: rows, card, profile, chat, network">
+      <Sample label="loading: rows, words, card, profile, chat, network">
         <View style={{ gap: 12 }}>
-          {(['rows', 'card', 'profile', 'chat', 'network'] as const).map((shape) => (
+          {(['rows', 'words', 'card', 'profile', 'chat', 'network'] as const).map((shape) => (
             <Frame key={shape} height={260}>
               <View style={{ flex: 1, paddingHorizontal: 20, paddingTop: 16 }}>
                 <ScreenState state="loading" shape={shape} foot="none" />

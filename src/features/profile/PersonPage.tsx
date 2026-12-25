@@ -61,8 +61,9 @@ const EVEN_LABEL = 12;
  * short window, where they would cover it, and make room while the keyboard is up.
  *
  * The thread draws itself once when the page opens, and on to the new day when the two meet again.
+ * `write`: an empty private line stands open, since that is what they pressed.
  */
-export function PersonPage({ m }: { m: PersonPageModel }) {
+export function PersonPage({ m, write = false }: { m: PersonPageModel; write?: boolean }) {
   const { space } = useTheme();
   const frame = useFrameInsets();
   const popup = usePopupSwitch(m.popup);
@@ -74,7 +75,7 @@ export function PersonPage({ m }: { m: PersonPageModel }) {
   return (
     <Screen top={56}>
       {m.person ? (
-        <Sheet m={m} person={m.person} tearY={tearY} header={header} />
+        <Sheet m={m} person={m.person} write={write} tearY={tearY} header={header} />
       ) : (
         // The band belongs to a face: without one the drawing stands on the paper, as on every other page.
         <>
@@ -115,7 +116,7 @@ function Header({ m }: { m: PersonPageModel }) {
   );
 }
 
-function Sheet({ m, person, tearY, header }: { m: PersonPageModel; person: PersonVM; tearY: number; header: ReactNode }) {
+function Sheet({ m, person, write, tearY, header }: { m: PersonPageModel; person: PersonVM; write: boolean; tearY: number; header: ReactNode }) {
   const { colors, layout, radius, space, stroke } = useTheme();
   const { height } = useWindowDimensions();
   const largeText = useFontScale() >= layout.largeText;
@@ -225,7 +226,7 @@ function Sheet({ m, person, tearY, header }: { m: PersonPageModel; person: Perso
 
         {person.weakTie ? story : null}
         <View style={{ marginTop: space[8], marginHorizontal: space[2] }} onLayout={(e) => (noteY.current = e.nativeEvent.layout.y)}>
-          <InlineNote value={m.note.value} onSave={m.note.save} line={m.note.line} prompt={m.note.prompt} suggestion={m.note.suggestion} />
+          <InlineNote value={m.note.value} onSave={m.note.save} line={m.note.line} prompt={m.note.prompt} suggestion={m.note.suggestion} opened={write} />
         </View>
         {person.weakTie ? null : story}
         {person.weakTie ? null : <IntroduceEntry id={person.id} firstName={person.firstName} />}

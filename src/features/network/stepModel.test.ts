@@ -39,7 +39,7 @@ describe('stepVM', () => {
 
   it('one card for everybody I met yesterday', () => {
     const met = (people: (typeof sam)[], ref = '2026-12-23') => step({ kind: 'met', ref, people });
-    expect(met([priya])).toMatchObject({ title: 'You met Priya yesterday', face: 2, go: { href: '/person/2' } });
+    expect(met([priya])).toMatchObject({ title: 'You met Priya yesterday', face: 2, go: { href: '/person/2?write=1' } });
     expect(met([priya, sam])).toMatchObject({ title: 'You met Priya and Sam yesterday', face: null, go: { href: '/network/people' } });
     expect(met([priya, sam, dev])?.title).toBe('You met Priya and 2 others yesterday');
     expect(met([priya], '2026-12-20')?.title).toBe('You met Priya on Dec\u00a020');

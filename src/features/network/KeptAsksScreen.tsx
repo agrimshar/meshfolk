@@ -35,7 +35,7 @@ export function KeptAsksScreen() {
       backLabel={copy.back}
       onBack={m.back}
     >
-      {m.status === 'loading' ? <ScreenState state="loading" foot="none" /> : null}
+      {m.status === 'loading' ? <ScreenState state="loading" shape="words" foot="none" /> : null}
       {m.status === 'error' ? <ScreenState state="error" message={m.error} onRetry={m.retry} foot="none" /> : null}
       {m.status === 'empty' ? (
         <EmptyState

@@ -18,7 +18,8 @@ import { useLineHeight } from './useLineHeight';
 /**
  * A line a person writes for nobody but themselves: where they met someone and what about. It
  * reads as a slip of ruled paper, is written on in place, says at all times who can see it, and
- * saves itself. Never a form: it never opens or takes focus by itself, and empty is fine.
+ * saves itself. Never a form: it never opens or takes focus by itself, and empty is fine. `opened`:
+ * the person pressed "Write a private line" on the way here, so an empty one stands open at once.
  *
  * The slip: `surfaceContainer`, `radius.md`, 16px padding, a hairline under every line of words,
  * and a pencil at the end of the last one.
@@ -51,6 +52,8 @@ export type InlineNoteProps = {
   /** @default 'Where did you meet, and what did you talk about?' */
   prompt?: string;
   suggestion?: { label: string; text: string } | null;
+  /** Stands open when it first appears, if nothing is written yet. @default false */
+  opened?: boolean;
   /** @default 280 */
   maxLength?: number;
   /** Lines the open field has room for. @default 2 */
@@ -66,6 +69,7 @@ export function InlineNote({
   line,
   prompt = 'Where did you meet, and what did you talk about?',
   suggestion,
+  opened = false,
   maxLength = 280,
   rows = 2,
 }: InlineNoteProps) {
@@ -73,7 +77,7 @@ export function InlineNote({
   const lineHeight = useLineHeight('body');
   const saved = value ?? '';
   /** The words being written, or null while the slip is closed. */
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draft, setDraft] = useState<string | null>(opened && !saved ? '' : null);
   const [state, setState] = useState<'idle' | 'saving' | 'failed' | 'saved'>('idle');
   const slip = useRef<PressableInstance>(null);
   const field = useRef<TextInputRef>(null);

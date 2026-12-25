@@ -184,6 +184,9 @@ await R.check('step: yesterday\'s meeting, put away for good', async () => {
   await R.shot(ada.page, 'step-met');
   await ada.tap(ada.button('You met Sam yesterday. Write a private line'), 'Write a private line');
   expect(await waitFor(() => ada.path().startsWith('/person/')), `at ${ada.path()}`);
+  // They pressed "Write": the field stands open, with the caret in it.
+  expect(await waitFor(() => ada.page.evaluate(() => document.activeElement?.tagName === 'TEXTAREA')), 'the private line is closed');
+  await R.shot(ada.page, 'step-met-write');
   await ada.goto('/network', { ready: () => ada.seen('You met Sam yesterday') });
   await ada.button('Dismiss').focus();
   await ada.page.keyboard.press('Enter');

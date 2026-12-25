@@ -277,6 +277,15 @@ if (part('link')) {
     await ida.tap(ida.button('Connect'), 'Connect');
     expect(await sam.waitSeen('Ida scanned your code', 20000), 'Sam is not asked');
     await sleep(1000);
+    // Closed without an answer: it stays on Network, and comes up again only when it is pressed.
+    await sam.tap(sam.button('Close'), 'Close');
+    const card = sam.button(/^Ida scanned your code\. /);
+    await sam.goto('/network', { ready: () => card.count() });
+    await sleep(2500);
+    expect((await sam.dialogs()) === 0, 'the closed question came up by itself');
+    await sam.tap(card, 'the card on Network');
+    expect(await waitFor(async () => /Ida scanned your code/.test(await popupText(sam))), 'the card does not open it');
+    await sleep(1000);
     await sam.tap(sam.button('Report Ida'), 'Report Ida');
     await sam.page.getByRole('radio').first().click();
     await R.shot(sam.page, 'ask-report');

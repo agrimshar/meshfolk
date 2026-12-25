@@ -12,6 +12,13 @@ describe('formatTag', () => {
     ['pytorch', 'PyTorch'],
     ['ios-development', 'iOS development'],
     ['data-engineering', 'Data engineering'],
+    ['react-native', 'React Native'],
+    ['javascript', 'JavaScript'],
+    ['learning-spanish', 'Learning Spanish'],
+    ['node.js', 'Node.js'],
+    ['moving-to-new-york', 'Moving to New York'],
+    ['nail-polish', 'Nail polish'],
+    ['swift-replies', 'Swift replies'],
   ])('%s -> %s', (tag, label) => {
     expect(formatTag(tag)).toBe(label);
   });

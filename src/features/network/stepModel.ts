@@ -102,7 +102,7 @@ export function stepVM(step: NextStep, now: Date): StepVM | null {
         kind, ref, face: others.length > 0 ? null : first.avatar,
         title: `You met ${who} ${whenMet(ref, now)}`,
         action: 'Write a private line',
-        go: { to: 'place', href: others.length > 0 ? routes.people : routes.person(first.id) },
+        go: { to: 'place', href: others.length > 0 ? routes.people : routes.writeLine(first.id) },
       };
     }
     case 'thanks': {

@@ -50,6 +50,8 @@ export const routes = {
   deleteAccountHelp: '/help/delete-account',
   chat:(conversationId: string) => `/chat/${conversationId}`,
   person: (contactId: string) => `/person/${contactId}`,
+  /** The same page with my empty private line open: for a press that said "Write a private line". */
+  writeLine: (contactId: string) => `/person/${contactId}?write=1`,
   intro: (contactId: string) => `/intro/${contactId}`,
   /** The page of a scanned code opened as a link: "Connect" there asks its owner. */
   connect: (token: string) => `/c/${encodeURIComponent(token)}`,

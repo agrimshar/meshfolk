@@ -23,7 +23,7 @@ import { forgetReports, report, type FailureWhere } from './report';
 import { KEEP_DAYS, savedText, WATCHED_KEYS, worthKeeping } from './savedCache';
 import { itemsFromOldCache } from './savedQueue';
 import { createSlot } from './slot';
-import { sessionKeeper } from './supabase';
+import { lineWatch, sessionKeeper } from './supabase';
 
 const isServer = Platform.OS === 'web' && typeof window === 'undefined';
 
@@ -32,23 +32,34 @@ const DAY = 24 * 60 * 60 * 1000;
 /** Bump when a cached shape changes, so old caches are dropped instead of misread. */
 const CACHE_VERSION = '3';
 
-// Online: there is a network, and a session that calls can use (sessionKeeper.ts). Web hears the
-// browser's events, native asks NetInfo (reach.ts). A paused query or mutation goes on when this flips back.
+// Online: there is a network, it carries something (lineWatch.ts), and there is a session that calls can
+// use (sessionKeeper.ts). Web hears the browser's events, native asks NetInfo (reach.ts). A paused query
+// or mutation goes on when this flips back.
 onlineManager.setEventListener((setOnline) => {
   let network = true;
+  let line = true;
   let usable = true;
-  const tell = () => setOnline(network && usable);
+  const tell = () => setOnline(network && line && usable);
   const onNetwork = (up: boolean) => {
     network = up;
-    if (up) sessionKeeper.wake();
+    if (up) {
+      lineWatch.wake();
+      sessionKeeper.wake();
+    }
     tell();
   };
+  const stopLine = lineWatch.watch((good) => {
+    line = good;
+    if (good) sessionKeeper.wake();
+    tell();
+  });
   const stopKeeper = sessionKeeper.watch((ok) => {
     usable = ok;
     tell();
   });
   const stopNetwork = watchNetwork(onNetwork);
   return () => {
+    stopLine();
     stopKeeper();
     stopNetwork();
   };
@@ -174,9 +185,11 @@ for (const manager of [onlineManager, focusManager]) {
     if (ready) queue.holdBackOld();
   });
 }
-// The keeper's timer rests with the app: back in front, it asks at once.
+// Their timers rest with the app: back in front, both ask at once.
 focusManager.subscribe((inFront) => {
-  if (inFront) sessionKeeper.wake();
+  if (!inFront) return;
+  lineWatch.wake();
+  sessionKeeper.wake();
 });
 
 /** The saved cache, or undefined when there is none or it cannot be read. */

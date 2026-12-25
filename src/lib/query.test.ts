@@ -20,6 +20,8 @@ const phone = vi.hoisted(() => ({
   failReads: 0,
   person: 'agrim' as string | null,
   failSession: 0,
+  /** Does the line carry anything (lineWatch.test.ts has the real one)? */
+  tellLine: null as null | ((good: boolean) => void),
   /** The keeper of the session (sessionKeeper.test.ts has the real one). */
   tellUsable: null as null | ((usable: boolean) => void),
   checks: 0,
@@ -53,6 +55,13 @@ vi.mock('react-native', () => ({
   AppState: { addEventListener: () => ({ remove: () => undefined }) },
 }));
 vi.mock('./supabase', () => ({
+  lineWatch: {
+    watch: (tell: (good: boolean) => void) => {
+      phone.tellLine = tell;
+      return () => undefined;
+    },
+    wake: () => undefined,
+  },
   sessionKeeper: {
     person: async () => {
       if (phone.failSession-- > 0) throw new Error('session');
@@ -133,7 +142,7 @@ beforeEach(() => {
   // In Node TanStack counts itself as a server, where nothing is ever collected.
   environmentManager.setIsServer(() => false);
   phone.disk.clear();
-  Object.assign(phone, { ms: 0, failWrites: 0, failReads: 0, failSession: 0, person: 'agrim', tellUsable: null, checks: 0 });
+  Object.assign(phone, { ms: 0, failWrites: 0, failReads: 0, failSession: 0, person: 'agrim', tellUsable: null, tellLine: null, checks: 0 });
   Object.assign(server, { got: [], answer: null, told: 0 });
   onlineManager.setOnline(true);
 });
@@ -446,6 +455,34 @@ describe('an action that is still being tried when its person signs out', () => 
     expect(server.got).toEqual([]);
     await act(10_000);
     expect(server.got).toEqual([message('a')]);
+  });
+});
+
+describe('a line that carries nothing', () => {
+  it('counts as offline: a message on its way waits before its tries are used up, and goes out by itself', async () => {
+    const app = await start();
+    server.answer = () => new app.ApiError('network');
+    app.send(message('a'));
+    await act();
+    phone.tellLine?.(false); // the call got no answer, nor did the question after it
+    expect(onlineManager.isOnline()).toBe(false);
+    await act(10 * MINUTE);
+    expect(app.queued()).toEqual(['a pending']);
+    server.answer = null;
+    phone.tellLine?.(true);
+    await act(10);
+    expect(server.got).toEqual([message('a')]);
+    expect(app.queued()).toEqual([]);
+  });
+
+  it('is told apart from a token that is not to be had: both must be there', async () => {
+    await start();
+    phone.tellLine?.(false);
+    phone.tellUsable?.(false);
+    phone.tellLine?.(true);
+    expect(onlineManager.isOnline()).toBe(false);
+    phone.tellUsable?.(true);
+    expect(onlineManager.isOnline()).toBe(true);
   });
 });
 
