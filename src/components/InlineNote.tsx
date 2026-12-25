@@ -46,7 +46,7 @@ export type InlineNoteProps = {
   /** The saved words, or '' or null. */
   value: string | null;
   onSave: (text: string) => Promise<unknown>;
-  /** What there is to say about the words that are kept: "Kept on this phone. We'll save it online …". */
+  /** What there is to say about the words that are kept: "Kept on this device. We'll save it online …". */
   line?: string | null;
   /** @default 'Where did you meet, and what did you talk about?' */
   prompt?: string;

@@ -92,17 +92,19 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const id = toast?.id;
   const hold = toast?.action ? durations.toastAction * (screenReader ? SCREEN_READER_TIMES : 1) : durations.toast;
+  // Nothing to reach on a toast without an action: it may well appear under a pointer that rests there.
+  const waits = held && toast?.action !== undefined;
   useEffect(() => {
     if (id === undefined) return undefined;
     progress.set(withTiming(1, { duration: arrive, easing }));
-    if (held) return undefined;
+    if (waits) return undefined;
     const hide = setTimeout(() => progress.set(withTiming(0, { duration: leave, easing })), hold);
     const clear = setTimeout(() => setToast(null), hold + leave);
     return () => {
       clearTimeout(hide);
       clearTimeout(clear);
     };
-  }, [id, held, arrive, leave, easing, hold, progress]);
+  }, [id, waits, arrive, leave, easing, hold, progress]);
 
   const press = (action: ToastAction) => {
     setToast(null);

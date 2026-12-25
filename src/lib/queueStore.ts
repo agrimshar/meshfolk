@@ -145,7 +145,7 @@ export function createQueueStore(options: {
       if (change.type === 'pending') replaceFailed(m);
       if (change.type === 'failed' && isRetryable(change.error)) mayHaveArrived.add(m);
       // Refused after a try that may have arrived: most likely it did. The lists load again
-      // (onSettled) and show how it stands, so no "This request has closed." for an answer
+      // (onSettled) and show how it stands, so no "This has closed." for an answer
       // that went through.
       if (change.type === 'error' && action !== MESSAGE && errorCode(change.error) === 'not_allowed' && mayHaveArrived.has(m)) {
         drop(m);

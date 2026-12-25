@@ -78,7 +78,7 @@ export * from './TypingDots';
 export * from './Viewfinder';
 export * from './WearGrid';
 export * from './Wordmark';
-export { addDays, chatDay, dayKey, dayLong, startsDay, type DayKey } from './calendar';
+export { addDays, chatDay, dayKey, type DayKey } from './calendar';
 export * from './ground';
 export * from './icons';
 export * from './useAnnounce';

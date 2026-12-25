@@ -18,7 +18,7 @@ export const madeCopy = {
   private: 'Only you see this list.',
   empty: {
     title: 'Who should meet?',
-    body: 'Think of two people you have met who would get along. Write one line to each. When both say yes, a chat opens for the three of you.',
+    body: 'Think of two people you have met who would get along. Write a note to each. When both say yes, a chat opens for the three of you.',
   },
   /** Fewer than two people met: nobody to introduce yet. */
   tooFew: {

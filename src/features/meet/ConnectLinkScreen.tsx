@@ -18,7 +18,7 @@ const SHORT = 700;
  * in the app. Route: app/c/[token].tsx, outside the gate.
  *
  * One picture, one line, one thing to do, in turn (useConnectLink):
- * - signed out: "You scanned a Meshfolk code." and the ways in. The page never says whose code.
+ * - signed out: "You scanned a meshfolk code." and the ways in. The page never says whose code.
  * - signed in: "Connect with them?" (or "You're in, Nora.") and "Connect", which asks the code's
  *   owner. Nothing connects by itself.
  * - waiting for their yes. It moves on by itself: a yes opens the Connected popup over Meet.

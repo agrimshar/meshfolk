@@ -15,7 +15,8 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
     getAllKeys: async () => [...phone.disk.keys()],
   },
 }));
-vi.mock('@react-native-community/netinfo', () => ({ default: { addEventListener: () => () => undefined } }));
+vi.mock('@react-native-community/netinfo', () => ({ default: { configure: () => undefined, addEventListener: () => () => undefined } }));
+vi.mock('@/lib/env', () => ({ env: { supabaseUrl: 'https://server.example' } }));
 vi.mock('react-native', () => ({ Platform: { OS: 'ios' }, AppState: { addEventListener: () => ({ remove: () => undefined }) } }));
 vi.mock('@/lib/backend', () => ({ api: {} }));
 vi.mock('@/lib/supabase', () => ({

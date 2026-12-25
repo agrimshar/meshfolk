@@ -70,7 +70,7 @@ function tabularDigits(children: ReactNode): ReactNode {
  * - Emphasis is weight (bodyStrong, label), never italics, never colour.
  *
  * @example <Text variant="hero">Meet people in person.</Text>
- * @example <Text variant="body" color="onSurfaceVariant">Reach everyone they know, with a vouch.</Text>
+ * @example <Text variant="body" color="onSurfaceVariant">Then ask who they can introduce you to.</Text>
  * @example <Text variant="caption" tabular>New code in 42s</Text>
  */
 export function Text({ variant = 'body', color = 'onSurface', align, tabular = false, style, children, ...rest }: TextProps) {

@@ -31,7 +31,6 @@ export { useBump, type BumpModel } from './useBump';
 export { useCameraAccess, type CameraAccessModel } from './useCameraAccess';
 export { useConnectLink, type ConnectLinkModel } from './useConnectLink';
 export { useMeetPopups, type MeetPopupsModel } from './useMeetPopups';
-export { useMyCode, type MyCodeModel } from './useMyCode';
 export { useScanner, type ScannerModel } from './useScanner';
 
 /**

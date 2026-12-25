@@ -8,3 +8,4 @@ Version 2 is built around the people you have really met.
 - Notifications tell you when someone needs you. They never show a name or a message.
 - The AI helper is now off until you turn it on.
 - New in Settings: take a break, App lock and a download of your data.
+- Your monster can wear something now, from a paper hat to headphones.

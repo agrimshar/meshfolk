@@ -76,7 +76,12 @@ export function useMyCode(active: boolean, since: number): MyCodeModel {
 
   const now = Math.max(tick, since);
   const code = query.data ?? null;
-  const failure = query.error ? errorCode(query.error) : null;
+  // The query forgets its failure when the next try starts, and that try may hang for 20 seconds.
+  // Why there is no code stays on screen until there is one.
+  const [lastError, setLastError] = useState<unknown>(null);
+  const error = query.error ?? (code ? null : lastError);
+  if (error !== lastError) setLastError(error);
+  const failure = error ? errorCode(error) : null;
   const due = shouldFetchCode({
     active,
     code,
@@ -91,7 +96,7 @@ export function useMyCode(active: boolean, since: number): MyCodeModel {
   }, [due, client]);
 
   const offline = failure === 'network';
-  const why = offline ? meetCopy.noCode.offline : failure === 'unknown' || failure === 'not_allowed' ? meetCopy.noCode.failed : errorText(query.error, 'code');
+  const why = offline ? meetCopy.noCode.offline : failure === 'unknown' || failure === 'not_allowed' ? meetCopy.noCode.failed : errorText(error, 'code');
 
   const shown = active ? visibleCode(code, now) : null;
   const left = shown ? secondsLeftAt(shown.expiresAt, now) : 0;

@@ -7,7 +7,7 @@ import { legalCopy, privacyPage, termsPage, type LegalBlock, type LegalPage } fr
 import { contentsOf, deleteAccountStep, furtherPages, legalBackFallback, legalPageAt, legalPages, legalRoutes, updatedLine, type LegalPageId } from './model';
 import { owner } from './owner';
 
-/** CLAUDE.md, Rules: never in copy the frames do not supply. Matched anywhere, any case. */
+/** CLAUDE.md, Rules: never in copy the frames do not supply. And "vouch": people introduce. Matched anywhere, any case. */
 const BANNED = [
   'verified',
   'trusted',
@@ -19,6 +19,7 @@ const BANNED = [
   'declined',
   'rejected',
   'expired',
+  'vouch',
 ];
 
 const ids = Object.keys(legalPages) as LegalPageId[];

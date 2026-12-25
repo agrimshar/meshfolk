@@ -15,6 +15,7 @@
     "scheme": "meshfolk",
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#f4efe4",
+    "primaryColor": "#6b7340",
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.meshfolk.app",

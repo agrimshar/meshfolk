@@ -33,8 +33,6 @@ import '@/features/memory/offline';
 
 import { applyOfflineMutations } from './offlineQueue';
 
-export { offlineKeys, registerOfflineMutation, type OfflineKey } from './offlineQueue';
-
 /** Attach every registered function to the client. Called once, before restore. */
 export function registerOfflineMutations(client: QueryClient) {
   applyOfflineMutations(client);

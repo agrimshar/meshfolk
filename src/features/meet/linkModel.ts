@@ -3,15 +3,15 @@
 // The page uses the code up the moment it is really on screen and keeps a claim on this device
 // (KeptCode). With the claim a person can join first, and ask the code's owner to connect
 // afterwards. The page never says whose code it was: it does not know.
-import { laterSpoken } from '@/lib/format';
+import { timeAndDay } from '@/lib/clock';
 
 export const linkCopy = {
   /** Under the join title while the app itself is still on its way (LoadingSign.web.tsx). True for a person who has an account too. */
-  opening: 'Meshfolk is a private app for the people you meet in person. It opens in a moment.',
+  opening: 'meshfolk is a private app for the people you meet in person. It opens in a moment.',
   /** Signed out: the page a phone camera opens. */
   join: {
-    title: 'You scanned a Meshfolk code.',
-    body: 'Join to connect. Meshfolk is a private app for the people you meet in person.',
+    title: 'You scanned a meshfolk code.',
+    body: 'Join to connect. meshfolk is a private app for the people you meet in person.',
     /** The code had been used, or it was more than three minutes old. */
     over: 'Join, then let them scan your code. The one you scanned has changed since.',
   },
@@ -155,7 +155,7 @@ export function afterSignIn(kept: KeptCode, now: number): 'connect' | 'asked' | 
 
 /** "You don't have to wait here. They have until 9:40 PM tomorrow." The time never breaks before its "PM". */
 export function waitingUntil(closesAt: string | null, askedAt: number, now: number): string {
-  return linkCopy.waiting.until(laterSpoken(closesAt ?? askedAt + ASK_LIFETIME_MS, now).replace(/ (AM|PM)\b/, '\u00a0$1'));
+  return linkCopy.waiting.until(timeAndDay(closesAt ?? askedAt + ASK_LIFETIME_MS, now).replace(/ (AM|PM)\b/, '\u00a0$1'));
 }
 
 /**

@@ -7,3 +7,4 @@ Version 2 is built around the people you have really met.
 - Notifications that never show a name.
 - An AI helper that is off until you turn it on.
 - Take a break, App lock and a download of your data.
+- Something to wear for your monster.

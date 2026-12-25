@@ -32,7 +32,7 @@ export const networkCopy = {
   throughLabel: 'Through your connections',
   directLabel: 'Already connected',
   message: 'Message',
-  privacyCaption: 'Names stay private. Your contact picks who to introduce.',
+  privacyCaption: 'Names stay private. Your connection picks who to introduce.',
   /** Nobody matches: never the end (docs/product.md, "An ask never hits a wall"). */
   noMatch: {
     title: 'No one matches yet',
@@ -120,13 +120,8 @@ export type BloomPerson = { id: string; firstName: string; face: number; helps?:
 export type Bloom = {
   /** Everyone I met, closest first: pass as <NetworkGraph people>. */
   people: BloomPerson[];
-  /** The 8 closest (the petals). */
-  petals: BloomPerson[];
-  /** How many more I met beyond the petals (the ribbon; never shown as a number). */
-  ribbonCount: number;
 };
 
-export const PETALS = 8;
 /** With so few people there is room for what each can help with. */
 const FEW = 3;
 
@@ -143,7 +138,7 @@ export function bloom(contacts: readonly NetworkContact[]): Bloom {
       face: c.avatar,
       ...(all.length <= FEW && c.tags.length > 0 ? { helps: c.tags.slice(0, 2).map(formatTag) } : null),
     }));
-  return { people: met, petals: met.slice(0, PETALS), ribbonCount: Math.max(0, met.length - PETALS) };
+  return { people: met };
 }
 
 /** Two people of my network whom I introduced to each other, whichever comes first. */

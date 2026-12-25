@@ -8,7 +8,6 @@ import {
   clockTime,
   countPeople,
   joinNames,
-  laterSpoken,
   listTime,
   listTimeSpoken,
   metInPersonLine,
@@ -102,11 +101,6 @@ describe('request times (fixes F25)', () => {
     expect(clock12('2026-12-05T21:40:00Z')).toBe('9:40');
     expect(clockSpoken('2026-12-05T21:40:00Z')).toBe('9:40 PM');
     expect(clock12('2026-12-05T10:00:00Z')).toBe('10:00');
-  });
-  it('says a coming time with its day', () => {
-    expect(laterSpoken('2026-12-05T21:40:00Z', NOW)).toBe('9:40 PM today');
-    expect(laterSpoken('2026-12-06T02:40:00Z', NOW)).toBe('2:40 AM tomorrow');
-    expect(laterSpoken('2026-12-08T02:40:00Z', NOW)).toBe('2:40 AM Dec 8');
   });
   it('names a coming day, a week away as "next"', () => {
     const days = ['2026-12-05T23:00:00Z', '2026-12-06T01:00:00Z', '2026-12-11T09:00:00Z', '2026-12-12T09:00:00Z', '2026-12-13T09:00:00Z'];

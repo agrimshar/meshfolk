@@ -14,24 +14,23 @@ import {
   movedDay,
   regionOf,
   startsDay,
-  timeLabel,
   weekdayHeads,
 } from './calendar';
 
-const us = { weekStart: 0, hour12: true, dayFirst: false };
-const de = { weekStart: 1, hour12: false, dayFirst: true };
+const us = { weekStart: 0, dayFirst: false };
+const de = { weekStart: 1, dayFirst: true };
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('regionOf', () => {
   const expected = [
     ['en-US', us],
-    ['en-GB', { weekStart: 1, hour12: false, dayFirst: true }],
+    ['en-GB', { weekStart: 1, dayFirst: true }],
     ['de-DE', de],
     ['en-DE', de],
-    ['pt-BR', { weekStart: 0, hour12: false, dayFirst: true }],
-    ['ja-JP', { weekStart: 0, hour12: false, dayFirst: false }],
-    ['ar-EG', { weekStart: 6, hour12: true, dayFirst: true }],
+    ['pt-BR', { weekStart: 0, dayFirst: true }],
+    ['ja-JP', { weekStart: 0, dayFirst: false }],
+    ['ar-EG', { weekStart: 6, dayFirst: true }],
     ['en', us],
   ] as const;
 
@@ -101,13 +100,6 @@ describe('days', () => {
     expect(monthTitle('2026-12-24')).toBe('December 2026');
     expect(dayLong('2026-12-24', us)).toBe('Thursday, December 24, 2026');
     expect(dayLong('2026-12-24', de)).toBe('Thursday, 24 December 2026');
-  });
-});
-
-describe('times', () => {
-  it('reads on both clocks', () => {
-    expect(['00:00', '09:05', '12:00', '23:30'].map((t) => timeLabel(t, us))).toEqual(['12:00 AM', '9:05 AM', '12:00 PM', '11:30 PM']);
-    expect(timeLabel('09:05', de)).toBe('09:05');
   });
 });
 

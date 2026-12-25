@@ -15,7 +15,7 @@ import { askAboutAgain, onboardingCopy } from './model';
 export type AboutAgain = {
   /** "Sam can't see what you're good at yet." With several people met: "The people you've met can't …". */
   text: string;
-  /** "Add a line" */
+  /** "Add a sentence" */
   action: string;
   /** To the two steps; they end on Network. */
   open: () => void;

@@ -1,4 +1,4 @@
-// Introducing two people I met: whom to pick, and one line to each. Pure.
+// Introducing two people I met: whom to pick, and one note to each. Pure.
 //
 // My private line about a person helps me choose and goes nowhere else: never into what they read.
 import { fold, searchPeople } from '@/features/memory/search';
@@ -20,7 +20,7 @@ export const pairCopy = {
   back: 'Back',
   pickFirst: 'Who do you want to introduce?',
   /** Under the first question, for whoever did not start on a person's page. */
-  pickHint: 'Pick two people who would get along. You write one line to each.',
+  pickHint: 'Pick two people who would get along. You write a note to each.',
   pickSecond: (name: string) => `Who should ${name} meet?`,
   fallbackTitle: 'Introduce two people',
   placeholder: 'Find by name, tag or private line',
@@ -32,18 +32,18 @@ export const pairCopy = {
   /** These two wait already: neither of them has to have heard of the other yet. */
   waiting: 'Already asked.',
 
-  write: 'Write one line to each',
+  write: 'Write a note to each',
   hint: 'They learn who it is when both say yes. Leave out names and details that give it away.',
   /** Marked as one: the same words, written, would look alike, and they are sent. */
   example: 'For example: You both restore old bikes',
   to: (name: string) => `To ${name}`,
-  fieldLabel: (name: string) => `Your line to ${name}`,
-  same: (name: string) => `Use your line to ${name}`,
+  fieldLabel: (name: string) => `Your note to ${name}`,
+  same: (name: string) => `Use your note to ${name}`,
   check: 'Check what they see',
 
   see: 'What each will see',
   /** Over both cards: that this is all of it, and what a yes opens, with my words in it. */
-  outcome: 'This is all they see until both say yes. Then a chat with both lines opens for the three of you.',
+  outcome: 'This is all they see until both say yes. Then a chat with both notes opens for the three of you.',
   sees: (name: string) => `${name} sees`,
   ask: 'Ask them both',
   asked: "Asked them both. You'll hear when they both say yes.",
@@ -135,7 +135,7 @@ export type Line = { id: string; firstName: string; text: string };
  * `named`: the server refused these very lines, because one of them names the other person.
  */
 export function lineError(line: Line, other: Line, named = false): string | null {
-  if (!tidy(line.text)) return tidy(other.text) ? `Write a line to ${line.firstName} too.` : `Write a line to ${line.firstName}.`;
+  if (!tidy(line.text)) return tidy(other.text) ? `Write a note to ${line.firstName} too.` : `Write a note to ${line.firstName}.`;
   if ((named ? mayNameTheOther : namesTheOther)(line.text, line.firstName, other.firstName)) {
     return `Leave out ${other.firstName}'s name. ${line.firstName} learns it when both say yes.`;
   }

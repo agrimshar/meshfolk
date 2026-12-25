@@ -7,7 +7,7 @@ import { closedNoticeStore, useInboxQuery } from './queries';
 
 /**
  * The request an open answer is about. If it goes away meanwhile, the answer closes itself, and
- * the Inbox says "This request has closed." unless I answered it here (answerPopupStep in
+ * the Inbox says "This has closed." unless I answered it here (answerPopupStep in
  * model.ts). Call `answered()` before sending, and send only when it says true: a second press on the
  * same button, before the popup is gone, is not a second answer. The last known request keeps the words whole until
  * the popup is gone. `open`: it can still be answered; the default is that it waits for me.

@@ -7,22 +7,22 @@ export type ConfirmPopupProps = {
   visible: boolean;
   /** The way out: close button, scrim, cancel button. Does nothing else. */
   onClose: () => void;
-  /** The question. "Ignore this introduction?", "Vouch for Agrim to Priya?", "Block Sam?" */
+  /** The question. "Pass this time?", "Stop waiting for Sam?", "Block Sam?" */
   title: string;
   /** What the other people will see, and "This cannot be undone." where true. */
   body: string;
-  /** Repeats the verb from the title: "Ignore", "Vouch for Agrim", "Block", "Leave chat". Never "OK" or "Yes". */
+  /** Repeats the verb from the title: "Pass", "Block", "Leave chat". Never "OK" or "Yes". */
   confirmLabel: string;
   onConfirm: () => void;
   /**
    * danger for what cannot be undone and takes something of your own away: Block, Leave chat,
    * Delete chat, Delete account. ink for an answer that closes a request: Ignore, Pass (no
-   * alarm for saying no). primary for one that gives: Vouch, Connect. @default 'ink'
+   * alarm for saying no). primary for one that gives: Connect. @default 'ink'
    */
   confirmVariant?: 'danger' | 'ink' | 'primary';
-  /** The text button under it: "Keep it" (Ignore), "Not yet" (Vouch, Pass), "Cancel" (Block, Leave chat). */
+  /** The text button under it: "Not yet" (Pass), "Cancel" (Block, Leave chat). */
   cancelLabel: string;
-  /** Between the body and the buttons: the Vouch note draft field. */
+  /** Between the body and the buttons: a field of its own, if it needs one. */
   children?: ReactNode;
   /** Why the action did not go through, right above the buttons, announced. The popup stays open. */
   error?: string | null;
@@ -31,8 +31,8 @@ export type ConfirmPopupProps = {
 };
 
 /**
- * A confirm popup (Popup README): only for actions that cannot be undone. Vouching,
- * passing, ignoring, blocking, leaving a group chat. Nothing else may put a popup
+ * A confirm popup (Popup README): only for actions that cannot be undone:
+ * passing, saying "Not now", blocking, leaving a group chat. Nothing else may put a popup
  * between a person and an action.
  *
  * Layout: title, body, optional children, then two stacked full-width buttons: the

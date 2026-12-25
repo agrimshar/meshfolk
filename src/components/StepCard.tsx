@@ -13,12 +13,12 @@ import { useLineHeight } from './useLineHeight';
 
 /**
  * One quiet suggestion about something that really happened, with one thing to do and a way to
- * put it away: "You met Priya yesterday" over "Write a line". At most one on a screen. It asks
+ * put it away: "You met Priya yesterday" over "Write a private line". At most one on a screen. It asks
  * once: `onDismiss` ends that reason for good. Never the words of an ask or a private line.
  *
  * A low glass card (`radius.xl`) for one row at the foot of a screen, over what the screen shows:
  * a person's `face` (32px) or the `icon`, `title` (<Text variant="label">), and under it the action
- * with a chevron. All of it is the press, named "You met Priya yesterday. Write a line"; the X at the
+ * with a chevron. All of it is the press, named "You met Priya yesterday. Write a private line"; the X at the
  * end is "Dismiss". 56px tall, 72 with three lines of words. It fills the row it stands in.
  *
  * `lines`: how many lines of words the place has room for. The title comes first: it may take them
@@ -32,7 +32,7 @@ export type StepCardProps = {
   /** A person's face in place of the icon, when the step is about them. */
   face?: number;
   title: string;
-  /** A verb, two or three words: "Write a line". */
+  /** A verb, two or three words: "Write a private line". */
   action: { label: string; onPress: () => void };
   onDismiss: () => void;
   /** @default 3 */

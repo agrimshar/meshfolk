@@ -28,7 +28,7 @@ export const meetCopy = {
   /** Scan, under the viewfinder (F11). */
   scanCaption: 'It connects as soon as it reads.',
   /** In its place while another code stays in the picture. */
-  scanForeign: "That's not a Meshfolk code.",
+  scanForeign: "That's not a meshfolk code.",
   showMyCode: 'Show my code',
   /** Scan, the flashlight button (F11, native only). The label says what a press does. */
   torchTurnOn: 'Turn on flashlight',

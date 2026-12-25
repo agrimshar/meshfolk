@@ -11,7 +11,7 @@ import { createStore } from '@/lib/store';
 import type { PendingAnswer, PendingAnswers, PersonVM } from './model';
 
 /**
- * "This request has closed." after an open answer closed itself because its request went away
+ * "This has closed." after an open answer closed itself because its request went away
  * (answered on another phone, or over). Shown as the Inbox notice until dismissed.
  */
 export const closedNoticeStore = createStore<string | null>(null);

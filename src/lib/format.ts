@@ -105,13 +105,6 @@ export function listTimeSpoken(value: DateInput, now: DateInput = new Date()): s
   return shortDate(value, now);
 }
 
-/** A time that is coming, for a screen reader: "9:40 PM today", "9:40 AM tomorrow", "9:40 AM Nov 28". */
-export function laterSpoken(value: DateInput, now: DateInput = new Date()): string {
-  const days = calendarDaysAgo(value, now);
-  const day = days >= 0 ? 'today' : days === -1 ? 'tomorrow' : shortDate(value, now);
-  return `${clockSpoken(value)} ${day}`;
-}
-
 /**
  * A day that is coming, inside a sentence ("Answer by Thursday", "Closes Sunday"): "today",
  * "tomorrow", the weekday for the 5 days after that, "next Thursday" for the same weekday a week

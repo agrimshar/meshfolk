@@ -18,11 +18,11 @@ export { focusRing } from './Touchable';
 export type ButtonVariant = 'primary' | 'tonal' | 'ink' | 'danger' | 'outline' | 'text' | 'glass' | 'dangerText';
 
 export type ButtonProps = {
-  /** A verb, sentence case, two or three words at most: "Accept", "Vouch for Agrim". */
+  /** A verb, sentence case, two or three words at most: "Accept", "Introduce someone". */
   label: string;
   onPress: () => void;
   /**
-   * - primary (.mf-btn): the one filled button per screen or popup. Continue, Scan, Accept, Vouch, Ask Sam.
+   * - primary (.mf-btn): the one filled button per screen or popup. Continue, Scan, Accept, Ask Sam.
    * - tonal (.mf-btn--tonal): the second choice next to it. Ignore, Pass, Message on a profile.
    *   One step darker than what it sits on (ground.tsx).
    * - ink (.mf-btn--ink): confirm of an answer that closes something for others: Ignore, Pass, Send report.

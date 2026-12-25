@@ -49,7 +49,5 @@ export function textStyles(scale: number): Record<TextVariant, TextStyle> {
   ) as Record<TextVariant, TextStyle>;
 }
 
-export const textVariants = textStyles(1);
-
 /** How far text people read may grow: Dynamic Type, Android font size, the browser's font size. Other roles: `theme.fontScaleCaps`. */
 export const MAX_FONT_SCALE = fontScaleTokens.body;

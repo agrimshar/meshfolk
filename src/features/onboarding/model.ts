@@ -37,7 +37,7 @@ export const onboardingCopy = {
   /** The next day, once, on Network (useAboutAgain.ts). `met`: the first names of the people met. */
   again: {
     text: (met: readonly string[]) => `${met.length === 1 ? met[0] : "The people you've met"} can't see what you're good at yet.`,
-    action: 'Add a line',
+    action: 'Add a sentence',
   },
   tags: {
     title: 'This is how people will find you.',

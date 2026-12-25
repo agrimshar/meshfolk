@@ -30,8 +30,6 @@ import { useSending, type Sending } from './useSending';
 import { useAskBehind } from './useStarters';
 import { useTyping } from './useTyping';
 
-export { useOpenDirectChat } from './open';
-
 /** A chat id that cannot exist reads as a chat I may not see. */
 const NOT_ALLOWED = { code: 'not_allowed' } as const;
 

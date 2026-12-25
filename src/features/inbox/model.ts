@@ -43,7 +43,7 @@ export const inboxCopy = {
   /** No chats: with people I met to write to, and with nobody met yet. */
   emptyChats: {
     title: 'No chats yet',
-    some: "Say hello to someone you've met. When an intro is accepted, its chat opens here.",
+    some: "Say hello to someone you've met. When an introduction opens, its chat is here.",
     none: 'Meet someone in person. Then you can write to each other here.',
     action: 'Show my code',
     hello: 'Say hello',
@@ -398,7 +398,7 @@ function sameOr(prev: SegmentChoice | null, next: SegmentChoice): SegmentChoice 
 
 /**
  * An open answer (picking someone, I can help, Pass, Not now) and its request. It stays while the
- * request can still be answered. Then it closes, and "This request has closed." is said only if
+ * request can still be answered. Then it closes, and "This has closed." is said only if
  * the request went away by itself (answered on another phone, or over). My own answer never says
  * it, also when it waited for the network and was sent later.
  */

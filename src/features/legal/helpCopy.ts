@@ -22,8 +22,8 @@ export const helpPage: LegalPage = {
     {
       heading: 'The code did not connect us',
       blocks: [
-        'A code works for 60 seconds and only once. Scan it with the app, while it is on the other screen.',
-        "If you used the phone's own camera, sign in on the page that opened and press Connect. The other person then has 24 hours to say yes.",
+        'A code works only once, and for 60 seconds. Scan it with the app, while it is on the other screen.',
+        "The phone's own camera opens the code as a page instead. That works for 3 minutes. Sign in there and press Connect. The other person then has 24 hours to say yes.",
       ],
     },
     {
@@ -36,7 +36,7 @@ export const helpPage: LegalPage = {
     },
     {
       heading: 'I want a copy of my data',
-      blocks: ['Tap your face in the middle of Network, then Settings, then Download my data.'],
+      blocks: ['On Network, tap your own face, then Settings, then Download my data.'],
     },
   ],
 };
@@ -52,7 +52,7 @@ export const rulesPage: LegalPage = {
   title: 'Community rules',
   lastUpdated: 'December 24, 2026',
   intro: [
-    'meshfolk works because people vouch for each other. These rules keep a vouch worth something. They hold for your name, your sentence and tags, and for everything you write to someone.',
+    'meshfolk works because people introduce each other with care. These rules keep an introduction worth something. They hold for your name, your sentence and tags, and for everything you write to someone.',
   ],
   sections: [
     {
@@ -85,7 +85,7 @@ export const rulesPage: LegalPage = {
         {
           list: [
             'Say plainly what you need. No spam, no scams, no selling to people who did not ask.',
-            'Vouch only for people you know.',
+            'Introduce only people you know.',
             'Leave out what someone told you in private.',
             'Do not try to find out who passed, or who else was asked. The app keeps that private on purpose.',
           ],
@@ -102,7 +102,7 @@ export const rulesPage: LegalPage = {
       heading: 'When someone breaks a rule',
       blocks: [
         'Report the person, or one message, from the menu on their page or in the chat. Do it before you block them, because a block hides the messages. Only the meshfolk team reads a report. The other person is not told.',
-        'We read what was reported and can suspend the account, for a while or for good. A suspended person can still sign out and delete the account.',
+        'We read what was reported and can suspend the account, for a while or for good. A suspended person can still sign out and delete the account. Deleting it and signing up again does not end the suspension.',
         `If you think we got it wrong, write to ${owner.helpEmail}.`,
       ],
     },
@@ -171,7 +171,7 @@ export const deleteAccountPage: LegalPage = {
         {
           steps: [
             'Sign in, the same way as always.',
-            'Tap your face in the middle of Network, then Settings.',
+            'On Network, tap your own face, then Settings.',
             'Choose Delete account and confirm.',
           ],
         },
@@ -186,9 +186,9 @@ export const deleteAccountPage: LegalPage = {
           list: [
             'Your sign-in, first name, picture, sentence and tags.',
             'Your connections, the days you met and your private lines.',
-            'Your asks, your answers and your notes.',
+            'Your asks, your answers and the notes you wrote.',
             'Every message you sent, and your direct chats for both people.',
-            'Your blocks, your reports, your settings and the phones that get notifications.',
+            'Your blocks, your settings and the phones that get notifications.',
           ],
         },
       ],
@@ -199,6 +199,7 @@ export const deleteAccountPage: LegalPage = {
         {
           list: [
             `If someone reported you, or you reported someone: a copy of that report without names, for ${reportCopyDays} days from the report.`,
+            'If your account is suspended: a one-way hash of the email address and of the Google or Apple id you signed in with, until the suspension ends.',
             'What other people wrote. Their messages in a group chat stay theirs.',
             'The sign-in log of Supabase Auth, the service that runs sign in. It holds your email address and the internet addresses you signed in from.',
           ],

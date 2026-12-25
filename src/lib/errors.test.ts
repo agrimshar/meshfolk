@@ -28,11 +28,11 @@ describe('errors', () => {
 
   it('says what happened to a refusal and to an answer that waited too long', () => {
     expect(errorText(new ApiError('refused'), 'load')).toBe("That didn't go through. Updating the app may help.");
-    expect(errorText({ code: 'too_old' }, 'answer')).toBe("Your answer didn't send in time. This request has closed.");
+    expect(errorText({ code: 'too_old' }, 'answer')).toBe("Your answer didn't send in time. This has closed.");
     expect(errorText({ code: 'too_old' }, 'message')).toBe(NOT_SENT_LINE);
     // The server says the same of an answer that arrived after its time.
-    expect(errorText(new ApiError('too_late'), 'answer')).toBe("Your answer didn't send in time. This request has closed.");
-    expect(errorText({ code: 'too_late' }, 'answer')).toBe("Your answer didn't send in time. This request has closed.");
+    expect(errorText(new ApiError('too_late'), 'answer')).toBe("Your answer didn't send in time. This has closed.");
+    expect(errorText({ code: 'too_late' }, 'answer')).toBe("Your answer didn't send in time. This has closed.");
     expect(isRetryable(new ApiError('too_late'))).toBe(false);
   });
 
@@ -81,7 +81,7 @@ describe('errors', () => {
       expect(errorText(new ApiError('unknown'), context)).toMatch(/try again/i);
     }
     expect(errorText(new ApiError('rate_limited'), 'export')).toBe('You can download your data 5 times a day. Try again tomorrow.');
-    expect(errorText(new ApiError('rate_limited'), 'name')).toBe('You changed your name 3 times in the last 30 days. Try again later.');
+    expect(errorText(new ApiError('rate_limited'), 'name')).toBe('You changed your name 3 times in the last 30 days. You can again 30 days after the first of them.');
   });
 
   it('says offline for a network failure', () => {
@@ -94,15 +94,15 @@ describe('errors', () => {
 
   it('has its own line for a block over the daily limit, about my own blocks only', () => {
     const line = errorText(new ApiError('rate_limited'), 'block');
-    expect(line).toBe('Too many blocks today. Try again later.');
+    expect(line).toBe('Too many blocks today. Try again tomorrow.');
     expect(line).not.toMatch(/already|exist|told|they|them|his|her/i);
-    expect(errorText(new ApiError('rate_limited'), 'report')).toBe("You've sent a lot of reports this hour. Try again later.");
+    expect(errorText(new ApiError('rate_limited'), 'report')).toBe("You've sent a lot of reports this hour. Try again in an hour.");
   });
 
   it('names each ask limit (fixes F24), about my own asks only', () => {
     expect(errorCode({ code: 'ask_daily_limit' })).toBe('ask_daily_limit');
-    expect(errorText(new ApiError('ask_open'), 'ask')).toBe('You already asked. Your request is still waiting.');
-    expect(errorText(new ApiError('ask_cooldown'), 'ask')).toBe('You can ask again 12 hours after your last request.');
+    expect(errorText(new ApiError('ask_open'), 'ask')).toBe('You already asked. Your ask is still waiting.');
+    expect(errorText(new ApiError('ask_cooldown'), 'ask')).toBe('You can ask again 12 hours after your last ask.');
     expect(errorText(new ApiError('ask_open_limit'), 'ask')).toBe("You're waiting on 5 asks. Stop waiting on one to ask again.");
     expect(errorText(new ApiError('ask_daily_limit'), 'ask')).toBe("You've reached today's limit. Try again tomorrow.");
     expect(isRetryable(new ApiError('ask_cooldown'))).toBe(false);

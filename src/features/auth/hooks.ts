@@ -9,7 +9,6 @@
 // useEmailSignIn()       The email screen: src/features/auth/useEmailSignIn.ts.
 // Success needs no navigation: the gate moves on by itself.
 // (The sign-in method line and sign out are in src/features/settings.)
-// useMyProfile(userId)   Used by the session gate only.
 // ────────────────────────────────────────────────────────────────────────────────────────
 import { useState } from 'react';
 
@@ -20,8 +19,6 @@ import { useStore } from '@/lib/store';
 import { adultStore } from './adult';
 import { signInCopy } from './model';
 import { signInWithApple, signInWithGoogle, type SignInResult } from './signIn';
-
-export { useMyProfile } from './profileQuery';
 
 type Provider = 'apple' | 'google';
 

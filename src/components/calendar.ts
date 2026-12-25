@@ -1,14 +1,13 @@
-// Rules of the date and time parts (MonthGrid, DateDivider, the clock of a chat). Pure.
+// Rules of the date parts (MonthGrid, DateDivider, the days of a chat). Pure. Times: src/lib/clock.ts.
 //
-// A day is the string "2026-12-24" (`DayKey`), a time is "09:30" on the 24-hour clock: what
-// the person means, with no time zone that could move it. Keys sort and compare as text.
+// A day is the string "2026-12-24" (`DayKey`): what the person means, with no time zone that
+// could move it. Keys sort and compare as text.
 //
 // Words are English on every device, as everywhere in the app (src/lib/format.ts). What
-// follows the region is the order of day and month, the first day of the week and the clock.
+// follows the region is the order of day and month and the first day of the week.
 import { calendarDaysAgo, shortDate, type DateInput } from '@/lib/format';
 
 export type DayKey = string;
-export type TimeKey = string;
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'] as const;
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
@@ -19,8 +18,6 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 export type Region = {
   /** 0 Sunday, 1 Monday, 6 Saturday. */
   weekStart: number;
-  /** "2:30 PM", or "14:30". */
-  hour12: boolean;
   /** "24 December", or "December 24". */
   dayFirst: boolean;
 };
@@ -45,21 +42,15 @@ function weekStartOf(locale: string): number {
   return SUNDAY.includes(region) ? 0 : SATURDAY.includes(region) ? 6 : 1;
 }
 
-/** What a locale such as "de-DE" says about dates and times. An unknown one reads as American English. */
+/** What a locale such as "de-DE" says about dates. An unknown one reads as American English. */
 export function regionOf(locale: string): Region {
-  const parts = (options: Intl.DateTimeFormatOptions): string[] => {
-    try {
-      return new Intl.DateTimeFormat(locale, options).formatToParts(new Date(2026, 0, 2, 13, 5)).map((part) => part.type);
-    } catch {
-      return ['month', 'day', 'dayPeriod'];
-    }
-  };
-  const date = parts({ day: 'numeric', month: 'long' });
-  return {
-    weekStart: weekStartOf(locale),
-    hour12: parts({ hour: 'numeric', minute: '2-digit' }).includes('dayPeriod'),
-    dayFirst: date.indexOf('day') < date.indexOf('month'),
-  };
+  let date = ['month', 'day'];
+  try {
+    date = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long' }).formatToParts(new Date(2026, 0, 2)).map((part) => part.type);
+  } catch {
+    // A tag it does not know.
+  }
+  return { weekStart: weekStartOf(locale), dayFirst: date.indexOf('day') < date.indexOf('month') };
 }
 
 /** The locale of the phone or the browser. */
@@ -172,19 +163,6 @@ export function monthTitle(key: DayKey): string {
 export function dayLong(key: DayKey, region: Region): string {
   const { year, month, day, weekday } = dayParts(key);
   return `${WEEKDAYS[weekday]}, ${region.dayFirst ? `${day} ${MONTHS[month]}` : `${MONTHS[month]} ${day},`} ${year}`;
-}
-
-// ---------------------------------------------------------------------------------------
-// Times
-
-const minutesOf = (time: TimeKey) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
-
-/** "9:05 AM", or "09:05". */
-export function timeLabel(time: TimeKey, region: Pick<Region, 'hour12'>): string {
-  if (!region.hour12) return time;
-  const minutes = minutesOf(time);
-  const hour = Math.floor(minutes / 60);
-  return `${hour % 12 || 12}:${pad(minutes % 60)} ${hour < 12 ? 'AM' : 'PM'}`;
 }
 
 // ---------------------------------------------------------------------------------------

@@ -354,7 +354,7 @@ describe('an open answer whose request goes away (answerPopupStep)', () => {
     // Answered offline: the request still waits on the server until it is sent.
     expect(answerPopupStep({ loaded: true, open: true, answeredHere: true })).toBe('stay');
   });
-  it('says "This request has closed." only when it went away without my answer here', () => {
+  it('says "This has closed." only when it went away without my answer here', () => {
     expect(answerPopupStep({ loaded: true, open: false, answeredHere: false })).toBe('closeAndTell');
     expect(answerPopupStep({ loaded: true, open: false, answeredHere: true })).toBe('close');
   });

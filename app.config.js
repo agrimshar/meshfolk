@@ -6,7 +6,7 @@
 //    and re-evaluate the whole server bundle after every file change; with several people
 //    rebuilding and taking screenshots at once the dev server ran out of memory every few
 //    minutes. `npm run web` sets MESHFOLK_WEB_OUTPUT=single: one client-rendered page instead.
-//    Never set it for `expo export`.
+//    Never set it for an export that people get (tests/e2e/run.mjs sets it for its test build).
 // 2. The shipped web build (`npm run export:web` sets MESHFOLK_WEB_BUILD=1).
 //    - apiRoutes: the pages stay static files, and the export adds the route table that the
 //      hosting answers from (dist/server). Without it a full page load of /c/<token>, /chat/<id>

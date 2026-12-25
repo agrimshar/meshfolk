@@ -10,7 +10,7 @@ import { Page } from './Page';
 import { usePair, type PairLine, type PairParams } from './usePair';
 
 /**
- * One line to each. What to leave out stands above the fields, before a word is written; the example
+ * A note to each. What to leave out stands above the fields, before a word is written; the example
  * is their placeholder. A line that is missing or names the other person is said under its own field
  * when the person goes on, and that field gets the focus. So is what only the server sees in the
  * words: "Ask them both" comes back here with it.

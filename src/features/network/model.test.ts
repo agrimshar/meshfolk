@@ -32,15 +32,14 @@ const contact = (over: Partial<NetworkContact> & Pick<NetworkContact, 'id' | 'fi
 });
 
 describe('bloom', () => {
-  it('draws met contacts by closeness, 8 petals, the rest as a count', () => {
+  it('draws met contacts by closeness, and nobody I was only introduced to', () => {
     const met = Array.from({ length: 10 }, (_, i) =>
       contact({ id: `m${i}`, first_name: `P${i}`, closeness_rank: 10 - i }),
     );
     const introduced = contact({ id: 'x', first_name: 'Jia', kind: 'introduced', introduced_by_name: 'Sam' });
     const b = bloom([...met, introduced]);
-    expect(b.petals).toHaveLength(8);
-    expect(b.petals[0]?.id).toBe('m9');
-    expect(b.ribbonCount).toBe(2);
+    expect(b.people).toHaveLength(10);
+    expect(b.people[0]?.id).toBe('m9');
     expect(b.people.some((p) => p.id === 'x')).toBe(false);
   });
 

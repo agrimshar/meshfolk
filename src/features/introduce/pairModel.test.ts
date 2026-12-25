@@ -96,8 +96,8 @@ describe('one line to each', () => {
 
   it('asks for what is missing', () => {
     const line = (firstName: string, text: string) => ({ id: firstName, firstName, text });
-    expect(lineError(line('Ben', ' '), line('Maya', ''))).toBe('Write a line to Ben.');
-    expect(lineError(line('Maya', ''), line('Ben', 'Hi'))).toBe('Write a line to Maya too.');
+    expect(lineError(line('Ben', ' '), line('Maya', ''))).toBe('Write a note to Ben.');
+    expect(lineError(line('Maya', ''), line('Ben', 'Hi'))).toBe('Write a note to Maya too.');
     expect(lineError(line('Ben', 'Meet Maya'), line('Maya', 'Hi'))).toBe("Leave out Maya's name. Ben learns it when both say yes.");
     expect(lineError(line('Ben', 'You both restore old bikes'), line('Maya', 'Hi'))).toBeNull();
   });

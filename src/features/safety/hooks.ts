@@ -32,7 +32,6 @@
 //   pending })[], empty ({ title, body } when ready with no rows, else null), error,
 //   retry() }. Unblock has no confirm: the row goes, then the toast "Unblocked. Scan in
 //   person to connect again.".
-// profileMenuCopy(name)                        The profile menu's words (38): see model.ts.
 // ────────────────────────────────────────────────────────────────────────────────────────
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
@@ -74,8 +73,6 @@ import {
   type BlockedRowVM,
 } from './model';
 
-export { profileMenuCopy } from './model';
-
 export type SafetyPerson = { id: string; firstName: string };
 
 /**
@@ -103,7 +100,6 @@ export function refreshAfterBlock(client: QueryClient, personId: string) {
     queryKeys.storyAll,
     queryKeys.conversationAll,
     queryKeys.askStatus,
-    queryKeys.askTopicsAll,
   ]) {
     void client.invalidateQueries({ queryKey });
   }
@@ -111,7 +107,7 @@ export function refreshAfterBlock(client: QueryClient, personId: string) {
 
 /**
  * After a removal (F20): take the person out of every cached list at once (network and All
- * people, search results, vouch candidates, AI drafts and ask topics for them), then refresh.
+ * people, search results, vouch candidates and AI drafts for them), then refresh.
  * Direct chats stay: a one-way removal keeps the chat open, and a both-ways removal keeps its
  * history readable (the refetched chat has can_send false).
  */
@@ -122,8 +118,6 @@ export function forgetRemoved(client: QueryClient, personId: string) {
     networkWithout(list, personId),
   );
   client.removeQueries({ queryKey: queryKeys.introDraftsFor(personId) });
-  client.removeQueries({ queryKey: queryKeys.askTopics(personId), exact: true });
-  client.removeQueries({ queryKey: queryKeys.suggestedAsksFor(personId) });
   refreshAfterBlock(client, personId);
 }
 

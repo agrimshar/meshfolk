@@ -9,7 +9,7 @@ Each picture is one real screen, in light, with one short line above it in the a
 | 1 | Sam may know someone who can help | Network, after typing an ask | "Sam may know someone who can help", the button "Ask Sam" |
 | 2 | Priya said yes. You introduced them. | the moment on Sam's phone | the two faces, and "Open chat" |
 | 3 | Connect when you meet | Meet | the code, with the monster behind it |
-| 4 | Remember where you met | a person's page | one private line, "Only you see this", and the days you met |
+| 4 | Remember where you met | a person's page | their monster with something on, one private line, "Only you see this", and the days you met |
 | 5 | Three good answers, and passing is one of them | Inbox, an open ask | "Introduce someone", "I can help", "Pass" |
 | 6 | Say hello, the three of you | the group chat | the note from Sam on top, two messages |
 | 7 | Quiet on purpose | Settings, the first two groups | the notification switches, "Take a break", "AI helper: Off" |
@@ -35,6 +35,6 @@ npm --prefix tests/backend run seed -- --world=store --demo=asked     # 1, 3, 4,
 npm --prefix tests/backend run seed -- --world=store --demo=accepted  # 2 (as Sam), 6
 ```
 
-Take them in the iPhone simulator with the status bar set (`xcrun simctl status_bar booted override --time 9:41 --batteryState charged --batteryLevel 100`), signed in with the tour done. Use the same people and faces in every picture, so the seven read as one story: Agrim asks, Sam introduces, Priya says yes.
+Take them in the iPhone simulator with the status bar set (`xcrun simctl status_bar booted override --time 9:41 --batteryState charged --batteryLevel 100`), signed in with the tour done. Use the same people and faces in every picture, each with its own thing to wear (Your profile, tap the picture), so the seven read as one story: Agrim asks, Sam introduces, Priya says yes.
 
 Never in a picture: a real person's name, an email address, a debug bar, a placeholder, or a claim that the screen does not show.

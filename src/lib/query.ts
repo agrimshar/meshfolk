@@ -14,9 +14,11 @@ import { AppState, Platform } from 'react-native';
 import { mayRestore, ownerChanged } from './cacheOwner';
 import type { MyProfile } from './api.types';
 import { isKept, parseCached } from './contract/cached';
+import { env } from './env';
 import { errorCode, isRetryable, isUnexpected } from './errors';
 import { queryKeys } from './queryKeys';
 import { createQueueStore } from './queueStore';
+import { isUp, reachConfig } from './reach';
 import { forgetReports, report, type FailureWhere } from './report';
 import { KEEP_DAYS, savedText, WATCHED_KEYS, worthKeeping } from './savedCache';
 import { itemsFromOldCache } from './savedQueue';
@@ -31,7 +33,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const CACHE_VERSION = '3';
 
 // Online: there is a network, and a session that calls can use (sessionKeeper.ts). Web hears the
-// browser's events, native asks NetInfo. A paused query or mutation goes on when this flips back.
+// browser's events, native asks NetInfo (reach.ts). A paused query or mutation goes on when this flips back.
 onlineManager.setEventListener((setOnline) => {
   let network = true;
   let usable = true;
@@ -54,7 +56,8 @@ onlineManager.setEventListener((setOnline) => {
 
 function watchNetwork(onNetwork: (up: boolean) => void): () => void {
   if (Platform.OS !== 'web') {
-    return NetInfo.addEventListener((state) => onNetwork(state.isConnected !== false && state.isInternetReachable !== false));
+    NetInfo.configure(reachConfig(env.supabaseUrl));
+    return NetInfo.addEventListener((state) => onNetwork(isUp(state)));
   }
   if (isServer) return () => undefined;
   const up = () => onNetwork(true);

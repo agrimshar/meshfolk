@@ -123,11 +123,11 @@ describe('Send report with Also block: one report per open popup (reportSteps)',
     expect(reportSteps({ reported: true, alsoBlock: false })).toEqual({ report: false, block: false });
   });
   it('says the report went through when only the block failed', () => {
-    expect(reportErrorLine('block', 'Too many blocks today. Try again later.')).toBe(
-      'Report sent. Too many blocks today. Try again later.',
+    expect(reportErrorLine('block', 'Too many blocks today. Try again tomorrow.')).toBe(
+      'Report sent. Too many blocks today. Try again tomorrow.',
     );
-    expect(reportErrorLine('report', "You've sent a lot of reports this hour. Try again later.")).toBe(
-      "You've sent a lot of reports this hour. Try again later.",
+    expect(reportErrorLine('report', "You've sent a lot of reports this hour. Try again in an hour.")).toBe(
+      "You've sent a lot of reports this hour. Try again in an hour.",
     );
   });
 });

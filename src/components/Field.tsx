@@ -47,7 +47,7 @@ import { useLineHeight } from './useLineHeight';
  *   on-secondary-container text, paddingRight 48, and icons.edit at 18px
  *   (on-secondary-container, opacity 0.7) absolute bottom 16 right 16 (the owner, 6 December: the pencil and the mic sit at the bottom right). While `drafted` is
  *   true the tint shows; the parent sets drafted=false on the first keystroke and the
- *   field becomes `filled`. The Vouch note (23).
+ *   field becomes `filled`. The note of an introduction (23).
  *
  * Hint row (.mf-field__hint), under the field, 8px above, a row with 4px gap:
  * <Text variant="caption" color="onSurfaceVariant">{hint}</Text>; with `showCount`

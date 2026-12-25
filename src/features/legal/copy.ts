@@ -87,16 +87,16 @@ export const termsPage: LegalPage = {
       ],
     },
     {
-      heading: 'Asks, introductions and vouches',
+      heading: 'Asks and introductions',
       blocks: [
         {
           list: [
             'Ask when you need help, and say plainly what you need.',
-            'Vouch only for people you know. You can introduce up to three people for one ask. Each of them reads your note to them, and it becomes the first message in their group chat.',
+            'Introduce only people you know. You can introduce up to three people for one ask. Each of them reads your note to them, and it becomes the first message in their group chat.',
             "You can also introduce two people you have met to each other. You write to each of them, without the other's name. They see each other only when both say yes.",
             'You can pass, ignore or stop waiting without giving a reason. The others are not told: for them it looks the same as no answer.',
             'An ask closes 7 days after you send it. You can ask each connection once at a time, and again 12 hours after your last ask. You can have 5 asks open, and send 10 in a day. The same numbers hold for introductions you start yourself.',
-            "An introduced person is not a full connection and cannot vouch onward. To connect fully, meet and scan each other's code, or bump phones.",
+            "Someone you were introduced to is not a full connection yet, and cannot introduce you to others. To connect fully, meet and scan each other's code, or bump phones.",
             'The AI helper can draft an ask or a note, if you turn it on. Read the draft and change it as you like. You send it, so it is yours.',
           ],
         },
@@ -115,7 +115,7 @@ export const termsPage: LegalPage = {
             'Do not use scripts or bots. The app limits how many asks, messages, reports and blocks one person can send.',
           ],
         },
-        'We can suspend an account that breaks these rules, for a while or for good. A suspended person can still sign out and delete the account.',
+        'We can suspend an account that breaks these rules, for a while or for good. A suspended person can still sign out and delete the account. Deleting it and signing up again does not end the suspension.',
       ],
     },
     {
@@ -173,7 +173,7 @@ export const privacyPage: LegalPage = {
           list: [
             'There is no public page about you, no public list of your connections and no directory.',
             'Your first name and picture are shown only to your connections, and to the people in an introduction you are part of. Your tags are shown to them too. Other people see your tags only without your name, as "Who can see what" says.',
-            'Your one sentence is shown only to people you met in person.',
+            'Your one sentence is shown only to people you connected with yourself, not to someone you were introduced to.',
             'A private line you write about someone can be read only by you, in the app.',
             'The AI helper is off until you say yes.',
             'Blocking and reporting are silent. The other person is never told.',
@@ -198,7 +198,7 @@ export const privacyPage: LegalPage = {
             'Your sign-in identity. Supabase Auth, the sign-in service the app uses, keeps your email address and the way you sign in: Apple, Google, or email and password. For a password it keeps only a one-way hash, never the password itself. It also notes when and how your address was shown to be yours.',
             'Where you are signed in. For each phone or browser, Supabase Auth keeps the time, the internet address (IP address) and what the browser or phone says about itself. It keeps a log of sign-ins with your email address and internet address as well.',
             'If you sign in with Google, Supabase Auth also keeps the details Google sends, such as your name. If you sign in with Apple, the name Apple sends stays on your phone, to fill in your first name, until you finish signing up.',
-            'Your first name, the monster picture you chose, your one sentence and your tags.',
+            'Your first name, the monster you chose and what it wears, your one sentence and your tags.',
             'Your choices: that you are 18 or older, whether the AI helper is on, which notifications you want, until when you take a break, and your time zone, so that a reminder does not come at night.',
             'Your connections: who they are, whether you met in person or were introduced, who introduced you, the days you met in person and whether it was by scan, bump or link.',
             'Your private lines: one line about a person, up to 280 characters, if you write one.',
@@ -207,10 +207,11 @@ export const privacyPage: LegalPage = {
             'After an introduction: whether you thanked the person who made it, or said "Not now", so that you are not asked again.',
             'Asks you keep for later: up to 5, for up to 60 days.',
             'Chats: who is in each chat, every message and when it was sent, when you last read each chat, whether you muted it, whether you left, and when you last deleted a direct chat from your view.',
-            'Blocks and reports: who you blocked and when, and each report you send, with its reason and your note. When you report a message, a copy of its words and the time it was sent are part of the report.',
+            'Blocks: who you blocked and when, and the first name, picture and last read time that you two saw of each other at that moment. They stay as they were, so that a later change does not tell either of you anything.',
+            'Reports: each report you send, with its reason and your note. If you report a message, its words and the time it was sent are part of it. If you report a person, up to 5 things they wrote are part of it: asks, notes and introductions to you from the last 30 days, and their sentence if you met in person.',
             'Code links and bumps: who asked to connect after opening your code as a link, and the time of each bump and who it matched. "How long things are kept" says for how long.',
             'Phones that get notifications, if you allow them. "Notifications" says more.',
-            'Small records that keep the app running: a one-way hash of each code you show on Meet, alerts that tell your phone about a new connection or request (ids only, no names and no text), the tips and cards you closed, when you finished or skipped the guided tour, and the times of your recent blocks, downloads, name changes and AI helper calls, which the app counts to apply limits.',
+            'Small records that keep the app running: a one-way hash of each code you show on Meet, alerts that tell your phone about a new connection or request (ids only, no names and no text), the tips and cards you closed, when you finished or skipped the guided tour, and the times of your recent blocks, downloads, name changes and AI helper calls and how many searches you made in the last hour and day, which the app counts to apply limits. It does not keep what you searched for.',
           ],
         },
         'Your email address is never shown to other people.',
@@ -221,7 +222,7 @@ export const privacyPage: LegalPage = {
       blocks: [
         {
           list: [
-            'People you met in person see your first name, picture, tags, your one sentence and the days you met. They also see introductions you share: who introduced you two, and whom you introduced to them.',
+            'People you connected with yourself, by scan, bump or a code opened as a link, see your first name, picture, tags, your one sentence and the days you met. They also see introductions you share: who introduced you two, and whom you introduced to them.',
             'If you remove someone from your network and leave yourself in theirs, they still see all of this, but they can no longer ask you or reach anyone through you. If you remove yourself from their network too, they no longer see you. They are not told either way.',
             'People you were introduced to see your first name, picture and tags. They do not see your sentence.',
             'People your connections met, but you have not, never see your name, picture or sentence. If your tags match their search, you count toward a line such as "Sam may know someone who can help". A tag that matched is shown with it only if someone else they can reach has it too. Your name is not in it.',
@@ -249,7 +250,7 @@ export const privacyPage: LegalPage = {
             'They can also say "I can help". Then your own chat with them opens, with the ask at the top.',
             'You read "Waiting" until someone says yes, or until the ask closes after 7 days. A pass, an ignore, a block, a removal and silence all look the same to you. The person who introduced you also cannot tell an ignore from silence.',
             'You learn who was chosen only when someone accepts, and then only who accepted. You never see who else was or could have been chosen, or how many.',
-            'Each person who accepts gets a group chat with you and the connection who vouched, and the note to them is its first message. You and that person become introduced connections.',
+            'Each person who accepts gets a group chat with you and the connection who introduced you, and the note to them is its first message. You and that person become introduced connections.',
             'You can stop waiting at any time. Nobody is told that it was you.',
           ],
         },
@@ -295,8 +296,8 @@ export const privacyPage: LegalPage = {
             'In a group chat you both stay in, neither of you sees what the other sends.',
             "Unblocking does not bring the connection back. To connect again, you scan each other's code or bump phones, in person.",
             'When you report a person or a message, they are not told who reported. Only the meshfolk team sees a report.',
-            `Of each report the app also keeps a copy for ${reportCopyDays} days, even if one of you deletes the account in that time. The copy holds the reason, the date, a one-way hash of the reported person's email address and, for a reported message, its words and when it was sent. It holds no name and does not say who reported.`,
-            'We can suspend an account after a report. We note the reason and until when.',
+            `Of each report the app also keeps a copy for ${reportCopyDays} days, even if one of you deletes the account in that time. The copy holds the reason, the date, your note, the words that are part of the report and when they were written, and a one-way hash of the reported person's email address. The first names of you both are taken out of the words, and the copy does not say who reported. It leads to the reported account for as long as that exists.`,
+            'We can suspend an account after a report. We note the reason and until when. So that a new account does not end it, we also keep a one-way hash of the email addresses of that person, and of the ids that Google and Apple use for them, until the suspension ends.',
           ],
         },
       ],
@@ -312,7 +313,7 @@ export const privacyPage: LegalPage = {
     {
       heading: 'The AI helper',
       blocks: [
-        'The AI helper suggests tags, tidies a sentence you said with the mic, finds the tags behind a search, and drafts an ask or a vouch note. It is off until you say yes, and you can turn it on or off in Settings at any time. Everything works without it.',
+        'The AI helper suggests tags, tidies a sentence you said with the mic, finds the tags behind a search, and drafts an ask or a note. It is off until you say yes, and you can turn it on or off in Settings at any time. Everything works without it.',
         'When it is on, each request goes from the meshfolk server to OpenRouter, a service that passes it to an AI model provider. What is sent, and when:',
         {
           list: [
@@ -320,7 +321,7 @@ export const privacyPage: LegalPage = {
             'When you say your sentence with the mic: the words your phone or browser heard, up to 1,000 characters.',
             'When you search your network: the words you typed, the tags of your connections, and tags that at least two of the people they met share. No names.',
             "When you ask a connection: the ask and that connection's first name.",
-            'When you vouch: the ask, the first name of the person who asked, and the first name of the person you chose. Only if the person who asked has the AI helper on too, because the ask is their words.',
+            'When you introduce someone for an ask: the ask, the first name of the person who asked, and the first name of the person you chose. Only if the person who asked has the AI helper on too, because the ask is their words.',
           ],
         },
         'So your first name or your tags can be part of a request that one of your connections makes, also when your own AI helper is off: your first name in a draft, your tags without your name in a search.',
@@ -348,7 +349,7 @@ export const privacyPage: LegalPage = {
     {
       heading: 'Your code',
       blocks: [
-        'The code on Meet is a link with a random key. It works for 60 seconds, and only once. When your phone shows a newer code, the older one stops working 5 seconds later. The server keeps only a one-way hash of each key, to count the codes you make. A hash older than one hour is deleted the next time you show a code.',
+        'The code on Meet is a link with a random key. It works only once. In the app it works for 60 seconds, or until 5 seconds after your phone shows a newer one. Opened as a link it works for 3 minutes, because that takes longer. The server keeps only a one-way hash of each key, to count the codes you make. A hash older than one hour is deleted the next time you show a code.',
         'Anyone who scans your code in the app while it works connects with you. Someone who opens it as a link, for example with the phone\'s own camera, connects with nobody yet. The page keeps the scan for 30 minutes on that phone or browser. When they have signed in and press Connect, you see their first name, their picture and when they asked, and you have 24 hours to say yes. If you do not, they read only that it closed.',
       ],
     },
@@ -370,9 +371,9 @@ export const privacyPage: LegalPage = {
             'Your sign-in session, and which account the rest of this belongs to.',
             'A copy of what you last loaded, such as your network, asks, private lines and chats, so that you can read it without a connection. It is not used any more once you have not opened the app for 30 days. Your lists stay while you use the app; a page that you did not load again for 30 days goes.',
             'Answers, private lines and messages that wait to be sent while you are offline. After 7 days they are not sent any more. One that could not be sent stays on the phone, so that you can send it again.',
-            'A few drafts: your answers while you sign up, the lines of an introduction you are writing, a scan you made before signing in, the last Connected popup, and for a few hours the place where you met someone.',
+            'A few drafts: your answers while you sign up, the notes of an introduction you are writing, a code you opened before signing in, the last Connected popup, and for a few hours the place where you met someone. The words of an ask you have not sent are not kept.',
             'The last 20 errors the app ran into: a code, the screen, the version and the time. No names and no words. We get them only if you copy them on Help and contact and send them to us.',
-            'Small notes for itself: whether you finished or skipped the guided tour, answered our question about notifications, saw that an introduction opened, confirmed that you are 18 or older and turned App lock on, how your people are sorted, and your email address while you wait for a code.',
+            'Small notes for itself: whether you finished or skipped the guided tour, chose "Later" when we asked what people can come to you for, answered or closed our card about notifications, confirmed that you are 18 or older and turned App lock on, which people and introductions it has already shown you, how your people are sorted, and your email address while you wait for a code.',
             'Your Appearance choice: System, Light or Dark.',
           ],
         },
@@ -385,7 +386,7 @@ export const privacyPage: LegalPage = {
       blocks: [
         {
           list: [
-            'A code works for 60 seconds, or until 5 seconds after a newer one. Its hash is deleted the next time you show a code, once it is an hour old.',
+            'A code works for 60 seconds in the app, or until 5 seconds after a newer one, and for 3 minutes as a link. Its hash is deleted the next time you show a code, once it is an hour old.',
             'A scan from a link works for 30 minutes. An ask to connect that follows it is kept for 7 days. Both are deleted the next time anyone opens a code link after that.',
             'A bump is kept for 10 minutes and a proposed match for 30 minutes, then deleted the next time anyone bumps.',
             'An ask closes 7 days after it was sent. It stays in Inbox for 7 more days, then moves to Past requests.',
@@ -393,6 +394,8 @@ export const privacyPage: LegalPage = {
             'Alerts about connections and requests are deleted after 90 days.',
             'That you closed a card on Network is remembered for 90 days, so that it stays closed.',
             `The copy of a report is deleted after ${reportCopyDays} days.`,
+            'The hashes that go with a suspension are deleted within a day of its end.',
+            'What you two saw of each other at a block is deleted when nobody blocks the other any more.',
             'The saved copy on your phone is not used any more once you have not opened the app for 30 days.',
             'Everything else is kept until you delete your account.',
           ],
@@ -402,26 +405,26 @@ export const privacyPage: LegalPage = {
     {
       heading: 'If someone else used your email address',
       blocks: [
-        'Someone could sign up with your address and a password before you do. When you then continue with Google or Apple, that account is emptied and starts new, for you. We keep a copy of its first name, sentence, tags and connections for 30 days, in case it was yours after all and you ask us to bring it back. Then the copy is deleted.',
+        'Someone could sign up with your address and a password before you do. When you then continue with Google or Apple, that account is emptied and starts new, for you. We keep a copy of its first name, picture, sentence, tags, choices and connections, and the numbers of the reports about it, for 30 days, in case it was yours after all and you ask us to bring it back. Then the copy is deleted.',
       ],
     },
     {
       heading: 'A copy of your data',
       blocks: [
-        'In Settings, "Download my data" gives you a file with what the app holds about you: your name, email address, sentence, tags and choices, your connections with your private lines and the days you met, your asks and vouch notes, the introductions you made or were part of, the messages you sent, and the people you blocked. What others wrote to you is not in it, and neither are the reports you sent. You can do this 5 times a day.',
+        'In Settings, "Download my data" gives you a file with what the app holds about you: your name, email address, picture, sentence, tags and choices, your connections with your private lines and the days you met, your asks and the ones you keep for later, the notes you wrote to introduce someone, the introductions you made or were part of, the messages you sent, and the people you blocked. What others wrote to you is not in it, and neither are the reports you sent. You can do this 5 times a day.',
       ],
     },
     {
       heading: 'Deleting your account',
       blocks: [
-        'To delete your account, tap your face in the middle of Network, then Settings, then Delete account. You can do it in the app or on the web. It takes effect at once and cannot be undone. Then:',
+        'To delete your account, tap your own face on Network, then Settings, then Delete account. You can do it in the app or on the web. It takes effect at once and cannot be undone. Then:',
         {
           list: [
             'Your first name, picture, sentence, tags, private lines and choices are deleted.',
             'Your connections and the days you met are deleted, and so is every ask you sent, kept or were asked to answer, and every introduction you started that is still open. Where you were one of the people chosen, your part is deleted and the ask stays for the others.',
             'Every message you sent is deleted, in every chat. A direct chat with you is deleted for both people, with all its messages. A group chat stays for the others, without you, your messages and the lines that name you.',
             'Blocks and reports are deleted, both the ones you made and the ones about you.',
-            'The small records that keep the app running are deleted: your codes, bumps, alerts, phones, tips and the counts for limits.',
+            'The small records that keep the app running are deleted: your codes, bumps, alerts, phones, closed cards and the counts for limits.',
             'Where you introduced two people, they stay introduced, and the app no longer says who introduced them.',
           ],
         },
@@ -429,6 +432,7 @@ export const privacyPage: LegalPage = {
         {
           list: [
             `A copy of each report without names, for ${reportCopyDays} days from the report, as "Blocks and reports" says.`,
+            'If your account is suspended: the hashes that "Blocks and reports" describes, until the suspension ends.',
             'What other people wrote stays theirs. A message someone else sent in a group chat stays, even if it names you.',
             'Supabase Auth keeps its own log of sign-ins, which holds your email address and the internet addresses you signed in from. Deleting your account does not delete that log.',
           ],

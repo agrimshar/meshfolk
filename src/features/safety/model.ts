@@ -167,7 +167,7 @@ export function reportSteps(input: { reported: boolean; alsoBlock: boolean }): {
 /**
  * The Report popup's line after a failure. The report failed: the report's own line. The
  * report is stored and only the block failed: say the report went through, then the block's
- * line (for rate_limited: "Too many blocks today. Try again later."). Nothing here says
+ * line (for rate_limited: "Too many blocks today. Try again tomorrow."). Nothing here says
  * anything about the other person.
  */
 export function reportErrorLine(step: 'report' | 'block', line: string): string {

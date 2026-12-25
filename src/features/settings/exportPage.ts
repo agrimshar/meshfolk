@@ -3,8 +3,9 @@
 //
 // Every word a person wrote passes through `safe`. The page follows the reader's light or dark
 // setting with the browser's own colours.
-import { dayKey, dayLong, regionOf, timeLabel, type Region } from '@/components/calendar';
+import { dayKey, dayLong, regionOf, type Region } from '@/components/calendar';
 import type { MyData } from '@/lib/api.types';
+import { clockLabel } from '@/lib/clock';
 import { joinNames } from '@/lib/format';
 import { formatTag } from '@/lib/tags';
 
@@ -12,7 +13,7 @@ const safe = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 const HOW = { scan: 'by scan', bump: 'by bump', link: 'by link' } as const;
-const STATUS = { waiting: 'Waiting', accepted: 'Accepted', opened: 'Both said yes', closed: 'Closed' } as const;
+const STATUS = { waiting: 'Waiting', accepted: 'Opened', opened: 'Both said yes', closed: 'Closed' } as const;
 const LINK_ASK = { asked: 'Waiting for their yes', connected: 'Connected', closed: 'Closed' } as const;
 const ANSWER = { yes: 'You said yes', no: 'You said not now' } as const;
 /** The cards of getNextStep(), by kind. */
@@ -45,11 +46,7 @@ function section(title: string, entries: Entry[], none: string): string {
 export function exportPage(data: MyData, locale: string): string {
   const region: Region = regionOf(locale);
   const day = (iso: string) => dayLong(dayKey(new Date(iso)), region);
-  const moment = (iso: string) => {
-    const at = new Date(iso);
-    const time = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
-    return `${day(iso)}, ${timeLabel(time, region)}`;
-  };
+  const moment = (iso: string) => `${day(iso)}, ${clockLabel(iso)}`;
   const tagged = (tags: readonly string[]) => (tags.length ? `Tags: ${tags.map(formatTag).join(', ')}` : null);
   const yes = (on: boolean) => (on ? 'on' : 'off');
   const { profile, settings } = data;
@@ -78,7 +75,7 @@ export function exportPage(data: MyData, locale: string): string {
             : `Connected, ${day(c.connected_at)}`,
         lines: [
           ...c.meetings.map((m) => `Met ${day(m.met_at)}${m.how ? `, ${HOW[m.how]}` : ''}`),
-          c.note && `Your line: ${c.note.text}`,
+          c.note && `Your private line: ${c.note.text}`,
         ],
       })),
       'Nobody yet.',

@@ -188,7 +188,8 @@ export const PetalNode = memo(function PetalNode({
   );
 
   return (
-    <Animated.View style={[styles.nodeBox, { width: boxW, height: boxH }, position]}>
+    // The prop: in `style` the web does not know "box-none", and the empty sides of the box take the presses of what lies under them.
+    <Animated.View pointerEvents="box-none" style={[styles.nodeBox, { width: boxW, height: boxH }, position]}>
       <GestureDetector gesture={gesture} touchAction="none" userSelect="none">
         <View
           accessible
@@ -341,6 +342,6 @@ const styles = StyleSheet.create({
   // Round, so the web focus outline and the web hit area follow the ring.
   meTarget: { padding: ME_HIT_SLOP, margin: -ME_HIT_SLOP, borderRadius: radius.pill },
   meRingAnchor: { position: 'absolute', left: ME_HIT_SLOP, top: ME_HIT_SLOP, width: 0, height: 0 },
-  nodeBox: { position: 'absolute', left: 0, top: 0, alignItems: 'center', pointerEvents: 'box-none', zIndex: 2 },
+  nodeBox: { position: 'absolute', left: 0, top: 0, alignItems: 'center', zIndex: 2 },
   node: { alignItems: 'center' },
 });

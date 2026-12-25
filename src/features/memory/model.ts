@@ -7,7 +7,7 @@ import { calendarDaysAgo, HOUR, joinNames, monthKey, monthLabel, shortDate, tidy
 
 export const noteCopy = {
   /** Under the line while the server does not have it yet: no connection, or trouble on our side. */
-  waiting: "Kept on this phone. We'll save it online as soon as we can.",
+  waiting: "Kept on this device. We'll save it online as soon as we can.",
 } as const;
 
 /** The closed line on the Connected popup, and the field it opens. */

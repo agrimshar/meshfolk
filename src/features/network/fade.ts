@@ -2,10 +2,7 @@ import { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated';
 
 import { useReducedMotion, useTheme } from '@/theme';
 
-/**
- * How the parts of Network come and go: a plain fade on every device, shorter with Reduce Motion. A
- * row that joins a list also rises (useListMotion).
- */
+/** How the parts of Network come and go: a plain fade on every device, shorter with Reduce Motion. */
 export function useFade() {
   const { motion } = useTheme();
   const reduced = useReducedMotion();

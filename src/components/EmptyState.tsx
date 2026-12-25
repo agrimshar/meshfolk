@@ -44,14 +44,9 @@ export type StateAction = {
  * `announced`: a screen reader says title and body when it appears (ScreenState). An empty list
  * is not news, so it is off by default.
  *
- * Copy from the frames, word for word:
- * - Requests (airplane): "Nothing here yet" / "Requests for intros land here. Check back later."
- * - Chats (coffee): "No chats yet" / "When an intro is accepted, a group chat opens here."
- * - Camera off (icon cameraOff, bottomPadding 40): "Camera access is off" /
- *   "Turn it on in Settings to scan someone's code. You can still show yours."
- *
- * Used by: 29-InboxEmpty, 32-InboxChatsEmpty, 47-CameraOff, 58-InboxEmptyDark,
- * 64-InboxChatsEmptyDark. A Network with nobody is a map with an empty place instead.
+ * The words are in the model of each screen. Used by: Inbox and Chats with nothing in them (frames
+ * 29 and 32), Camera access is off (47), All people, Still looking for, a search with no match, and
+ * ScreenState. A Network with nobody is a map with an empty place instead.
  */
 export type EmptyStateProps = {
   /** A monster scene (Requests, Chats). Give `scene` or `icon`, not both. */

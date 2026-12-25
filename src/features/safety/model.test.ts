@@ -64,15 +64,15 @@ describe('Report sent (F6)', () => {
   });
   it('keeps the line that says why when the same press cannot work yet', () => {
     const offline = "You're offline. Try again when you're back.";
-    const limit = "You've sent a lot of reports this hour. Try again later.";
+    const limit = "You've sent a lot of reports this hour. Try again in an hour.";
     const long = 'Keep the note under 500 characters.';
     expect(reportFailureLine('report', 'network', offline)).toBe(offline);
     expect(reportFailureLine('report', 'rate_limited', limit)).toBe(limit);
     expect(reportFailureLine('report', 'invalid_input', long)).toBe(long);
   });
   it('says the report is stored when only the block failed', () => {
-    expect(reportFailureLine('block', 'rate_limited', 'Too many blocks today. Try again later.')).toBe(
-      'Report sent. Too many blocks today. Try again later.',
+    expect(reportFailureLine('block', 'rate_limited', 'Too many blocks today. Try again tomorrow.')).toBe(
+      'Report sent. Too many blocks today. Try again tomorrow.',
     );
   });
 });

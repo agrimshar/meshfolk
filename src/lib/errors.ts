@@ -66,9 +66,9 @@ export const OFFLINE_BANNER = "You're offline. Your answers send when you're bac
 /** Under a message that failed (49). "Try again" and "Discard" stand beside it as buttons. */
 export const NOT_SENT_LINE = 'Not sent.';
 /** An answer to a request that closed meanwhile (pass, ignore, block, expiry, another device). */
-export const REQUEST_CLOSED_LINE = 'This request has closed.';
+export const REQUEST_CLOSED_LINE = 'This has closed.';
 /** An answer that came after the request was over: it waited offline, or the request ended meanwhile. */
-export const ANSWER_TOO_OLD_LINE = "Your answer didn't send in time. This request has closed.";
+export const ANSWER_TOO_OLD_LINE = "Your answer didn't send in time. This has closed.";
 /** The server answered in a way this version does not know, and will again. */
 export const REFUSED_LINE = "That didn't go through. Updating the app may help.";
 /** Not possible, now or a second time, and there is nothing more to say. */
@@ -132,8 +132,8 @@ const NOT_ALLOWED: Record<ErrorContext, ShownError> = {
   scan: CODE_EXPIRED,
   code: { title: null, message: "Can't make a new code right now. Try again." },
   answer: { title: null, message: REQUEST_CLOSED_LINE },
-  ask: { title: null, message: "This request didn't go through." },
-  introduce: { title: null, message: "This introduction didn't go through." },
+  ask: { title: null, message: "Your ask didn't go through." },
+  introduce: { title: null, message: "Your introduction didn't go through." },
   thank: { title: null, message: NOT_DONE_LINE },
   keep: { title: null, message: NOT_DONE_LINE },
   message: { title: null, message: NOT_SENT_LINE },
@@ -151,24 +151,24 @@ const NOT_ALLOWED: Record<ErrorContext, ShownError> = {
 };
 
 const RATE_LIMITED: Partial<Record<ErrorContext, string>> = {
-  report: "You've sent a lot of reports this hour. Try again later.",
+  report: "You've sent a lot of reports this hour. Try again in an hour.",
   // block_user: 10 strangers a day (whoever I know of is free). About my own blocks only: never a
   // word about the other person.
-  block: 'Too many blocks today. Try again later.',
+  block: 'Too many blocks today. Try again tomorrow.',
   // F21: create_qr_token allows 90 codes an hour. Meet tries once more after 60 s.
   code: 'Too many new codes. Your next one is ready in a minute.',
   export: 'You can download your data 5 times a day. Try again tomorrow.',
   // search_network: 120 an hour, 500 a day.
   search: 'That is a lot of searching. Try again in a while.',
   // update_profile: another first name, 3 times in 30 days.
-  name: 'You changed your name 3 times in the last 30 days. Try again later.',
+  name: 'You changed your name 3 times in the last 30 days. You can again 30 days after the first of them.',
 };
 
 // create_intro_request's four limits (fixes F24). About my own asks only, so each can be
 // specific. The last two are the frames' lines word for word.
 const ASK_LIMIT: Record<'ask_open' | 'ask_cooldown' | 'ask_open_limit' | 'ask_daily_limit', string> = {
-  ask_open: 'You already asked. Your request is still waiting.',
-  ask_cooldown: 'You can ask again 12 hours after your last request.',
+  ask_open: 'You already asked. Your ask is still waiting.',
+  ask_cooldown: 'You can ask again 12 hours after your last ask.',
   ask_open_limit: "You're waiting on 5 asks. Stop waiting on one to ask again.",
   ask_daily_limit: "You've reached today's limit. Try again tomorrow.",
 };

@@ -1,7 +1,8 @@
 // Settings: every word and every decision of the screen and its popups. No React here.
 import { isFilledIn, owner, reportCopyDays } from '@/features/legal/owner';
 import type { NotificationSettings } from '@/lib/api.types';
-import { calendarDaysAgo, clockSpoken, dayAhead, DAY, laterSpoken, tidy } from '@/lib/format';
+import { clockLabel, timeAndDay } from '@/lib/clock';
+import { calendarDaysAgo, dayAhead, DAY, tidy } from '@/lib/format';
 import type { ThemePreference } from '@/theme/schemePreference';
 
 export const settingsCopy = {
@@ -54,11 +55,11 @@ export const LONGEST_BREAK_DAYS = 365;
 
 export const breakCopy = {
   title: 'Take a break',
-  body: 'Your phone stays quiet. Nobody else can tell, and requests still close on time.',
+  body: 'Your phone stays quiet. Nobody else can tell, and asks still close on time.',
   question: 'How long',
   start: 'Start the break',
   onTitle: 'You are on a break',
-  onBody: (until: string) => `Your phone stays quiet ${until}. Nobody else can tell, and requests still close on time.`,
+  onBody: (until: string) => `Your phone stays quiet ${until}. Nobody else can tell, and asks still close on time.`,
   end: 'End the break',
   keep: 'Keep it',
 } as const;
@@ -71,7 +72,7 @@ export function onBreak(settings: Pick<NotificationSettings, 'paused_until'> | u
 
 /** "until tomorrow", "until Thursday", "until Jan 3"; on the last day the time: "until 5:20 PM". */
 export function untilWords(until: string, now: Date): string {
-  return calendarDaysAgo(until, now) === 0 ? `until ${clockSpoken(until)}` : `until ${dayAhead(until, now)}`;
+  return calendarDaysAgo(until, now) === 0 ? `until ${clockLabel(until)}` : `until ${dayAhead(until, now)}`;
 }
 
 /** Under "Take a break": what it does, or while one is on until when: "Quiet until Thursday". */
@@ -93,7 +94,7 @@ export function breakEnd(length: BreakLength, day: string | null, now: Date): Da
 export function breakChoices(day: string | null, now: Date): { key: BreakLength; label: string; description?: string }[] {
   const choice = (key: BreakLength, label: string) => {
     const end = breakEnd(key, day, now);
-    return { key, label, description: end ? `Until ${laterSpoken(end, now)}` : undefined };
+    return { key, label, description: end ? `Until ${timeAndDay(end, now)}` : undefined };
   };
   return [choice('day', 'A day'), choice('week', 'A week'), choice('date', 'Until a day I pick')];
 }
@@ -198,7 +199,7 @@ export const deleteAccountCopy = {
   goesTitle: 'What goes',
   goes: [
     'Your sign-in, name, picture, sentence and tags',
-    'Your connections and your lines about them',
+    'Your connections and your private lines about them',
     'Your asks, answers and notes',
     'Every message you sent, and your direct chats for both of you',
   ],

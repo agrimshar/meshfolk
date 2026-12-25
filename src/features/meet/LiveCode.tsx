@@ -8,7 +8,7 @@ import { useTourTarget } from '@/features/tour/targets';
 import { useReducedMotion } from '@/lib/accessibility';
 import { useFontScale, useTheme } from '@/theme';
 
-import type { MyCodeModel } from './hooks';
+import type { MyCodeModel } from './useMyCode';
 import { CODE_BELOW, peeker } from './meetLayout';
 
 /**
