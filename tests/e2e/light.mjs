@@ -8,7 +8,7 @@
 //   pages    the JavaScript each page loads, raw and gzipped: signed out Sign in and Terms, signed in
 //            Network, Meet, Inbox and Scan. The web app is one bundle (README, "Hosting the web
 //            build"), so each page brings the same: at most BUDGET gzipped, no icon that the app does
-//            not use, and the code reader of Scan only where a browser needs it.
+//            not use, and the code reader of Scan only from Meet on, where a browser needs it.
 //   calls    a first start (nothing on the device), two quiet minutes, a reload, two quiet minutes:
 //            each list is read once at the first start and once more in the first minute, then only
 //            the check for changes runs; a reload after that minute reads no list again (skipped with
@@ -105,6 +105,9 @@ function count(calls) {
 }
 const say = (by) => Object.entries(by).map(([name, n]) => `${name} ${n}`).join(', ') || 'nothing';
 
+/** Only the reader itself holds this. Our loader names its functions, so a function's name proves nothing. */
+const READER = 'ZXING_CPP_COMMIT';
+
 async function weigh(name, tab) {
   await tab.page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
   await sleep(1000);
@@ -129,10 +132,12 @@ try {
   const [agrim, sam] = [await session(env, email('agrim'), PASSWORD), await session(env, email('sam'), PASSWORD)];
   await call(env, agrim, 'set_ai_enabled', { p_on: true });
 
+  let meet = '';
   for (const page of ['/meet', '/inbox', '/meet/scan']) {
     const tab = await open(browser, stored);
     await tab.page.goto(base + page);
-    await weigh(page, tab);
+    const loaded = await weigh(page, tab);
+    if (page === '/meet') meet = loaded;
     await tab.ctx.close();
   }
 
@@ -141,6 +146,7 @@ try {
   const face = (name) => page.locator('[data-testid="network-bloom"]').getByRole('button', { name: new RegExp(name) }).first();
   await page.goto(`${base}/network`);
   await face('Sam').waitFor();
+  const readsCodes = await page.evaluate(() => /native code/.test(String(globalThis.BarcodeDetector ?? '')));
   const code = await weigh('/network', tab);
   await report.shot(page, 'network');
   await report.check(`a page downloads at most ${kb(BUDGET)}, only the icons in use and no code reader`, () => {
@@ -149,7 +155,9 @@ try {
     numbers.pages.icons = icons;
     expect(gzip <= BUDGET, `${kb(gzip)} gzipped`);
     expect(icons > 0 && icons < 100, `${icons} icons`);
-    expect(!code.includes('prepareZXingModule'), 'the code reader is there');
+    expect(!code.includes(READER), 'the code reader is there');
+    // Meet does bring it to this browser, so the line above can see it.
+    expect(readsCodes || meet.includes(READER), 'the code reader is not where it was looked for');
     return `${kb(gzip)} gzipped, ${icons} icons`;
   });
 
