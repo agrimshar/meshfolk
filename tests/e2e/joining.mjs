@@ -104,6 +104,8 @@ if (part('first') || part('scan') || part('account') || part('confirm')) {
   });
   await R.check('two hints on Meet, once, and never again after a reload', async () => {
     expect(await waitFor(() => card(olga).count()), 'no hint');
+    // It is measured first, and nobody can see it or press it until it stands at its place.
+    expect(await waitFor(() => card(olga).evaluate((el) => getComputedStyle(el).pointerEvents !== 'none')), 'the hint cannot be pressed');
     expect(/1 of 2\s+Your code/.test(await card(olga).innerText()), await card(olga).innerText());
     await olga.tap(card(olga).getByRole('button', { name: 'Next' }));
     expect(/2 of 2\s+Scan theirs/.test(await card(olga).innerText()), await card(olga).innerText());

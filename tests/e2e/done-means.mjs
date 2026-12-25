@@ -711,19 +711,19 @@ try {
     const taps = await agrim.measure('Edit my tags', async () => {
       await agrim.tap(agrim.button('Your profile'), 'your face');
       await waitFor(async () => agrim.path() === '/profile', { timeout: 10000 });
-      await agrim.button('Remove Typescript').first().waitFor({ timeout: 10000 });
+      await agrim.button('Remove TypeScript').first().waitFor({ timeout: 10000 });
       before = await dialogTexts(agrim);
-      await agrim.tap(agrim.button('Remove Typescript'), 'Remove Typescript');
+      await agrim.tap(agrim.button('Remove TypeScript'), 'Remove TypeScript');
     });
     addBudget('Edit my tags', 2, taps, 'Agrim', 'from Network: your face, tag');
     const extra = await dialogsWithin(agrim, 1200, before);
     expect(extra.length === 0, `a dialog after removing a tag: ${extra}`);
-    expect(await waitFor(async () => (await agrim.button('Remove Typescript').count()) === 0, { timeout: 5000 }), 'tag still there');
+    expect(await waitFor(async () => (await agrim.button('Remove TypeScript').count()) === 0, { timeout: 5000 }), 'tag still there');
     await R.shot(agrim.page, 'product-agrim-profile-tag-removed');
     await sleep(1500);
     await agrim.goto('/profile', { ready: () => agrim.seen('Change avatar') });
     await sleep(1500);
-    expect((await agrim.button('Remove Typescript').count()) === 0, 'the removed tag is back after a reload');
+    expect((await agrim.button('Remove TypeScript').count()) === 0, 'the removed tag is back after a reload');
   });
 
   // ── The link path: /c/<token> for a signed-out person (Dev, new) and a signed-in one ──

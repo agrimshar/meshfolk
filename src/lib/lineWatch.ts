@@ -27,7 +27,8 @@ export function createLineWatch(options: {
   resting: () => boolean;
 }): LineWatch {
   let good = true;
-  let asking = false;
+  /** The question on its way. */
+  let asking: AbortController | null = null;
   /** Answers heard so far: one that came while a question was on its way counts for more than its silence. */
   let heard = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -43,16 +44,17 @@ export function createLineWatch(options: {
 
   function question() {
     if (asking || (!good && options.resting())) return;
-    asking = true;
     const before = heard;
     const stop = new AbortController();
+    asking = stop;
     const late = setTimeout(() => stop.abort(), ANSWER_MS);
     options
       .ask(stop.signal)
       .then(() => true, () => false)
       .then((answered) => {
         clearTimeout(late);
-        asking = false;
+        if (asking !== stop) return; // Asked anew meanwhile, on another network.
+        asking = null;
         tell(answered || heard > before);
       });
   }
@@ -74,7 +76,11 @@ export function createLineWatch(options: {
       return () => listeners.delete(listener);
     },
     wake() {
-      if (!good) question();
+      if (good) return;
+      // A question may still hang on the network that is gone.
+      asking?.abort();
+      asking = null;
+      question();
     },
   };
 }

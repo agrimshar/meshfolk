@@ -511,7 +511,7 @@ if (runs('app')) {
     await owner.context().close();
   });
 
-  await R.check('app: Meet has the decoder before the first scan, so Scan reads a code although the line went', async () => {
+  await R.check('app: Meet fetches the decoder, before anybody presses Scan', async () => {
     const scanner = await open({ storageState: agrim.storageState, permissions: ['camera'] });
     const file = scanner.waitForResponse((r) => r.url().endsWith('/scan/zxing_reader.wasm'), { timeout: 15000 });
     await visit(scanner, '/meet');

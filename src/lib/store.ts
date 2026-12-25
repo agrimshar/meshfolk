@@ -35,10 +35,15 @@ export function createStore<T>(initial: T, options: { persistKey?: string } = {}
   let value = initial;
   const listeners = new Set<() => void>();
   const emit = () => listeners.forEach((l) => l());
-  /** Replaced before the saved value was read, or read: what is saved no longer counts. */
-  let settled = false;
+  /** Nothing is saved, or it was read, or replaced before that: what is saved no longer counts. */
+  let settled = !options.persistKey;
   /** Changes made before the saved value was read. They are made again to that one. */
   let early: ((current: T) => T)[] = [];
+  /** The changes go too: each holds on to the words it was made with. */
+  const settle = () => {
+    settled = true;
+    early = [];
+  };
 
   const key = options.persistKey ? PREFIX + options.persistKey : null;
   const slot: Slot = createSlot(key ? storage : null, key ?? '');
@@ -50,14 +55,14 @@ export function createStore<T>(initial: T, options: { persistKey?: string } = {}
     get: () => value,
     set(next) {
       const change = typeof next === 'function' ? (next as (c: T) => T) : null;
-      if (!change) settled = true;
+      if (!change) settle();
       else if (!settled) early.push(change);
       value = change ? change(value) : (next as T);
       void save(JSON.stringify(value));
       emit();
     },
     reset() {
-      settled = true;
+      settle();
       value = initial;
       const gone = save(null);
       emit();

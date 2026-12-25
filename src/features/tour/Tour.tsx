@@ -333,6 +333,8 @@ function TourOverlay({ tour }: { tour: TourModel }) {
         ref={cardRef}
         testID="tour-card"
         {...webDialog}
+        // Until it stands at its place it cannot be seen, so it takes no press either.
+        pointerEvents={geometry.step === null || size.height === 0 ? 'none' : 'auto'}
         style={[web ? WEB_FIXED : styles.abs, { width }, cardStyle]}
       >
         <TourCard

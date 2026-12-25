@@ -1,4 +1,7 @@
 // What a sign-out leaves in the app's own storage. A phone is a Map; a restart is the module loaded again.
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const phone = vi.hoisted(() => ({ disk: new Map<string, string>(), ms: 0 }));
@@ -76,6 +79,29 @@ it('a value set before the saved one was read wins', async () => {
   await later();
   expect(adult.get()).toBe(false);
   expect(phone.disk.get('meshfolk-local:adult')).toBe('false');
+});
+
+it('words that were changed or signed out are gone from memory, whatever the store', async () => {
+  setFlagsFromString('--expose_gc');
+  const collect = runInNewContext('gc') as () => void;
+  const { createStore, clearLocalStores } = await app();
+  for (const options of [{}, { persistKey: 'draft' }]) {
+    const draft = createStore<{ words: string }>({ words: '' }, options);
+    const refs = ['D', 'De', 'Dear'].map((words) => {
+      const typed = { words };
+      draft.set(() => typed);
+      return new WeakRef(typed);
+    });
+    const alive = async () => {
+      await later(5);
+      collect();
+      return refs.filter((ref) => ref.deref()).length;
+    };
+    await draft.ready;
+    expect(await alive()).toBe(1);
+    await clearLocalStores();
+    expect(await alive()).toBe(0);
+  }
 });
 
 it('a change made before the saved value was read is made to the saved value', async () => {

@@ -2,14 +2,12 @@
 // a camera scan, the tabs, search, chats. Each one drives the UI only.
 import { writeFileSync } from 'node:fs';
 
+import { formatTag } from '../../../src/lib/tags.ts';
 import { decodeQr, writeY4m } from './camera.mjs';
 import { sleep, waitFor } from './person.mjs';
 
-/** "react-native" -> "React native" (src/lib/tags.ts formatTag). */
-export const formatTag = (t) => {
-  const s = t.replace(/-/g, ' ');
-  return s.charAt(0).toUpperCase() + s.slice(1);
-};
+/** "product-design" -> "Product design", as the app writes it (src/lib/tags.test.ts says how). */
+export { formatTag };
 
 export const tab = (p, name) => p.page.getByRole('tab', { name: new RegExp(`^${name}`) }).filter({ visible: true });
 

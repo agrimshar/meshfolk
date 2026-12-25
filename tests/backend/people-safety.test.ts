@@ -130,6 +130,7 @@ describe('blocks', () => {
   it('by the one who asked: the person picked sees no difference to a removal, and a yes reads as if the asker had stopped waiting', async () => {
     const seen: Record<string, unknown> = {};
     const answered: Record<string, unknown> = {};
+    const took: number[] = [];
     for (const how of ['nothing', 'remove', 'block', 'cancel'] as const) {
       const [ria, kim, tom] = [await createUser('Ria'), await createUser('Kim'), await createUser('Tom')];
       await meet(kim, ria);
@@ -155,12 +156,15 @@ describe('blocks', () => {
       // As it goes over the wire: PostgREST writes an exception with other spaces and a header of its own.
       const token = (await tom.client.auth.getSession()).data.session!.access_token;
       const yes = async () => {
+        const asked = performance.now();
         const answer = await fetch(`${env.apiUrl}/rest/v1/rpc/respond_to_intro`, {
           method: 'POST',
           headers: { apikey: env.anonKey, authorization: `Bearer ${token}`, 'content-type': 'application/json' },
           body: JSON.stringify({ p_request: id, p_accept: true }),
         });
-        return [answer.status, await answer.text(), [...answer.headers.keys()].sort()];
+        const text = await answer.text();
+        took.push(performance.now() - asked);
+        return [answer.status, text, [...answer.headers.keys()].sort()];
       };
       answered[how] = [await yes(), await yes(), await toms()];
       if (how === 'block') {
@@ -177,6 +181,9 @@ describe('blocks', () => {
     const late = [400, expect.stringMatching(/not_allowed.*too_late|too_late.*not_allowed/), expect.anything()];
     expect(answered.cancel).toEqual([late, late, ['closed', null, 'Ria', expect.arrayContaining(['intro_closed'])]]);
     expect(answered.block).toEqual(answered.cancel);
+    // Closing the card takes a few milliseconds that nothing else shows: every answer waits longer than that.
+    expect(took).toHaveLength(4);
+    expect(Math.min(...took)).toBeGreaterThanOrEqual(29);
   });
 
   it('by the one who asked, taken back: the card still works', async () => {

@@ -7,6 +7,7 @@ CREATE OR REPLACE FUNCTION private.too_late()
  SET search_path TO ''
 AS $function$
 begin
+  perform pg_sleep(extract(epoch from now() + interval '30 milliseconds' - clock_timestamp()));
   perform set_config('response.status', '400', true);
   return jsonb_build_object('code', 'P0001', 'message', 'not_allowed', 'hint', 'too_late', 'details', null);
 end;

@@ -56,6 +56,24 @@ describe('a line that carries nothing', () => {
     expect(told).toEqual([false]);
   });
 
+  it('is asked at once on another network, though a question still hangs on the old one', async () => {
+    const { line, told, call } = setUp();
+    Object.assign(world, { call: false, question: false });
+    await call();
+    await pass(0);
+    world.question = 'silence';
+    await pass(5_100); // the next question is on its way, and hangs
+    const asked = world.asked;
+    world.question = true;
+    line.wake();
+    await pass(0);
+    expect(world.asked).toBe(asked + 1);
+    expect(told).toEqual([false, true]);
+    await pass(60_000); // the old question's end changes nothing
+    expect(told).toEqual([false, true]);
+    expect(world.asked).toBe(asked + 1);
+  });
+
   it('is good again with any answer to any call', async () => {
     const { told, call } = setUp();
     Object.assign(world, { call: false, question: false });

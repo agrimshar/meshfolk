@@ -70,7 +70,9 @@ export function useScanner(): ScannerModel {
   const lastFailed = useRef<{ token: string; at: number } | null>(null);
   /** A code we sent and got no answer about. It may have connected us all the same. */
   const unanswered = useRef<string | null>(null);
-  /** The server said that somebody connected with me since the last code was sent. */
+  /** Whom I scanned here. Word of them may come late, and says nothing about the next code. */
+  const scanned = useRef(new Set<string>());
+  /** The server said that somebody else connected with me since the last code was sent. */
   const news = useRef(false);
   // Scan may close while a redeem is in flight; then the popup says who it was.
   const focused = useRef(false);
@@ -94,8 +96,8 @@ export function useScanner(): ScannerModel {
   // It did, says the server when the line is back: "You're offline" makes room for the Connected popup.
   useEffect(
     () =>
-      appEvents.connected.on(({ outcome }) => {
-        if (outcome === 'already') return;
+      appEvents.connected.on(({ contactId, outcome }) => {
+        if (outcome === 'already' || scanned.current.has(contactId)) return;
         news.current = true;
         if (unanswered.current === null) return;
         used.current.add(unanswered.current);
@@ -120,6 +122,7 @@ export function useScanner(): ScannerModel {
       .redeemQrToken(token)
       .then((result) => {
         used.current.add(token);
+        scanned.current.add(result.contact.id);
         if (!focused.current) {
           showRedeemResult(result);
           setPhase('scanning');
