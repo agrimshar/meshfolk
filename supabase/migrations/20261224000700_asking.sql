@@ -163,18 +163,17 @@ begin
 end;
 $$;
 
--- An answer that cannot be taken. `not_allowed`, with the hint `too_late` when the ask did reach me,
+-- An answer that cannot be taken is `not_allowed`, with the hint `too_late` when the ask did reach me,
 -- I have not answered it, and it is over: its time, or whatever ended it. The hint says nothing
 -- that my own list does not show. p_vouching: a pick, which is also late when the ask has a vouch.
-create function private.refuse_answer(p_me uuid, p_request uuid, p_vouching boolean default false)
-returns void
-language plpgsql
+create function private.answer_is_late(p_me uuid, p_request uuid, p_vouching boolean default false)
+returns boolean
+language sql
 stable
 security definer
 set search_path = ''
 as $$
-begin
-  if exists (
+  select exists (
        select 1 from public.intro_requests r
        where r.id = p_request
          and r.mutual_id = p_me
@@ -190,10 +189,37 @@ begin
          and t.target_id = p_me
          and (t.status = 'pending' or (t.status = 'closed' and t.close_reason <> 'ignored'))
          and not exists (select 1 from public.blocks b
-                         where b.blocker_id = p_me and b.blocked_id in (r.requester_id, r.mutual_id))) then
+                         where b.blocker_id = p_me and b.blocked_id in (r.requester_id, r.mutual_id)));
+$$;
+
+create function private.refuse_answer(p_me uuid, p_request uuid, p_vouching boolean default false)
+returns void
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if private.answer_is_late(p_me, p_request, p_vouching) then
     raise exception 'not_allowed' using hint = 'too_late';
   end if;
   raise exception 'not_allowed';
+end;
+$$;
+
+-- "Too late" as an answer instead of an exception, which would take back what the call has stored.
+-- PostgREST writes an exception in other bytes and with a header of its own, so a function that needs
+-- this uses it for every answer that is too late. Always after the same time, as cancel_intro_request().
+create function private.too_late()
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform pg_sleep(extract(epoch from now() + interval '100 milliseconds' - clock_timestamp()));
+  perform set_config('response.status', '400', true);
+  return jsonb_build_object('code', 'P0001', 'message', 'not_allowed', 'hint', 'too_late', 'details', null);
 end;
 $$;
 
@@ -1026,8 +1052,7 @@ $$;
 -- (private.open_introduction), a group chat of the three.
 --   A yes to somebody who blocked me since closes my card and tells me so, all of it exactly as when
 -- they had stopped waiting a moment ago. Only refused, the card would go on asking for an answer that
--- never works, as nothing else does. An exception would take the closing back, so the refusal is
--- written out as the answer.
+-- never works, as nothing else does.
 create or replace function public.respond_to_intro(p_request uuid, p_accept boolean)
 returns jsonb
 language plpgsql
@@ -1070,7 +1095,10 @@ begin
     for update;
   end if;
   if v_note is null then
-    perform private.refuse_answer(v_me, p_request);
+    if not private.answer_is_late(v_me, p_request) then
+      raise exception 'not_allowed';
+    end if;
+    return private.too_late();
   end if;
 
   if not p_accept then
@@ -1083,8 +1111,7 @@ begin
      or private.blocked_either(v_requester, v_me)
      or private.blocked_either(v_mutual, v_me) then
     perform private.close_target(p_request, v_me, 'blocked', null);
-    perform set_config('response.status', '400', true);
-    return jsonb_build_object('code', 'P0001', 'message', 'not_allowed', 'hint', 'too_late', 'details', null);
+    return private.too_late();
   end if;
 
   v_conversation := private.open_introduction(v_mutual, v_requester, v_me, array[v_note], p_request);
@@ -1109,7 +1136,9 @@ revoke all on function
   private.open_for_requester(text, timestamptz, timestamptz),
   private.open_asks(uuid),
   private.hold_people(uuid),
+  private.answer_is_late(uuid, uuid, boolean),
   private.refuse_answer(uuid, uuid, boolean),
+  private.too_late(),
   private.close_target(uuid, uuid, text, uuid),
   private.direct_chat(uuid, uuid),
   private.intro_chat(uuid, uuid),

@@ -42,7 +42,10 @@ begin
     for update;
   end if;
   if v_note is null then
-    perform private.refuse_answer(v_me, p_request);
+    if not private.answer_is_late(v_me, p_request) then
+      raise exception 'not_allowed';
+    end if;
+    return private.too_late();
   end if;
 
   if not p_accept then
@@ -55,8 +58,7 @@ begin
      or private.blocked_either(v_requester, v_me)
      or private.blocked_either(v_mutual, v_me) then
     perform private.close_target(p_request, v_me, 'blocked', null);
-    perform set_config('response.status', '400', true);
-    return jsonb_build_object('code', 'P0001', 'message', 'not_allowed', 'hint', 'too_late', 'details', null);
+    return private.too_late();
   end if;
 
   v_conversation := private.open_introduction(v_mutual, v_requester, v_me, array[v_note], p_request);

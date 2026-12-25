@@ -13,11 +13,9 @@ begin
     perform private.push_wake();
   end if;
 
-  -- pg_cron logs every run and never cleans up. Keep this job's last day.
-  if extract(minute from now()) = 0 then
-    delete from cron.job_run_details d
-     using cron.job j
-     where j.jobid = d.jobid and j.jobname = 'meshfolk-push' and d.start_time < now() - interval '1 day';
-  end if;
+  -- pg_cron logs every run and never cleans up. Keep the last day of our jobs, this and the others.
+  delete from cron.job_run_details d
+   using cron.job j
+   where j.jobid = d.jobid and j.jobname like 'meshfolk-%' and d.start_time < now() - interval '1 day';
 end;
 $function$;
