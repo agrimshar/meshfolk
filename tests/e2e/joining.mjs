@@ -107,6 +107,11 @@ if (part('first') || part('scan') || part('account') || part('confirm')) {
     // It is measured first, and nobody can see it or press it until it stands at its place.
     expect(await waitFor(() => card(olga).evaluate((el) => getComputedStyle(el).pointerEvents !== 'none')), 'the hint cannot be pressed');
     expect(/1 of 2\s+Your code/.test(await card(olga).innerText()), await card(olga).innerText());
+    // It comes up where it stays: it does not travel over the screen while it fades in.
+    const first = (await card(olga).boundingBox()).y;
+    await sleep(700);
+    const stays = (await card(olga).boundingBox()).y;
+    expect(Math.abs(first - stays) < 2, `the hint came up at ${Math.round(first)} and went to ${Math.round(stays)}`);
     await olga.tap(card(olga).getByRole('button', { name: 'Next' }));
     expect(/2 of 2\s+Scan theirs/.test(await card(olga).innerText()), await card(olga).innerText());
     await olga.tap(card(olga).getByRole('button', { name: 'Done' }));

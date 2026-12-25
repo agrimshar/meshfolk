@@ -132,7 +132,10 @@ function TourOverlay({ tour }: { tour: TourModel }) {
     layout.current = { tabBarTop, area };
   });
   const { stepIndex, onStepPath, targets, scroller, tap } = tour;
+  /** Before the overlay knows its own size there is no tab bar to stay above, and no width for the words. */
+  const laidOut = size.width > 0 && size.height > 0;
   useEffect(() => {
+    if (!laidOut) return undefined;
     let alive = true;
     let busy = false;
     // Where the target sat in the scroll content, and the card's height, when Meet was last
@@ -205,7 +208,7 @@ function TourOverlay({ tour }: { tour: TourModel }) {
       clearInterval(timer);
       setPassHole(null);
     };
-  }, [stepIndex, onStepPath, targets, scroller, tap]);
+  }, [laidOut, stepIndex, onStepPath, targets, scroller, tap]);
 
   // ── Place and animate ─────────────────────────────────────────────────────────────────
   const hx = useSharedValue(0);
@@ -220,14 +223,14 @@ function TourOverlay({ tour }: { tour: TourModel }) {
   const { hole } = geometry;
   // The next step's words are here before its target is measured: the card moves once, for both.
   const ready = geometry.step === stepIndex;
-  const place: CardPlace = size.height > 0 ? placeCard(hole, cardHeight ?? CARD_ESTIMATE, area) : { top: 0, side: 'centre' };
+  const place: CardPlace = laidOut ? placeCard(hole, cardHeight ?? CARD_ESTIMATE, area) : { top: 0, side: 'centre' };
   // Beside its target the card has a place and a width of its own; else the column's, less 16px a side.
   const across = Math.max(0, size.width - frame.left - frame.right - 2 * theme.space[4]);
   const width = place.width ?? Math.min(across, theme.layout.phoneColumn);
   const left = place.left ?? frame.left + theme.space[4] + (across - width) / 2;
   const { top } = place;
   useEffect(() => {
-    if (!ready || size.height === 0) return;
+    if (!ready || !laidOut) return;
     const { durations, easings } = theme.motion;
     const glide = !reduceMotion && placedOnce.current;
     const to = (v: SharedValue<number>, value: number) =>
@@ -252,7 +255,7 @@ function TourOverlay({ tour }: { tour: TourModel }) {
     }
     // The theme's motion and the shared values never change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hole, ready, top, left, size.width, size.height, reduceMotion]);
+  }, [hole, ready, laidOut, top, left, size.width, size.height, reduceMotion]);
 
   // Fixed like the scrim: a card beside the column would make the column scroll sideways to it.
   const scrim = web ? { width: win.width, height: win.height, ox: origin.x, oy: origin.y } : { ...size, ox: 0, oy: 0 };
@@ -317,7 +320,7 @@ function TourOverlay({ tour }: { tour: TourModel }) {
       onLayout={onRootLayout}
       style={StyleSheet.absoluteFill}
     >
-      {size.width > 0 ? (
+      {laidOut ? (
         <Animated.View pointerEvents="none" style={[web ? WEB_FIXED : StyleSheet.absoluteFill, fade]}>
           <Svg width={scrim.width} height={scrim.height}>
             <AnimatedPath animatedProps={scrimProps} fill={theme.colors.scrim} fillRule="evenodd" />
@@ -334,24 +337,26 @@ function TourOverlay({ tour }: { tour: TourModel }) {
         testID="tour-card"
         {...webDialog}
         // Until it stands at its place it cannot be seen, so it takes no press either.
-        pointerEvents={geometry.step === null || size.height === 0 ? 'none' : 'auto'}
+        pointerEvents={geometry.step === null ? 'none' : 'auto'}
         style={[web ? WEB_FIXED : styles.abs, { width }, cardStyle]}
       >
-        <TourCard
-          count={tour.count}
-          title={tour.title}
-          sentence={tour.sentence}
-          nextLabel={tour.nextLabel}
-          backLabel={tour.backLabel}
-          skipLabel={tour.skipLabel}
-          fade={opacity}
-          onNext={tour.next}
-          onBack={tour.back}
-          onSkip={tour.skip}
-          wordsRef={wordsRef}
-          height={place.height ?? null}
-          onHeight={onCardHeight}
-        />
+        {laidOut ? (
+          <TourCard
+            count={tour.count}
+            title={tour.title}
+            sentence={tour.sentence}
+            nextLabel={tour.nextLabel}
+            backLabel={tour.backLabel}
+            skipLabel={tour.skipLabel}
+            fade={opacity}
+            onNext={tour.next}
+            onBack={tour.back}
+            onSkip={tour.skip}
+            wordsRef={wordsRef}
+            height={place.height ?? null}
+            onHeight={onCardHeight}
+          />
+        ) : null}
       </Animated.View>
     </Animated.View>
   );
