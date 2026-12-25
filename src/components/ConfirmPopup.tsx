@@ -7,35 +7,36 @@ export type ConfirmPopupProps = {
   visible: boolean;
   /** The way out: close button, scrim, cancel button. Does nothing else. */
   onClose: () => void;
-  /** The question. "Ignore this introduction?", "Vouch for Agrim to Priya?", "Block Sam?" */
+  /** The question. "Pass this time?", "Stop waiting for Sam?", "Block Sam?" */
   title: string;
   /** What the other people will see, and "This cannot be undone." where true. */
   body: string;
-  /** Repeats the verb from the title: "Ignore", "Vouch for Agrim", "Block", "Leave chat". Never "OK" or "Yes". */
+  /** Repeats the verb from the title: "Pass", "Block", "Leave chat". Never "OK" or "Yes". */
   confirmLabel: string;
   onConfirm: () => void;
   /**
-   * ink (inverse-surface) for an action that takes something away: Ignore, Pass, Block,
-   * Leave chat. primary for one that gives: Vouch. @default 'ink'
+   * danger for what cannot be undone and takes something of your own away: Block, Leave chat,
+   * Delete chat, Delete account. ink for an answer that closes a request: Ignore, Pass (no
+   * alarm for saying no). primary for one that gives: Connect. @default 'ink'
    */
-  confirmVariant?: 'ink' | 'primary';
-  /** The text button under it: "Keep it" (Ignore), "Not yet" (Vouch, Pass), "Cancel" (Block, Leave chat). */
+  confirmVariant?: 'danger' | 'ink' | 'primary';
+  /** The text button under it: "Not yet" (Pass), "Cancel" (Block, Leave chat). */
   cancelLabel: string;
-  /** Between the body and the buttons: the Vouch note draft field. */
+  /** Between the body and the buttons: a field of its own, if it needs one. */
   children?: ReactNode;
-  /** Light haptic on confirm. Default: the Button rule (on for primary, off for ink). */
-  confirmHaptic?: boolean;
+  /** Why the action did not go through, right above the buttons, announced. The popup stays open. */
+  error?: string | null;
   /** The confirm is in flight: spinner on the confirm button, scrim and Android back stop closing. */
   loading?: boolean;
 };
 
 /**
- * A confirm popup (Popup README): only for actions that cannot be undone. Vouching,
- * passing, ignoring, blocking, leaving a group chat. Nothing else may put a popup
+ * A confirm popup (Popup README): only for actions that cannot be undone:
+ * passing, saying "Not now", blocking, leaving a group chat. Nothing else may put a popup
  * between a person and an action.
  *
  * Layout: title, body, optional children, then two stacked full-width buttons: the
- * action, then the way out as a text button.
+ * action, then the way out as a text button. Enter presses only a `primary` confirm.
  *
  * @example
  * <ConfirmPopup visible={open} onClose={close} title="Ignore this introduction?"
@@ -52,7 +53,7 @@ export function ConfirmPopup({
   confirmVariant = 'ink',
   cancelLabel,
   children,
-  confirmHaptic,
+  error,
   loading = false,
 }: ConfirmPopupProps) {
   return (
@@ -62,13 +63,13 @@ export function ConfirmPopup({
       title={title}
       body={body}
       dismissable={!loading}
+      error={error}
       actions={
         <>
           <Button
             label={confirmLabel}
             variant={confirmVariant}
             block
-            haptic={confirmHaptic}
             loading={loading}
             onPress={onConfirm}
           />

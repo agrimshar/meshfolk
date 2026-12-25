@@ -1,76 +1,75 @@
 import { useRef } from 'react';
-import { Platform, ScrollView, View, type ScrollViewInstance } from 'react-native';
+import { View } from 'react-native';
 
-import {
-  Button,
-  Field,
-  Figure,
-  IconButton,
-  icons,
-  Screen,
-  Text,
-  useKeyboardScrollToEnd,
-} from '@/components';
+import { Button, CheckRow, Field, StatusText, Text, useTitleFocus, type TextInputRef } from '@/components';
 import { useTheme } from '@/theme';
 
-import { useNameStep } from './hooks';
+import { MonsterPick } from './MonsterPick';
+import { StepHead } from './StepHead';
+import { StepScreen } from './StepScreen';
+import { useNameStep } from './useNameStep';
 
 /**
- * Onboarding step 1 (02-OnbName). Route: app/(onboarding)/name.tsx.
+ * The name (02-OnbName). Route: app/(onboarding)/name.tsx.
  *
- * Back and "Step 1 of 3", the nametag figure, the headline, the first-name field with its
- * hint, then Continue pinned to the foot. The content scrolls above the keyboard; the
- * button stays visible. Back signs out (the gate shows Sign in).
+ * The monster a new person gets, the question, one field, Continue. For someone who scanned a code
+ * this is all there is before "Connect": no steps are counted, one line says what comes next, and
+ * the keyboard is up at once (the group around the field says the question to a screen reader).
+ * There is no Back: the account exists. "Use another account" in the corner leaves it, and takes
+ * the scanned code and the name along. Continue is never a dead button: it says what is missing and
+ * goes there.
  */
 export function NameScreen() {
   const theme = useTheme();
   const m = useNameStep();
-  // iOS: with the keyboard up, keep the field and its hint above Continue.
-  const scroll = useRef<ScrollViewInstance>(null);
-  useKeyboardScrollToEnd(scroll);
-
+  const title = useTitleFocus(undefined, !m.startInField);
+  const field = useRef<TextInputRef>(null);
+  const next = () => {
+    if (!m.next()) field.current?.focus();
+  };
   return (
-    <Screen top={56} bottom={40} padX={24} keyboard>
-      <ScrollView
-        ref={scroll}
-        style={{ flex: 1 }}
-        contentContainerStyle={{ flexGrow: 1 }}
-        keyboardShouldPersistTaps="handled"
-        /* Web: see Screen (on-drag would blur the field on any scroll). */
-        keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <IconButton icon={icons.back} accessibilityLabel={m.backLabel} onPress={m.back} />
-          <Text variant="label" color="onSurfaceVariant">
-            {m.step}
-          </Text>
-        </View>
-        <View style={{ marginTop: theme.space[4], alignItems: 'flex-start' }}>
-          <Figure scene="nametag" height={132} />
-        </View>
-        <Text variant="display" accessibilityRole="header" style={{ marginTop: theme.space[4] }}>
-          {m.title}
-        </Text>
-        <View style={{ marginTop: theme.space[8] }}>
-          <Field
-            value={m.value}
-            onChangeText={m.setValue}
-            accessibilityLabel={m.fieldLabel}
-            hint={m.hint}
-            maxLength={m.maxLength}
-            autoCapitalize="words"
-            autoCorrect={false}
-            autoComplete="given-name"
-            textContentType="givenName"
-            returnKeyType="next"
-            onSubmitEditing={m.next}
-          />
-        </View>
-      </ScrollView>
-      <View style={{ marginTop: theme.space[4], gap: theme.space[3] }}>
-        <Button label={m.continueLabel} block disabled={!m.canContinue} onPress={m.next} />
+    <StepScreen end error={m.error} foot={<Button block label={m.continueLabel} loading={m.saving} onPress={next} />}>
+      <StepHead
+        steps={m.steps}
+        end={<Button variant="text" size="sm" label={m.anotherLabel} disabled={m.saving} onPress={m.another} />}
+      />
+      <View style={{ flexGrow: 1, justifyContent: 'center', paddingVertical: theme.space[2] }}>
+        <MonsterPick face={m.face} label={m.faceLabel} spoken={m.faceSpoken} onNext={m.nextFace} />
       </View>
-    </Screen>
+      <Text variant="display" accessibilityRole="header" {...title}>
+        {m.title}
+      </Text>
+      {m.lead ? (
+        <Text variant="body" color="onSurfaceVariant" style={{ marginTop: theme.space[2] }}>
+          {m.lead}
+        </Text>
+      ) : null}
+      <View role="group" aria-label={m.title} style={{ marginTop: theme.space[6] }}>
+        <Field
+          ref={field}
+          autoFocus={m.startInField}
+          value={m.value}
+          onChangeText={m.setValue}
+          accessibilityLabel={m.fieldLabel}
+          placeholder={m.fieldLabel}
+          hint={m.hint}
+          error={m.fieldError}
+          maxLength={m.maxLength}
+          autoCapitalize="words"
+          autoCorrect={false}
+          autoComplete="given-name"
+          textContentType="givenName"
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={next}
+        />
+      </View>
+      {m.adult ? (
+        <View style={{ marginTop: theme.space[2] }}>
+          <CheckRow label={m.adult.label} checked={m.adult.checked} onToggle={m.adult.toggle} />
+          <StatusText tone="danger">{m.adult.error}</StatusText>
+        </View>
+      ) : null}
+    </StepScreen>
   );
 }

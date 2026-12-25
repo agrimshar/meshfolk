@@ -3,7 +3,7 @@
     "name": "meshfolk",
     "slug": "meshfolk",
     "owner": "meshfolk",
-    "version": "1.1.0",
+    "version": "2.0.0",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -15,12 +15,14 @@
     "scheme": "meshfolk",
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#f4efe4",
+    "primaryColor": "#6b7340",
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.meshfolk.app",
       "usesAppleSignIn": true,
+      "associatedDomains": ["applinks:meshfolk.expo.app"],
       "infoPlist": {
-        "NSPhotoLibraryUsageDescription": "Meshfolk does not use your photo library."
+        "NSPhotoLibraryUsageDescription": "meshfolk does not use your photo library."
       },
       "config": {
         "usesNonExemptEncryption": false
@@ -28,13 +30,34 @@
     },
     "android": {
       "package": "com.meshfolk.app",
+      "allowBackup": false,
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            { "scheme": "https", "host": "meshfolk.expo.app", "pathPrefix": "/c/" },
+            { "scheme": "https", "host": "meshfolk.expo.app", "pathPrefix": "/chat/" },
+            { "scheme": "https", "host": "meshfolk.expo.app", "pathPrefix": "/person/" },
+            { "scheme": "https", "host": "meshfolk.expo.app", "path": "/inbox" }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#f4efe4",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WRITE_SETTINGS",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.ACTIVITY_RECOGNITION"
+      ]
     },
     "web": {
       "output": "static",
@@ -66,8 +89,8 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Meshfolk uses the camera to scan a code when you meet someone in person.",
-          "microphonePermission": "Meshfolk uses the microphone so you can say your sentence or your ask instead of typing it.",
+          "cameraPermission": "meshfolk uses the camera to scan a code when you meet someone in person.",
+          "microphonePermission": "meshfolk uses the microphone so you can say your sentence or your ask instead of typing it.",
           "recordAudioAndroid": false
         }
       ],
@@ -83,14 +106,37 @@
       [
         "expo-speech-recognition",
         {
-          "microphonePermission": "Meshfolk uses the microphone so you can say your sentence or your ask instead of typing it.",
-          "speechRecognitionPermission": "Meshfolk turns your voice into text for your sentence or your ask."
+          "microphonePermission": "meshfolk uses the microphone so you can say your sentence or your ask instead of typing it.",
+          "speechRecognitionPermission": "meshfolk turns your voice into text for your sentence or your ask."
         }
       ],
       [
         "expo-sensors",
         {
-          "motionPermission": "Meshfolk uses motion to feel a bump when you connect with someone."
+          "motionPermission": "meshfolk uses motion to feel a bump when you connect with someone."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/notification-icon.png",
+          "color": "#2f3420",
+          "defaultChannel": "default"
+        }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": "meshfolk uses Face ID to open the app when App lock is on.",
+          "configureAndroidBackup": false
+        }
+      ],
+      "./scripts/with-no-transfer",
+      "./scripts/with-no-extras",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "meshfolk uses Face ID to open the app when App lock is on."
         }
       ]
     ],

@@ -105,11 +105,18 @@ export function listTimeSpoken(value: DateInput, now: DateInput = new Date()): s
   return shortDate(value, now);
 }
 
-/** A time that is coming, for a screen reader: "9:40 PM today", "9:40 AM tomorrow", "9:40 AM Nov 28". */
-export function laterSpoken(value: DateInput, now: DateInput = new Date()): string {
-  const days = calendarDaysAgo(value, now);
-  const day = days >= 0 ? 'today' : days === -1 ? 'tomorrow' : shortDate(value, now);
-  return `${clockSpoken(value)} ${day}`;
+/**
+ * A day that is coming, inside a sentence ("Answer by Thursday", "Closes Sunday"): "today",
+ * "tomorrow", the weekday for the 5 days after that, "next Thursday" for the same weekday a week
+ * from now, then "Nov 28". A time that has passed reads "today".
+ */
+export function dayAhead(value: DateInput, now: DateInput = new Date()): string {
+  const days = -calendarDaysAgo(value, now);
+  if (days <= 0) return 'today';
+  if (days === 1) return 'tomorrow';
+  const weekday = WEEKDAYS[toDate(value).getDay()];
+  if (days < 7) return weekday;
+  return days === 7 ? `next ${weekday}` : shortDate(value, now);
 }
 
 /** 24-hour local clock time: "12:41", "09:05" (read receipts). */
@@ -140,20 +147,6 @@ export function relativeTime(value: DateInput, now: DateInput = new Date()): str
     const hours = Math.floor(diff / HOUR);
     return hours === 1 ? '1 hour ago' : `${hours} hours ago`;
   }
-  return dayWords(days, then, current);
-}
-
-/**
- * How long ago, to the day, for a request's topic line ("Fundraising. Today"; frames 21,
- * 28, 30): "Just now" for the first minute, then "Today", "Yesterday", "2 days ago",
- * "Last week", "Nov 20".
- */
-export function relativeDay(value: DateInput, now: DateInput = new Date()): string {
-  const then = toDate(value);
-  const current = toDate(now);
-  if (current.getTime() - then.getTime() < MINUTE) return 'Just now';
-  const days = calendarDaysAgo(then, current);
-  if (days <= 0) return 'Today';
   return dayWords(days, then, current);
 }
 
@@ -190,11 +183,6 @@ export function possessive(name: string): string {
 /** "1 person", "2 people". */
 export function countPeople(count: number): string {
   return count === 1 ? '1 person' : `${count} people`;
-}
-
-/** Search row subtitle: "1 person can help", "2 people can help" (frames 10, 19). */
-export function peopleCanHelp(count: number): string {
-  return `${countPeople(count)} can help`;
 }
 
 /** The hint counter under a field: "68 / 120". */

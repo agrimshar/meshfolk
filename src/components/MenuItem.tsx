@@ -1,20 +1,21 @@
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { useTheme, type ColorToken } from '@/theme';
 
-import { focusRing } from './Button';
 import { Icon, type LucideIcon } from './Icon';
 import { Text } from './Text';
+import { Touchable } from './Touchable';
 
 /**
  * One choice in a menu popup (.mf-menu__item). Menus are Popups titled with the person
  * or chat ("Sam", "Group chat") holding MenuItems in a column 12px below the title
  * (.mf-menu margin-top 12), then <Button variant="text" block label="Cancel"/> 4px below.
  *
- * Shape: a row, aligned to the top, 12px gap, paddingVertical 12, a 1px `outline` top
- * border except `first`. Icon 24px (marginTop 2). Text column: `label` as
- * <Text variant="bodyStrong">, `sub` as <Text variant="menuSub" color="onSurfaceVariant">.
- * `danger`: icon, label and sub in `error`. Role button, label "{label}. {sub}".
+ * Shape: paddingVertical 12, a 1px `outline` top border except `first`. A row, 12px gap: the
+ * icon (24px) level with `label` as <Text variant="bodyStrong">; under the label, `sub` as
+ * <Text variant="menuSub" color="onSurfaceVariant">. Both wrap, and the row grows with them.
+ * `danger`: icon, label and sub in `danger`. Pressed: a wash behind the row. Role button,
+ * label "{label}. {sub}".
  *
  * Items in the frames, word for word:
  * - Profile menu (38): icons.report "Report Sam" / "Only the meshfolk team sees a
@@ -36,41 +37,33 @@ export type MenuItemProps = {
 };
 
 export function MenuItem({ icon, label, sub, danger = false, first = false, onPress }: MenuItemProps) {
-  const theme = useTheme();
-  const labelColor: ColorToken = danger ? 'error' : 'onSurface';
-  const subColor: ColorToken = danger ? 'error' : 'onSurfaceVariant';
+  const { colors, icon: iconTokens, layout, space, stroke } = useTheme();
+  const labelColor: ColorToken = danger ? 'danger' : 'onSurface';
+  const subColor: ColorToken = danger ? 'danger' : 'onSurfaceVariant';
 
   return (
-    <Pressable
+    <Touchable
       onPress={onPress}
-      accessibilityRole="button"
+      feedback="row"
       accessibilityLabel={sub ? `${label}. ${sub}` : label}
-      style={(state) => [
-        {
-          flexDirection: 'row',
-          alignItems: 'flex-start',
-          gap: theme.space[3],
-          paddingVertical: theme.space[3],
-          borderTopWidth: first ? 0 : 1,
-          borderTopColor: theme.colors.outline,
-        },
-        focusRing(theme, (state as { focused?: boolean }).focused),
-        { opacity: state.pressed ? 0.7 : 1 },
-      ]}
+      style={{
+        minHeight: layout.minTouch,
+        paddingVertical: space[3],
+        borderTopWidth: first ? 0 : stroke.hairline,
+        borderTopColor: colors.outline,
+      }}
     >
-      <View style={{ marginTop: 2 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[3] }}>
         <Icon icon={icon} color={labelColor} />
-      </View>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text variant="bodyStrong" color={labelColor}>
+        <Text variant="bodyStrong" color={labelColor} style={{ flex: 1 }}>
           {label}
         </Text>
-        {sub ? (
-          <Text variant="menuSub" color={subColor}>
-            {sub}
-          </Text>
-        ) : null}
       </View>
-    </Pressable>
+      {sub ? (
+        <Text variant="menuSub" color={subColor} style={{ marginLeft: iconTokens.size.md + space[3] }}>
+          {sub}
+        </Text>
+      ) : null}
+    </Touchable>
   );
 }

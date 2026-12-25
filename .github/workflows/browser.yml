@@ -1,0 +1,23 @@
+# Every browser script that does not run on pull requests, in Chromium and in WebKit (the engine of
+# Safari), every night and by hand (Actions > Browser > Run workflow). A red group names the scripts
+# and the checks that failed in its summary; screenshots and logs are its artifacts.
+name: Browser
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 2 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  nightly:
+    uses: ./.github/workflows/browser-group.yml
+    with:
+      groups: '["acceptance", "session", "inbox", "people", "meet", "settings", "ai", "light"]'
+      engines: chromium,webkit

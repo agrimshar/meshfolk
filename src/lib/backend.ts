@@ -2,7 +2,7 @@
 // src/lib/api.ts, owned by the backend). Screens call these only through the hooks in
 // src/features/<feature>/hooks.ts, never directly from a component.
 import { createApi } from './api';
-import { supabase } from './supabase';
+import { sessionKeeper, supabase } from './supabase';
 
-export const api = createApi(supabase);
+export const api = createApi(supabase, sessionKeeper.renewed);
 export { supabase };

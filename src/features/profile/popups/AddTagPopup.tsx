@@ -1,7 +1,7 @@
 import { View } from 'react-native';
 
 import { Button, ChipRow, Field, Popup, SectionLabel, TagChip } from '@/components';
-import type { AddTagModel } from '@/features/profile/hooks';
+import type { AddTagModel } from '@/features/profile/me/hooks';
 import { useTheme } from '@/theme';
 
 export type AddTagPopupProps = {

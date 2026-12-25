@@ -83,6 +83,8 @@ describe('after sign in, the route a link opened (returnPathFromLink)', () => {
     expect(returnPathFromLink(web('person/3f6fbc63-b6ea-47e0-93fb-fd65267355da'))).toBe('/person/3f6fbc63-b6ea-47e0-93fb-fd65267355da');
     expect(returnPathFromLink(web('inbox/past-requests'))).toBe('/inbox/past-requests');
     expect(returnPathFromLink(web('profile'))).toBe('/profile');
+    expect(returnPathFromLink(web('pick/3f6fbc63-b6ea-47e0-93fb-fd65267355da'))).toBe('/pick/3f6fbc63-b6ea-47e0-93fb-fd65267355da');
+    expect(returnPathFromLink(web('ask', { from: 'r1' }))).toBe('/ask?from=r1');
     expect(returnPathFromLink(web('inbox', { segment: 'requests' }))).toBe('/inbox?segment=requests');
     expect(returnPathFromLink(web('meet/scan'))).toBe('/meet/scan');
   });
@@ -110,5 +112,14 @@ describe('the path a launch link opens (linkPath, isCodePath)', () => {
   });
   it('drops list values from the query', () => {
     expect(linkPath({ scheme: 'https', hostname: 'meshfolk.app', path: 'inbox', queryParams: { segment: 'chats', x: ['a', 'b'] } })).toBe('/inbox?segment=chats');
+  });
+});
+
+describe('introduce two people', () => {
+  it('names each step in the address, so Back and a reload land on it', () => {
+    expect(routes.introduce({})).toBe('/introduce');
+    expect(routes.introduce({ first: 'a' })).toBe('/introduce?with=a');
+    expect(routes.introduce({ first: 'a', second: 'b' })).toBe('/introduce?with=a&and=b');
+    expect(routes.introduce({ first: 'a', second: 'b', see: true, from: 'list' })).toBe('/introduce?with=a&and=b&see=1&from=list');
   });
 });

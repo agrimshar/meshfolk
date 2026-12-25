@@ -1,21 +1,20 @@
 import type { ReactNode } from 'react';
-import { Platform, Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { useTheme } from '@/theme';
 
-import { focusRing } from './Button';
-import { clickOnSpace } from './focusVisible';
 import { Icon } from './Icon';
 import { icons } from './icons';
 import { Text } from './Text';
+import { Touchable } from './Touchable';
 
 /**
- * A checkbox row (.mf-check). A row, 12px gap, minHeight 44 (hitSlop to 48),
- * <Text variant="body">. The box: 20px, radius 4, 2px `on-surface` border; checked fills
+ * A checkbox row (.mf-check). A row, 12px gap, at least 48px tall, <Text variant="body">; a long
+ * label wraps. The box: 20px, radius 4, a 1.5px `control-outline` line; checked fills
  * `on-surface` with icons.accepted in `surface`, drawn at 20px (Icon size `close`, over
  * the whole box): its tick is then about 14px wide like the frame's, and as heavy as
  * Icon's fixed stroke allows (about 1.5px; the frame's native tick is about 2.8px).
- * Role checkbox, checked state.
+ * Pressed: a wash behind the row. Role checkbox, checked state; Space and Enter toggle.
  *
  * Used by: 39-ReportSheet.
  */
@@ -28,28 +27,28 @@ export type CheckRowProps = {
 export function CheckRow({ label, checked, onToggle }: CheckRowProps): ReactNode {
   const theme = useTheme();
   return (
-    <Pressable
+    <Touchable
       onPress={onToggle}
-      onKeyDown={Platform.OS === 'web' ? clickOnSpace : undefined}
+      feedback="row"
       accessibilityRole="checkbox"
       accessibilityLabel={label}
-      // aria-* (not accessibilityState): react-native-web ignores accessibilityState.
-      aria-checked={checked}
-      // 44px plus 2 above and below is the 48px target.
-      hitSlop={{ top: 2, bottom: 2 }}
-      style={(state) => [
-        { flexDirection: 'row', alignItems: 'center', gap: theme.space[3], minHeight: 44 },
-        focusRing(theme, (state as { focused?: boolean }).focused),
-      ]}
+      accessibilityState={{ checked }}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: theme.space[3],
+        minHeight: theme.layout.minTouch,
+        paddingVertical: theme.space[2.5],
+      }}
     >
       <View
         style={{
-          width: 20,
-          height: 20,
-          borderRadius: 4,
-          // Checked, the fill is the border's colour, so no border: the tick gets the whole 20px.
-          borderWidth: checked ? 0 : 2,
-          borderColor: theme.colors.onSurface,
+          width: BOX,
+          height: BOX,
+          borderRadius: theme.space[1],
+          // Checked, the fill is the box, so no border: the tick gets the whole 20px.
+          borderWidth: checked ? 0 : theme.stroke.control,
+          borderColor: theme.colors.controlOutline,
           backgroundColor: checked ? theme.colors.onSurface : undefined,
           alignItems: 'center',
           justifyContent: 'center',
@@ -57,9 +56,11 @@ export function CheckRow({ label, checked, onToggle }: CheckRowProps): ReactNode
       >
         {checked ? <Icon icon={icons.accepted} size="close" color="surface" /> : null}
       </View>
-      <Text variant="body" style={{ flexShrink: 1 }}>
+      <Text variant="body" style={{ flex: 1 }}>
         {label}
       </Text>
-    </Pressable>
+    </Touchable>
   );
 }
+
+const BOX = 20;

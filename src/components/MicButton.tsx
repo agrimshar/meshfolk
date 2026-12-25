@@ -1,14 +1,14 @@
 import { useEffect, type ReactNode } from 'react';
-import { Pressable, type StyleProp, type ViewStyle } from 'react-native';
+import type { StyleProp, ViewStyle } from 'react-native';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
 import { useReducedMotion } from '@/lib/accessibility';
 import type { SpeechPhase } from '@/lib/speech';
 import { useTheme } from '@/theme';
 
-import { focusRing } from './Button';
 import { Icon } from './Icon';
 import { icons } from './icons';
+import { Touchable } from './Touchable';
 
 /**
  * The mic inside a text field: say it instead of typing it (fixes handoff F5, F23). Not
@@ -22,10 +22,9 @@ import { icons } from './icons';
  *   ring pulses on the UI thread: opacity 1 to 0.35 and scale 1 to 1.08 and back, one loop
  *   per durations.micPulse (1200ms), easings.standard. Reduce Motion: the ring holds still
  *   at full opacity.
- * - stopping, tidying: icons.mic in on-surface-variant at opacity 0.38, disabled, busy.
+ * - stopping, tidying: icons.mic in on-surface-variant at opacity 0.38, busy: a press does nothing,
+ *   and on the web the keyboard focus stays (Touchable).
  * - off: nothing.
- * Pressed: opacity 0.7. Role button; accessibilityState { disabled, busy }. Web: the accent
- * focus ring of every pressable (focusRing).
  *
  * Used by: Field (`speech`): onboarding sentence (03-OnbBio), Edit your sentence
  * (45-EditSentence), the Ask field (20-AskSheet, F23).
@@ -74,16 +73,14 @@ export function MicButton({ phase, onPress, label, stopLabel, style }: MicButton
   if (phase === 'off') return null;
   const size = theme.space[12];
   return (
-    <Pressable
+    <Touchable
       onPress={onPress}
-      disabled={busy}
-      accessibilityRole="button"
+      busy={busy}
+      feedback="quiet"
       accessibilityLabel={stopShown ? stopLabel : label}
-      accessibilityState={{ disabled: busy, busy }}
-      style={(state) => [
+      style={[
         { width: size, height: size, borderRadius: theme.radius.pill, alignItems: 'center', justifyContent: 'center' },
-        focusRing(theme, (state as { focused?: boolean }).focused),
-        { opacity: busy ? 0.38 : state.pressed ? 0.7 : 1 },
+        busy ? { opacity: theme.state.disabled } : null,
         style,
       ]}
     >
@@ -106,6 +103,6 @@ export function MicButton({ phase, onPress, label, stopLabel, style }: MicButton
         />
       ) : null}
       <Icon icon={stopShown ? icons.stop : icons.mic} color={stopShown ? 'onSurface' : 'onSurfaceVariant'} />
-    </Pressable>
+    </Touchable>
   );
 }

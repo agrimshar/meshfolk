@@ -5,7 +5,8 @@
 // (font-optical-sizing: auto), which is exactly how the frames render, so every serif style
 // shares one family here. The static files of fonts.ts are the same letters at fixed sizes.
 //
-// With static rendering, expo-font writes the @font-face rules into the exported HTML.
+// Each file is named to the browser by the running app, not by the page (useAppFonts.web.ts). Until it
+// is there, words stand in the browser's own font (type.ts).
 import { GoogleSansFlex_400Regular } from '@expo-google-fonts/google-sans-flex/400Regular';
 import { GoogleSansFlex_500Medium } from '@expo-google-fonts/google-sans-flex/500Medium';
 
@@ -13,7 +14,7 @@ import { sansFamilies, serifFamilyName } from './fontNames';
 
 const SERIF = 'MeshfolkSerif';
 
-/** Pass to useFonts(). Keys are the family names used in styles. */
+/** Keys are the family names used in styles. */
 export const fontAssets: Record<string, number> = {
   [sansFamilies[400]]: GoogleSansFlex_400Regular,
   [sansFamilies[500]]: GoogleSansFlex_500Medium,

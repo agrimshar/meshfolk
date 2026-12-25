@@ -1,21 +1,24 @@
 import { describe, expect, it } from 'vitest';
 
+import type { StoryFact } from '@/lib/api.types';
+
 import {
-  alreadyVM,
   BUMP_REPEAT_MS,
-  connectLinkStep,
   connectedIsNew,
   connectedVM,
-  countdownAnnouncement,
+  codeAnnouncement,
   countdownText,
   isOwnRedeemEcho,
-  keptTokenStep,
+  lastMetIn,
   localExpiry,
-  meetCopy,
+  metAgainVM,
   parseConnectToken,
+  scannedVM,
   secondsLeft,
   shouldFetchCode,
+  tieOf,
   visibleCode,
+  withShown,
   type LastConnected,
 } from './model';
 
@@ -115,12 +118,28 @@ describe('the Connected popup opens once per connection', () => {
     expect(ask({ showingId: 'priya', last: shown({ at: now }) })).toBe(false);
     expect(ask({ last: shown({ closed: true, at: now - BUMP_REPEAT_MS - 1 }) })).toBe(false);
   });
+  it('remembers everyone it showed: a reload brings back neither of two people met inside the window', () => {
+    const both = withShown([shown({ closed: true })], shown({ contactId: 'sam', at: now, closed: true }), windowMs);
+    for (const contactId of ['priya', 'sam']) {
+      expect(ask({ contactId, last: both.find((one) => one.contactId === contactId) ?? null }), contactId).toBe(false);
+    }
+  });
+  it('keeps one popup open at a time, one line for each person, and nothing older than the window', () => {
+    const list = withShown(
+      [shown({ closed: false }), shown({ contactId: 'leo', at: now - windowMs })],
+      shown({ contactId: 'sam', at: now }),
+      windowMs,
+    );
+    expect(list).toEqual([shown({ contactId: 'sam', at: now }), shown({ closed: true })]);
+    expect(withShown(list, shown({ at: now }), windowMs).map((one) => one.contactId)).toEqual(['priya', 'sam']);
+  });
 });
 
 describe('the live code', () => {
   it('counts down in the frame words', () => {
     expect(countdownText(42)).toBe('New code in 42s');
-    expect(countdownAnnouncement(42)).toBe('Your code. New code in 42 seconds.');
+    // Said once and then left on the page for a screen reader: a time in it would soon be wrong.
+    expect(codeAnnouncement).not.toMatch(/\d/);
   });
   it('trusts the server expiry only when the clocks agree', () => {
     const received = Date.parse('2026-12-05T15:00:00Z');
@@ -166,42 +185,6 @@ describe('connectedVM (frame 17)', () => {
   });
 });
 
-describe('a code opened as a link never connects by itself', () => {
-  const ready = { token: 'abcdefghijklmnopqrstuvwxyz012345', framed: false, session: 'ready' as const };
-  it('asks first when signed in; only "Connect" redeems', () => {
-    expect(connectLinkStep(ready)).toBe('confirm');
-  });
-  it('does nothing at all inside a frame, whatever the session', () => {
-    expect(connectLinkStep({ ...ready, framed: true })).toBe('nothing');
-    expect(connectLinkStep({ ...ready, framed: true, session: 'signedOut' })).toBe('nothing');
-    expect(connectLinkStep({ ...ready, framed: true, token: null })).toBe('nothing');
-  });
-  it('keeps the token while signed out or onboarding, and waits while the session loads', () => {
-    expect(connectLinkStep({ ...ready, session: 'signedOut' })).toBe('keep');
-    expect(connectLinkStep({ ...ready, session: 'needsOnboarding' })).toBe('keep');
-    expect(connectLinkStep({ ...ready, session: 'loading' })).toBe('wait');
-    expect(connectLinkStep({ ...ready, session: 'error' })).toBe('wait');
-  });
-  it('treats a link without a code as invalid, with no request', () => {
-    expect(connectLinkStep({ ...ready, token: null })).toBe('invalid');
-  });
-  it('sends a kept token to the confirm within the code life (60 s), else says it expired', () => {
-    const saved = 1_000_000;
-    expect(keptTokenStep(saved, saved + 59_000)).toBe('confirm');
-    expect(keptTokenStep(saved, saved + 60_000)).toBe('confirm');
-    expect(keptTokenStep(saved, saved + 60_001)).toBe('expired');
-    expect(keptTokenStep(saved, saved + 10 * 60_000)).toBe('expired');
-  });
-  it('has the words of the confirm', () => {
-    expect(meetCopy.connectLink).toEqual({
-      title: 'Connect with this person?',
-      body: "Someone's code brought you here. Connect only if you are with them now.",
-      confirm: 'Connect',
-      cancel: 'Not now',
-    });
-  });
-});
-
 describe('connectedVM after an upgrade (F22)', () => {
   const priya = { id: 'p', first_name: 'Priya', avatar: 2, bio: 'I know angel investors.', tags: [] };
   it('adds the met line only for upgraded', () => {
@@ -212,17 +195,61 @@ describe('connectedVM after an upgrade (F22)', () => {
   });
 });
 
-describe('alreadyVM (F22)', () => {
-  it('has the words of the popup and the toast', () => {
-    const vm = alreadyVM({ id: 'p', first_name: 'Priya', avatar: 2 });
-    expect(vm).toEqual({
-      contactId: 'p',
-      face: 2,
-      title: "You're already connected with Priya",
-      messageLabel: 'Message',
-      viewProfileLabel: 'View profile',
-      viewProfileAccessibilityLabel: "View Priya's profile",
+describe('someone I know already (F22, Met again)', () => {
+  const sam = { id: 's', first_name: 'Sam', avatar: 2 };
+  const now = new Date(2026, 11, 24, 18, 0);
+  const on = (...at: [number, number, number, number?]) => new Date(at[0], at[1], at[2], at[3] ?? 12).toISOString();
+
+  it('a new day: the date we last met, and nothing private', () => {
+    expect(metAgainVM(sam, { metAgain: true, lastMetAt: on(2026, 10, 20) }, now)).toEqual({
+      contactId: 's', firstName: 'Sam', face: 2,
+      title: 'Good to see you again', line: 'You last met Sam on Nov 20.',
+      doneLabel: 'Done', messageLabel: 'Message', messageAccessibilityLabel: 'Message Sam',
     });
-    expect(meetCopy.already.toast('Agrim')).toBe('Already connected with Agrim.');
+  });
+  it('says the day the way people do', () => {
+    const line = (at: string) => metAgainVM(sam, { metAgain: true, lastMetAt: at }, now).line;
+    expect(line(on(2026, 11, 23))).toBe('You last met Sam yesterday.');
+    expect(line(on(2026, 11, 24, 5))).toBe('You last met Sam earlier today.');
+    expect(line(on(2025, 10, 20))).toBe('You last met Sam on Nov 20, 2025.');
+  });
+  it('a second scan the same day recorded nothing, so it claims nothing', () => {
+    const vm = metAgainVM(sam, { metAgain: false, lastMetAt: on(2026, 10, 20) }, now);
+    expect([vm.title, vm.line]).toEqual(["You're already connected with Sam", null]);
+  });
+  it('the owner finds the day before in our story', () => {
+    const fact = (kind: StoryFact['kind'], at: string): StoryFact => ({ kind, at, person: null, how: null });
+    expect(lastMetIn([fact('met', 'a'), fact('introduced_me', 'b'), fact('met_again', 'c')])).toBe('a');
+    expect(lastMetIn([fact('introduced_by', 'a'), fact('met', 'b')])).toBeNull();
+  });
+});
+
+describe('the card on Scan', () => {
+  const contact = { id: 'p', first_name: 'Priya', avatar: 3, bio: 'Raised two rounds.', tags: ['fundraising'], connected_at: '2026-12-24T10:00:00Z' };
+  it('a new person: celebrates, and says hello', () => {
+    expect(scannedVM({ outcome: 'connected', contact, met_again: false, last_met_at: null })).toMatchObject({
+      firstName: 'Priya', title: "You're connected with Priya", line: null, fresh: true, chatLabel: 'Say hello', chatAccessibilityLabel: 'Say hello to Priya',
+    });
+  });
+  it('someone I know: no celebration', () => {
+    expect(scannedVM({ outcome: 'already', contact, met_again: true, last_met_at: '2026-01-05T12:00:00Z' })).toMatchObject({
+      firstName: 'Priya', title: 'Good to see you again', fresh: false, chatLabel: 'Message',
+    });
+  });
+});
+
+describe('the picture of two people who just met', () => {
+  const sam = { id: 'a1', face: 2, name: 'Sam' };
+  const priya = { id: 'b2', face: 7, name: 'Priya' };
+  const [onSams, onPriyas] = [tieOf(sam, priya), tieOf(priya, sam)];
+  it('is the same on both phones: the same faces in the same places, tied by the same knot', () => {
+    expect(onSams.people.map((p) => p.face)).toEqual([2, 7]);
+    expect(onPriyas.people.map((p) => p.face)).toEqual([2, 7]);
+    expect(onSams.seed).toBe(onPriyas.seed);
+  });
+  it('only who is "You" differs', () => {
+    expect(onSams.people.map((p) => p.name)).toEqual(['You', 'Priya']);
+    expect(onPriyas.people.map((p) => p.name)).toEqual(['Sam', 'You']);
+    expect([onSams.them, onPriyas.them]).toEqual([1, 0]);
   });
 });

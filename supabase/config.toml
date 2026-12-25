@@ -257,6 +257,15 @@ otp_expiry = 3600
 # admin_email = "admin@email.com"
 # sender_name = "Admin"
 
+# The app asks for a code, so both mails carry the code and no link.
+[auth.email.template.recovery]
+subject = "Set a new password"
+content_path = "./supabase/templates/recovery.html"
+
+[auth.email.template.confirmation]
+subject = "Your code for meshfolk"
+content_path = "./supabase/templates/confirmation.html"
+
 # Uncomment to customize email template
 # [auth.email.template.invite]
 # subject = "You have been invited"
@@ -418,6 +427,10 @@ deno_version = 2
 # [edge_runtime.secrets]
 # secret_key = "env(SECRET_VALUE)"
 
+# Called by the database with a shared secret (x-push-secret), never with a person's token.
+[functions.push]
+verify_jwt = false
+
 [analytics]
 # Off locally: not needed for Meshfolk development and saves two containers.
 enabled = false
@@ -442,6 +455,8 @@ s3_secret_key = "env(S3_SECRET_KEY)"
 enabled = true
 # Directory under `supabase/` where declarative files are written.
 # declarative_schema_path = "./schemas"
+# Not ./schemas: scripts/db-functions.mjs writes a copy for reading there, which `db schema declarative sync` must never take for the schema.
+declarative_schema_path = "./declarative"
 # JSON string passed through to pg-delta SQL formatting. When omitted, SQL is
 # formatted with uppercase keywords, indent 2, max width 180, trailing commas,
 # and column/key alignment. Set to "null" to emit raw, unformatted SQL.
@@ -472,6 +487,10 @@ minimum_password_length = 8
 
 [remotes.hosted.auth.rate_limit]
 sign_in_sign_ups = 30
+# Everybody at an event is behind one address, and one phone asks once an hour and at the first
+# start after that. Password sign-ins count here too. After 30 at once it fills up again at this
+# pace: 10 a second. The hosted default is 150, one every 2 seconds.
+token_refresh = 3000
 
 [remotes.hosted.auth.email]
 # Off for the TestFlight phase (the owner's decision, 2026-12-06; the handoff says the same): a

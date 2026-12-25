@@ -115,7 +115,7 @@ async function openHarness(ctx, who) {
   return page;
 }
 
-const live = (r) => r.notifications === 'live' && r.messages === 'live';
+const live = (r) => r.status === 'live';
 const bubbles = (chat) => chat.items.filter((i) => i.type === 'bubble');
 const withText = (chat, text) => chat.items.filter((i) => i.text === text);
 
@@ -140,9 +140,9 @@ try {
     return [a.profile.first_name, s.profile.first_name, p.profile.first_name];
   });
 
-  await check('realtime: both subscriptions live on every page', async () => {
+  await check('realtime: the live channel is joined on every page', async () => {
     const r = await Promise.all([A, S, P].map((page, i) => until(page, 'realtime', live, `realtime live ${i}`, 45000)));
-    return r.map((x) => `${x.value.notifications}/${x.value.messages} after ${x.ms} ms`);
+    return r.map((x) => `${x.value.status} after ${x.ms} ms`);
   });
 
   await check('sign out, then sign in again (Agrim)', async () => {
@@ -160,13 +160,16 @@ try {
     const ctxN = await browser.newContext({ viewport: { width: 600, height: 900 } });
     const N = await signIn(ctxN, 'new', 'new', 'needsOnboarding');
     await N.getByTestId('onb-name').fill('Nadia');
+    await N.getByTestId('onb-adult').click();
     await N.getByTestId('onb-name-next').click();
+    // A first name makes the profile; the sentence and the tags are saved at the end.
+    await until(N, 'session', (s) => s.status === 'ready' && s.profile, 'profile created');
     await N.getByTestId('onb-sentence').fill('I have raised two seed rounds and I know a lot of angel investors in Toronto.');
     await N.getByTestId('onb-sentence-next').click();
     const drafted = await until(N, 'onb-tags', (t) => t.tags.length > 0 && !t.drafting, 'tags drafted', 15000);
     const nav = await read(N, 'nav-log');
     await N.getByTestId('onb-finish').click();
-    const done = await until(N, 'session', (s) => s.status === 'ready' && s.profile, 'profile created');
+    const done = await until(N, 'session', (s) => s.profile?.tags?.length, 'sentence and tags saved');
     await N.screenshot({ path: `${out}/onboarding-done.png`, fullPage: true });
     await ctxN.close();
     return {
@@ -180,70 +183,72 @@ try {
   await check('search: keyword results at once, AI refine ends quietly (AI unavailable locally)', async () => {
     const typedAt = Date.now();
     await A.getByTestId('search-input').fill('fundraising');
-    const first = await until(A, 'search', (s) => s.through.some((r) => r.title === 'Sam'), 'through Sam');
+    const first = await until(A, 'search', (s) => s.through.some((r) => r.mutual.firstName === 'Sam'), 'through Sam');
     const settled = await until(A, 'search', (s) => !s.refining, 'refining ends', 15000);
     return {
       keywordRowsAfterMs: first.ms,
       refiningWhileFirstShown: first.value.refining,
       refiningEndedAfterMs: Date.now() - typedAt,
       chips: settled.value.chips.map((c) => c.label),
-      through: settled.value.through.map((r) => `${r.title}: ${r.subtitle}`),
+      through: settled.value.through.map((r) => r.title),
       direct: settled.value.direct.map((r) => r.firstName),
     };
   });
 
-  await check('ask: the Ask popup drafts a message, send opens Inbox, Sam sees the card live', async () => {
+  await check('ask: the Ask popup holds words from the search, send opens Inbox, Sam sees the card live', async () => {
     await A.getByTestId('ask-Sam').click();
-    const ask = await until(A, 'ask', (x) => x.message.length > 0, 'ask draft');
+    const ask = await until(A, 'ask', (x) => x.message.length > 0 && x.canSend, 'the ask');
     const sentAt = Date.now();
     await A.getByTestId('ask-send').click();
     const nav = await until(A, 'nav-log', (l) => l.some((x) => x.startsWith('push /inbox?segment=requests')), 'nav to inbox');
-    const mine = await until(A, 'inbox', (i) => i.requests.mine?.rows?.[0]?.title === 'You asked Sam', 'my request row');
-    const sam = await until(S, 'inbox', (i) => i.requests.needsAnswer?.cardProps?.role === 'mutual', 'Sam card', 40000);
+    const mine = await until(A, 'inbox', (i) => i.requests.asked?.rows?.[0]?.title === 'Sam', 'my ask');
+    const sam = await until(S, 'inbox', (i) => i.requests.needsAnswer?.card?.role === 'mutual', 'Sam card', 40000);
     await shot(pages(), '1-asked');
     return {
       title: ask.value.title,
-      countLine: ask.value.countLine,
+      whoSees: ask.value.whoSees,
       drafted: ask.value.drafted,
       message: ask.value.message,
       nav: nav.value[0],
-      myRow: mine.value.requests.mine.rows[0],
+      myRow: mine.value.requests.asked.rows[0],
       samSawCardAfterMs: Date.now() - sentAt,
-      samCard: { requester: sam.value.requests.needsAnswer.cardProps.requester.firstName, segments: sam.value.segments },
+      samCard: { title: sam.value.requests.needsAnswer.card.title, answerBy: sam.value.requests.needsAnswer.card.answerBy, segments: sam.value.segments },
     };
   });
 
-  await check('vouch: Sam vouches for Priya, Priya sees "Sam vouches for Agrim" live', async () => {
-    await until(S, 'inbox', (i) => i.requests.needsAnswer?.cardProps?.candidates?.some((c) => c.firstName === 'Priya'), 'candidate Priya');
-    // Fixes F26: the Vouch toggle picks Priya, then "Vouch for Agrim" opens the confirm.
-    await S.getByTestId('card-pick-Priya').click();
-    await until(S, 'inbox', (i) => i.requests.needsAnswer?.cardProps?.picked?.length === 1, 'Priya picked');
-    await S.getByTestId('card-vouch').click();
-    const vouch = await until(S, 'vouch', (v) => v.notes?.[0]?.note.length > 0, 'vouch note');
+  await check('introduce: Sam picks Priya, Priya sees "Sam wants you to meet Agrim" live, Sam waits for her', async () => {
+    await S.getByTestId('card-introduce').click();
+    await until(S, 'pick', (p) => p.status === 'ready' && p.sections.some((x) => x.rows.some((r) => r.firstName === 'Priya')), 'Priya in the list');
+    await S.getByTestId('pick-Priya').click();
+    const pick = await until(S, 'pick', (p) => p.introduce.open && p.introduce.notes[0]?.note.length > 0, 'the note');
     const at = Date.now();
-    await S.getByTestId('vouch-confirm').click();
-    await until(S, 'inbox', (i) => !i.requests.needsAnswer, 'card leaves Sam inbox');
-    const priya = await until(P, 'inbox', (i) => i.requests.needsAnswer?.cardProps?.role === 'target', 'Priya card', 40000);
-    await shot(pages(), '2-vouched');
-    const card = priya.value.requests.needsAnswer.cardProps;
+    await S.getByTestId('pick-confirm').click();
+    const sam = await until(S, 'inbox', (i) => !i.requests.needsAnswer && i.requests.introduced?.rows?.[0]?.line === 'Waiting for Priya', 'the ask moves under "You introduced"');
+    const priya = await until(P, 'inbox', (i) => i.requests.needsAnswer?.card?.role === 'target', 'Priya card', 40000);
+    await shot(pages(), '2-introduced');
+    const card = priya.value.requests.needsAnswer.card;
     return {
-      confirm: { title: vouch.value.title, note: vouch.value.notes[0].note, label: vouch.value.confirmLabel },
+      confirm: { title: pick.value.introduce.title, note: pick.value.introduce.notes[0].note, label: pick.value.introduce.confirmLabel },
       priyaSawCardAfterMs: Date.now() - at,
-      card: { mutual: card.mutual.firstName, requester: card.requester.firstName, note: card.note, sentAgo: card.sentAgo },
+      samRow: sam.value.requests.introduced.rows[0],
+      card: { title: card.title, mutual: card.mutual.firstName, requester: card.requester.firstName, note: card.note, answerBy: card.answerBy },
     };
   });
 
-  await check('accept: Priya accepts and lands in the group chat; Agrim and Sam see it live', async () => {
+  await check('yes: Priya says yes and the group chat is there; Agrim and Sam see it live', async () => {
     const at = Date.now();
-    await P.getByTestId('card-accept').click();
-    const nav = await until(P, 'nav-log', (l) => l.some((x) => x.startsWith('push /chat/')), 'nav to chat');
-    conversationId = nav.value.find((x) => x.startsWith('push /chat/')).slice('push /chat/'.length);
+    await P.getByTestId('card-meet').click();
+    // In the app the moment leads there (features/inbox/moment); the harness has none.
+    const hers = await until(P, 'inbox', (i) => i.chats.rows.length > 0, 'the chat in her list');
+    conversationId = hers.value.chats.rows[0].id;
+    await P.getByTestId('open-href').fill(`/chat/${conversationId}`);
+    await P.getByTestId('open-href-go').click();
     const chat = await until(P, 'chat', (c) => c.status === 'ready', 'Priya chat ready');
     const agrim = await until(
       A,
       'inbox',
-      (i) => i.requests.mine?.rows?.[0]?.status === 'accepted' && i.chats.rows.length > 0,
-      'Agrim sees accepted and the chat',
+      (i) => i.requests.asked?.rows?.[0]?.title === 'Sam introduced you to Priya' && i.chats.rows.length > 0,
+      'Agrim sees whom he met and the chat',
       40000,
     );
     const sam = await until(S, 'inbox', (i) => i.chats.rows.length > 0, 'Sam sees the chat', 40000);
@@ -252,7 +257,7 @@ try {
       afterMs: Date.now() - at,
       priyaHeader: chat.value.header,
       priyaItems: chat.value.items.map((i) => `${i.type}/${i.kind ?? ''}: ${i.senderName ? `${i.senderName}: ` : ''}${i.text}`),
-      agrimRow: agrim.value.requests.mine.rows[0],
+      agrimRow: agrim.value.requests.asked.rows[0],
       agrimChats: agrim.value.chats.rows.map((r) => `${r.title} | ${r.subtitle}`),
       samChats: sam.value.chats.rows.map((r) => `${r.title} | ${r.subtitle}`),
       dots: agrim.value.segments,
@@ -285,7 +290,7 @@ try {
     const byPriya = await until(A, 'chat', (c) => c.items[0]?.receipt?.startsWith('Read'), 'read by Priya', 30000);
     await S.getByTestId('chat-open-0').click();
     await until(S, 'chat', (c) => c.status === 'ready', 'Sam chat ready');
-    const all = await until(A, 'chat', (c) => /^Read \d\d:\d\d$/.test(c.items[0]?.receipt ?? ''), 'read by all', 30000);
+    const all = await until(A, 'chat', (c) => /^Read \d{1,2}:\d\d( [AP]M)?$/.test(c.items[0]?.receipt ?? ''), 'read by all', 30000);
     const receipts = bubbles(all.value).filter((b) => b.receipt).length;
     await shot(pages(), '4-chat');
     return { firstReceipt: sent.value.items[0].receipt, afterPriya: byPriya.value.items[0].receipt, afterSam: all.value.items[0].receipt, receiptsShown: receipts };
@@ -321,17 +326,17 @@ try {
 
   await check('offline: an answer (Pass) queued offline is sent on reconnect', async () => {
     await until(A, 'realtime', live, 'Agrim realtime live', 45000);
-    // Ask Sam from his profile: search no longer offers "Ask Sam" for fundraising, because
+    // Ask Sam from his page: search no longer offers "Ask Sam" for fundraising, because
     // Priya (Sam's only match) is connected to Agrim since the accept (fresh results).
     await A.getByTestId('person-open-Sam').click();
-    await until(A, 'person', (p) => p.status === 'ready' && p.askTarget, 'Sam\'s profile');
+    await until(A, 'person', (p) => p.status === 'ready' && p.askTarget, 'Sam\'s page');
     await A.getByTestId('person-ask').click();
-    // Fixes F23: from a profile the ask is typed first; the draft and Send follow it.
-    await until(A, 'ask', (x) => x.fromProfile && !x.showDraft, 'the ask field, no draft yet');
-    await A.getByTestId('ask-input').fill('Someone who knows ML hiring');
-    await until(A, 'ask', (x) => x.showDraft && x.canSend && x.message.length > 0, 'ask draft');
+    // From his page there are no words yet: Send holds until there are.
+    await until(A, 'ask', (x) => x.message === '' && !x.canSend, 'the empty ask');
+    await A.getByTestId('ask-message').fill('Someone who knows ML hiring');
+    await until(A, 'ask', (x) => x.canSend, 'the ask can go');
     await A.getByTestId('ask-send').click();
-    await until(S, 'inbox', (i) => i.requests.needsAnswer?.cardProps?.role === 'mutual', 'Sam gets the second request', 40000);
+    await until(S, 'inbox', (i) => i.requests.needsAnswer?.card?.role === 'mutual', 'Sam gets the second request', 40000);
     await ctxS.setOffline(true);
     await until(S, 'session', (s) => s.online === false, 'Sam offline');
     await S.getByTestId('card-pass').click();
@@ -341,7 +346,7 @@ try {
     await S.screenshot({ path: `${out}/6-offline-sam.png`, fullPage: true });
     await ctxS.setOffline(false);
     const sent = await until(S, 'queue', (q) => q.filter((m) => m.key === 'pass_on_request').every((m) => m.status === 'success'), 'pass sent', 30000);
-    const past = await until(S, 'past', (p) => JSON.stringify(p.sections).includes('"You passed"'), 'past shows the pass', 30000);
+    const past = await until(S, 'past', (p) => JSON.stringify(p.sections).includes('"You passed. '), 'past shows the pass', 30000);
     const inbox = await read(S, 'inbox');
     return {
       banner: offlineInbox.value.offline,
@@ -380,31 +385,30 @@ try {
     return { failedAfterMs: failedAfter, failedItem: failed.value.items[0], storedItem: withText(stored.value, 'This one fails first')[0], timesAtPriya: count };
   });
 
-  await check('meet: Priya scans Agrim\'s code; the Connected popup opens on both', async () => {
+  await check('meet: Priya scans Agrim\'s code; a card says so on Scan, and the Connected popup opens for Agrim', async () => {
     await A.getByTestId('meet-toggle').click();
     const code = await until(A, 'meet', (m) => Boolean(m.code.link), 'Agrim code');
     await P.getByTestId('meet-toggle').click();
     await P.getByTestId('scan-input').fill(code.value.code.link);
     const at = Date.now();
     await P.getByTestId('scan-submit').click();
-    const priya = await until(P, 'meet', (m) => m.connected?.title === "You're connected with Agrim", 'Priya connected', 20000);
+    const priya = await until(P, 'scan', (x) => x.met?.title === "You're connected with Agrim", 'Priya connected', 20000);
     const agrim = await until(A, 'meet', (m) => m.connected?.title === "You're connected with Priya", 'Agrim connected', 40000);
     const agrimAfter = Date.now() - at;
     const newCode = await until(A, 'meet', (m) => m.code.link && m.code.link !== code.value.code.link, 'Agrim gets a new code', 20000);
     await shot(pages(), '8-connected');
     return {
       code: { countdown: code.value.code.countdownText, seconds: code.value.code.secondsLeft },
-      priyaPopup: { title: priya.value.connected.title, tags: priya.value.connected.tags },
+      priyaCard: { title: priya.value.met.title, line: priya.value.met.line },
       agrimPopupAfterMs: agrimAfter,
       agrimPopup: agrim.value.connected.title,
       newCodeAfterScan: Boolean(newCode.value.code.link),
     };
   });
 
-  await check('meet: a closed Connected popup stays closed (her own notification, then a reload)', async () => {
-    await P.getByTestId('meet-close-connected').click();
+  await check('meet: a closed Connected popup stays closed, and Scan opens none of its own (its notification, then a reload)', async () => {
     await A.getByTestId('meet-close-connected').click();
-    // The scanner is notified too; that notification must not open a second popup.
+    // The scanner is notified too; that notification must not open a popup over the card.
     // Agrim and Priya were introduced earlier in this script, so Priya's scan is an upgrade
     // (fixes F22): the notification is `upgraded`, not `connected`.
     const isUpgraded = (l) => l.includes('notification upgraded');
@@ -451,20 +455,20 @@ try {
   });
 
   await check('chat: after a reload the cached chat loads its messages again with no 400 and no console error', async () => {
-    // The persisted cache restores the first page's param as null; it must not reach the server.
+    // JSON turns "no message before this one" into null; it must not reach the server.
     const mark = Date.now();
     const consoleBefore = consoleErrors.length;
     await A.reload({ waitUntil: 'domcontentloaded' });
     await until(A, 'session', (s) => s.status === 'ready', 'Agrim ready after reload');
-    // What storage gave back: the messages queries' page params (the first one is null).
-    const storedParams = await A.evaluate(() => {
+    // What storage gave back: how many messages, and the newest one that the server told of.
+    const stored = await A.evaluate(() => {
       const raw = window.localStorage.getItem('meshfolk-query-cache');
       const queries = raw ? JSON.parse(raw).clientState?.queries ?? [] : [];
-      return queries.filter((q) => q.queryKey?.[0] === 'messages').map((q) => q.state?.data?.pageParams);
+      return queries.filter((q) => q.queryKey?.[0] === 'messages').map((q) => ({ messages: q.state?.data?.list?.length, upTo: q.state?.data?.upTo }));
     });
     await A.getByTestId('chat-open-0').click();
     const chat = await until(A, 'chat', (c) => c.status === 'ready' && c.items.length > 0, 'chat ready after reload');
-    const fetched = () => apiCalls.filter((c) => c.who === 'agrim' && c.at >= mark && c.url.includes('/rest/v1/messages') && c.method === 'GET');
+    const fetched = () => apiCalls.filter((c) => c.who === 'agrim' && c.at >= mark && c.url.includes('/rest/v1/rpc/get_messages') && c.method === 'POST');
     // The restored messages are stale (staleTime 30 s, last loaded minutes ago): a refetch must run.
     const start = Date.now();
     while (!fetched().some((c) => c.status !== null) && Date.now() - start < 20000) await A.waitForTimeout(250);
@@ -476,8 +480,8 @@ try {
       throw new Error(`after reload: ${bad.map((c) => `${c.status} ${c.url.slice(0, 160)}`).join('; ')} console: ${newConsole.join('; ')}`);
     }
     return {
-      storedPageParams: storedParams,
-      messageRequests: calls.map((c) => `${c.status} id filter: ${/[?&]id=lt\.[^&]*/.exec(c.url)?.[0] ?? 'none'}`),
+      stored,
+      messageRequests: calls.map((c) => c.status),
       items: chat.value.items.length,
       consoleErrors: 0,
     };
@@ -499,7 +503,7 @@ try {
 
   await check('block: Agrim blocks Sam; /person/<Sam> is unavailable in the app and after a reload; Sam leaves every list', async () => {
     const network = await read(A, 'network');
-    const sam = network.bloom.petals.find((p) => p.firstName === 'Sam');
+    const sam = network.bloom.people.find((p) => p.firstName === 'Sam');
     if (!sam) throw new Error('Sam is not in the bloom');
     await A.getByTestId('search-input').fill('branding');
     await until(A, 'search', (s) => s.direct.some((r) => r.firstName === 'Sam'), 'search finds Sam (branding) before the block');
@@ -517,16 +521,16 @@ try {
     if (inApp.value.person || inApp.value.safetyPerson) throw new Error('blocked profile data still drawn');
     const lists = await Promise.all([read(A, 'network'), read(A, 'people'), read(A, 'search')]);
     const leftIn = [];
-    if (lists[0].bloom.petals.some((p) => p.firstName === 'Sam')) leftIn.push('bloom');
+    if (lists[0].bloom.people.some((p) => p.firstName === 'Sam')) leftIn.push('bloom');
     if (lists[1].rows.some((r) => r.firstName === 'Sam' || r.name === 'Sam')) leftIn.push('people');
-    if (lists[2].through.some((r) => r.title === 'Sam') || lists[2].direct.some((r) => r.firstName === 'Sam')) leftIn.push('search');
+    if (lists[2].through.some((r) => r.mutual.firstName === 'Sam') || lists[2].direct.some((r) => r.firstName === 'Sam')) leftIn.push('search');
     if (leftIn.length) throw new Error(`Sam still shows in: ${leftIn.join(', ')}`);
     // Reload: nothing about Sam comes back from storage.
     await A.waitForTimeout(1500); // the persister writes at most once a second
     await A.reload({ waitUntil: 'domcontentloaded' });
     await until(A, 'session', (s) => s.status === 'ready', 'ready after reload');
     const restored = await until(A, 'network', (n) => n.status !== 'loading', 'network after reload');
-    if (restored.value.bloom.petals.some((p) => p.firstName === 'Sam')) throw new Error('Sam came back from storage in the bloom');
+    if (restored.value.bloom.people.some((p) => p.firstName === 'Sam')) throw new Error('Sam came back from storage in the bloom');
     await A.getByTestId('open-href').fill(`/person/${sam.id}`);
     await A.getByTestId('open-href-go').click();
     const afterReload = await until(A, 'person', (p) => p.status === 'unavailable', 'unavailable after reload');
@@ -545,28 +549,35 @@ try {
   async function onboardNew(ctx, name) {
     const page = await signIn(ctx, name.toLowerCase(), 'new', 'needsOnboarding');
     await page.getByTestId('onb-name').fill(name);
+    await page.getByTestId('onb-adult').click();
     await page.getByTestId('onb-name-next').click();
+    await until(page, 'session', (s) => s.status === 'ready' && s.profile, `${name} profile created`);
     await page.getByTestId('onb-sentence').fill('I have raised two seed rounds and I know a lot of angel investors in Toronto.');
     await page.getByTestId('onb-sentence-next').click();
     await until(page, 'onb-tags', (t) => t.tags.length > 0 && !t.drafting, `${name} tags drafted`, 15000);
     await page.getByTestId('onb-finish').click();
-    await until(page, 'session', (s) => s.status === 'ready' && s.profile, `${name} profile created`);
+    await until(page, 'session', (s) => s.profile?.tags?.length, `${name} sentence and tags saved`);
     return page;
   }
-  const confirmTitle = 'Connect with this person?';
+  const pressTitle = 'Connect with them?';
+  /** Agrim's harness is asked, and says yes. */
+  async function agrimSaysYes(name) {
+    await until(A, 'meet', (m) => m.ask?.title === `${name} scanned your code`, `Agrim is asked about ${name}`, 30000);
+    await A.getByTestId('meet-ask-yes').click();
+  }
 
-  await check('link: /c/<live code> asks first; nothing connects until "Connect"; "Not now" and a framed page connect nothing', async () => {
+  await check(`link: /c/<live code> connects after "Connect" and the owner's yes; "Not now" and a framed page do nothing`, async () => {
     await until(A, 'realtime', live, 'Agrim realtime live', 45000);
     const ctxL = await browser.newContext({ viewport: { width: 600, height: 900 } });
     const LH = await onboardNew(ctxL, 'Lina');
     const before = await connectedCount();
-    // 1. Open the link signed in: the confirm shows, nothing is redeemed.
+    // 1. Open the link signed in: "Connect" waits, nobody is asked.
     let token = await agrimToken();
     const L = await ctxL.newPage();
     watch(L, 'lina');
     await L.goto(`${base}/c/${encodeURIComponent(token)}`, { waitUntil: 'domcontentloaded' });
-    await L.getByText(confirmTitle).waitFor({ timeout: 20000 });
-    const words = await L.getByRole('dialog', { name: confirmTitle }).innerText();
+    await L.getByRole('button', { name: 'Connect', exact: true }).waitFor({ timeout: 20000 });
+    await L.getByText(pressTitle).waitFor();
     await L.waitForTimeout(3000);
     if ((await connectedCount()) !== before) throw new Error('connected without "Connect"');
     // 2. "Not now": goes to Network, connects nothing.
@@ -574,7 +585,7 @@ try {
     await L.waitForURL(/\/network/, { timeout: 15000 });
     await L.waitForTimeout(2000);
     if ((await connectedCount()) !== before) throw new Error('"Not now" connected');
-    // 3. Framed (same site, signed in): no confirm, no redeem.
+    // 3. Framed (same site, signed in): an empty page, and the code still works.
     token = await agrimToken();
     await LH.evaluate((src) => {
       const f = document.createElement('iframe');
@@ -589,55 +600,63 @@ try {
     await LH.waitForTimeout(6000);
     const framedSignedIn = await LH.evaluate(() => Object.keys(document.querySelector('#framed').contentWindow.localStorage).some((k) => k.endsWith('-auth-token')));
     const framedButtons = await frame.getByRole('button', { name: 'Connect', exact: true }).count();
-    const framedTitle = await frame.getByText(confirmTitle).count();
-    if (framedButtons || framedTitle) throw new Error(`framed page shows the confirm (${framedButtons} buttons)`);
+    const framedTitle = await frame.getByText(pressTitle).count();
+    if (framedButtons || framedTitle) throw new Error(`framed page offers to connect (${framedButtons} buttons)`);
     if ((await connectedCount()) !== before) throw new Error('the framed page connected');
     await LH.reload({ waitUntil: 'domcontentloaded' });
     const lina = await until(LH, 'network', (n) => n.status !== 'loading', 'Lina network');
-    if (lina.value.bloom.petals.length) throw new Error(`Lina has connections: ${lina.value.bloom.petals.map((p) => p.firstName)}`);
-    // 4. "Connect": the connection is made, both see Connected.
+    if (lina.value.bloom.people.length) throw new Error(`Lina has connections: ${lina.value.bloom.people.map((p) => p.firstName)}`);
+    // 4. "Connect" asks, Agrim says yes, both see Connected.
     token = await agrimToken();
     await L.goto(`${base}/c/${encodeURIComponent(token)}`, { waitUntil: 'domcontentloaded' });
     await L.getByRole('button', { name: 'Connect', exact: true }).click();
+    await L.getByRole('heading', { name: 'Waiting for their yes' }).waitFor({ timeout: 15000 });
+    if ((await connectedCount()) !== before) throw new Error('connected without the owner');
+    await agrimSaysYes('Lina');
     await L.waitForURL(/\/meet/, { timeout: 20000 });
     await L.getByText("You're connected with Agrim").waitFor({ timeout: 15000 });
     const agrim = await until(A, 'meet', (m) => m.connected?.title === "You're connected with Lina", 'Agrim sees Lina', 30000);
     await shot({ lina: L, linaHarness: LH }, '10-link');
     await ctxL.close();
     return {
-      confirmWords: words.split('\n').filter(Boolean),
       notNowConnected: false,
       framed: { signedIn: framedSignedIn, buttons: framedButtons, title: framedTitle },
-      linaNetworkBeforeConnect: lina.value.bloom.petals.length,
+      linaNetworkBeforeConnect: lina.value.bloom.people.length,
       afterConnect: { lina: "You're connected with Agrim", agrim: agrim.value.connected.title },
     };
   });
 
-  await check('link kept while signed out: after sign up, the person is sent to the confirm; nothing redeems by itself', async () => {
+  await check('link kept while signed out: after sign up, the person is sent to "Connect"; nobody is asked by itself', async () => {
     await A.getByTestId('meet-close-connected').click().catch(() => undefined);
     const ctxK = await browser.newContext({ viewport: { width: 600, height: 900 } });
     const token = await agrimToken(40);
     const K0 = await ctxK.newPage();
     watch(K0, 'kofi');
     await K0.goto(`${base}/c/${encodeURIComponent(token)}`, { waitUntil: 'domcontentloaded' });
-    await K0.waitForURL(/\/sign-in/, { timeout: 20000 });
-    const kept = await K0.evaluate(() => window.localStorage.getItem('meshfolk-local:pending-connect'));
+    // Signed out, the page of the code holds the ways in.
+    await K0.getByRole('button', { name: 'Continue with email', exact: true }).waitFor({ timeout: 20000 });
+    let kept = null;
+    for (let i = 0; i < 40 && !kept; i += 1) {
+      await K0.waitForTimeout(250);
+      kept = await K0.evaluate(() => JSON.parse(window.localStorage.getItem('meshfolk-local:pending-connect') ?? 'null')?.claim ?? null);
+    }
+    if (!kept) throw new Error('no claim was kept');
     await K0.close();
     const before = await connectedCount();
     const K = await onboardNew(ctxK, 'Kofi');
     // The harness records navigation instead of doing it: the session asks to go to /c/<token>.
-    const navLog = await until(K, 'nav-log', (l) => l.some((x) => x.startsWith('replace /c/')), 'sent to the confirm', 15000);
+    const navLog = await until(K, 'nav-log', (l) => l.some((x) => x.startsWith('replace /c/')), 'sent to the page of the code', 15000);
     await K.waitForTimeout(2000);
-    if ((await connectedCount()) !== before) throw new Error('the kept token was redeemed by itself');
+    if ((await connectedCount()) !== before) throw new Error('the kept code connected by itself');
     const target = navLog.value.find((x) => x.startsWith('replace /c/')).slice('replace '.length);
     await K.goto(`${base}${target}`, { waitUntil: 'domcontentloaded' });
-    await K.getByText(confirmTitle).waitFor({ timeout: 20000 });
+    await K.getByRole('button', { name: 'Connect', exact: true }).waitFor({ timeout: 20000 });
     await K.getByRole('button', { name: 'Not now', exact: true }).click();
     await K.waitForURL(/\/network/, { timeout: 15000 });
     await K.waitForTimeout(1500);
     if ((await connectedCount()) !== before) throw new Error('"Not now" connected');
     await ctxK.close();
-    return { kept: Boolean(kept), sentTo: target.replace(/\/c\/.{6}.*/, '/c/<token>'), confirmShown: true, connected: false };
+    return { kept: Boolean(kept), sentTo: target.replace(/\/c\/.{6}.*/, '/c/<token>'), connected: false };
   });
 
   await check('leave: after Sam leaves the group chat he hears nothing on it, and it reopens read only', async () => {
@@ -699,12 +718,13 @@ try {
     await A.getByTestId('chat-input').fill(text);
     await A.getByTestId('chat-send').click();
     await until(A, 'queue', (q) => q.some((m) => m.key === 'send_message' && m.paused), 'queued');
-    await A.waitForTimeout(2000); // the persister writes at most once a second
+    await A.waitForTimeout(2000); // the cache is written at most once a second, the queue at once
     const saved = await A.evaluate(() => {
       const c = JSON.parse(window.localStorage.getItem('meshfolk-query-cache') ?? 'null');
-      return { owner: c?.owner, mutations: c?.clientState?.mutations?.length ?? 0, queries: c?.clientState?.queries?.length ?? 0 };
+      const q = JSON.parse(window.localStorage.getItem('meshfolk-offline-queue') ?? 'null');
+      return { owner: c?.owner, queueOwner: q?.owner, queued: q?.items?.length ?? 0, queries: c?.clientState?.queries?.length ?? 0 };
     });
-    if (saved.owner !== agrimId || saved.mutations < 1) throw new Error(`stored cache not Agrim's with the queue: ${JSON.stringify(saved)}`);
+    if (saved.owner !== agrimId || saved.queueOwner !== agrimId || saved.queued < 1) throw new Error(`stored cache not Agrim's with the queue: ${JSON.stringify(saved)}`);
     // The session changes while the app is not running: put Priya's stored session in place
     // of Agrim's, close the app (still offline, so nothing was sent), then start it online.
     const priyaSession = await P.evaluate(() => {
@@ -725,8 +745,10 @@ try {
     const after = await A.evaluate((id) => {
       const c = JSON.parse(window.localStorage.getItem('meshfolk-query-cache') ?? 'null');
       const keys = (c?.clientState?.queries ?? []).map((q) => JSON.stringify(q.queryKey));
-      return { owner: c?.owner ?? null, mutations: c?.clientState?.mutations?.length ?? 0, agrimKeys: keys.filter((k) => k.includes(id)) };
+      const saved = window.localStorage.getItem('meshfolk-offline-queue');
+      return { owner: c?.owner ?? null, savedQueue: saved, agrimKeys: keys.filter((k) => k.includes(id)) };
     }, agrimId);
+    if (after.savedQueue) throw new Error(`Agrim's queue is still on the device: ${after.savedQueue}`);
     if (queue.length) throw new Error(`queue restored: ${JSON.stringify(queue)}`);
     if (after.agrimKeys.length || (after.owner && after.owner !== priyaId)) throw new Error(`Agrim's cache came back: ${JSON.stringify(after)}`);
     // The queued message never reaches the chat (Priya is in it).

@@ -24,7 +24,7 @@ Run from the repo root (needs Python 3 with fonttools and brotli):
   /tmp/mf-fonts/bin/python scripts/build-fonts.py            # write assets/fonts/
   /tmp/mf-fonts/bin/python scripts/build-fonts.py --check    # fail if assets/fonts/ is stale
 
-Change SERIF_SIZES when the type scale (src/theme/type.ts) gets a new serif size, then run it.
+Change SERIF_SIZES when the type scale (src/theme/tokens.extended.ts) gets a new serif size, then run it.
 """
 
 import argparse
@@ -48,8 +48,8 @@ LICENSE_URL = "https://raw.githubusercontent.com/google/fonts/01aa15d05749e35be9
 LICENSE_SHA256 = "5f94c3fd3a23131a417ab5a0c8452de57e70c3cfb9f604d88241f7065ebf9fd9"
 
 WEIGHT = 600
-# Serif font sizes in src/theme/type.ts (px). Each gets a static instance at opsz = size.
-SERIF_SIZES = [22, 24, 26, 28, 30, 34, 56]
+# Serif font sizes in src/theme/tokens.extended.ts (px). Each gets a static instance at opsz = size.
+SERIF_SIZES = [24, 28, 34, 40]
 
 FAMILY = "Meshfolk Serif"
 PS_FAMILY = "MeshfolkSerif"

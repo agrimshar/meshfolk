@@ -2,20 +2,42 @@
 // a camera scan, the tabs, search, chats. Each one drives the UI only.
 import { writeFileSync } from 'node:fs';
 
+import { formatTag } from '../../../src/lib/tags.ts';
 import { decodeQr, writeY4m } from './camera.mjs';
 import { sleep, waitFor } from './person.mjs';
 
-/** "react-native" -> "React native" (src/lib/tags.ts formatTag). */
-export const formatTag = (t) => {
-  const s = t.replace(/-/g, ' ');
-  return s.charAt(0).toUpperCase() + s.slice(1);
-};
+/** "product-design" -> "Product design", as the app writes it (src/lib/tags.test.ts says how). */
+export { formatTag };
 
 export const tab = (p, name) => p.page.getByRole('tab', { name: new RegExp(`^${name}`) }).filter({ visible: true });
 
 /** True when the Inbox tab carries its dot ("Inbox, new"). */
 export async function inboxDot(p) {
   return (await p.page.getByRole('tab', { name: 'Inbox, new', exact: true }).filter({ visible: true }).count()) > 0;
+}
+
+/** "I'm 18 or older", on whichever screen asks for it; nothing where it is ticked already or not asked. */
+export async function tickAdult(p) {
+  const box = p.role('checkbox', "I'm 18 or older");
+  if ((await box.count()) > 0 && !(await box.first().isChecked())) await p.tap(box, "I'm 18 or older");
+}
+
+/** From the ways in (Sign in, or the page of a scanned code) to a new account with an email. Ends on the name step. */
+export async function createAccount(p) {
+  await tickAdult(p);
+  await p.tap(p.button('Continue with email'), 'Continue with email');
+  if (!(await waitFor(async () => (await p.seen('Create your account')) || (await p.seen('Sign in with email'))))) {
+    throw new Error(`Continue with email: at ${p.path()}`);
+  }
+  // Someone who just scanned a code is asked to make an account first.
+  if (await p.seen('Sign in with email')) await p.tap(p.button('New here? Create an account'), 'Create an account');
+  await p.waitSeen('Create your account');
+  await p.fill('Email', p.email);
+  await p.fill('Password', p.password);
+  await p.tap(p.button('Create account'), 'Create account');
+  if (!(await waitFor(async () => p.path() === '/name', { timeout: 30000 }))) {
+    throw new Error(`after Create account: expected /name, at ${p.path()}`);
+  }
 }
 
 /**
@@ -26,28 +48,22 @@ export async function inboxDot(p) {
 export async function signUpAndOnboard(p, { sentence, want = [], drop = [] }, R, { keepTour = false } = {}) {
   await p.goto('/', { ready: () => p.seen('Continue with email') });
   await R.shot(p.page, `${p.label}-sign-in`);
-  await p.tap(p.button('Continue with email'), 'Continue with email');
-  await p.waitSeen('Sign in with email');
-  await p.tap(p.button('New here? Create an account'), 'Create an account');
-  await p.waitSeen('Create your account');
-  await p.fill('Email', p.email);
-  await p.fill('Password', p.password);
-  await p.tap(p.button('Create account'), 'Create account');
+  await createAccount(p);
   return onboard(p, { sentence, want, drop }, R, { keepTour });
 }
 
 /**
- * The guided tour (fixes F17): wait for its card, press "Skip tour", wait until it is gone.
- * Returns the step it showed ("1 of 6 Your code"), or null when no tour came before the
- * timeout or before the person left the tab roots (a kept code link goes on to /c/<token>).
+ * The guided tour: wait for its card, press "Skip tour" ("Got it" on a part of one step, "Done" on
+ * the last one), wait until it is gone. Returns the step it showed ("1 of 2 Your code"), or null when no tour came
+ * before the timeout or before the person left the tab roots (a kept code goes on to /c/<token>).
  */
 export async function skipTour(p, { timeout = 10000 } = {}) {
   const onTabRoot = () => ['/meet', '/network', '/inbox'].includes(p.path());
   let shown = null;
   await waitFor(async () => !onTabRoot() || Boolean((shown = await p.tourStep())), { timeout });
   if (!shown || !onTabRoot()) return shown;
-  await p.page.locator('[data-testid="tour-card"]').getByRole('button', { name: 'Skip tour', exact: true }).click();
-  if (!(await waitFor(async () => !(await p.tourStep()), { timeout: 5000 }))) throw new Error('the tour did not close after Skip tour');
+  await p.page.locator('[data-testid="tour-card"]').getByRole('button', { name: /^(Skip tour|Got it|Done)$/ }).click();
+  if (!(await waitFor(async () => !(await p.tourStep()), { timeout: 5000 }))) throw new Error('the tour did not close');
   // The profile cache reaches storage at most 1 s later; a reload before that shows onboarding.
   await sleep(1500);
   return shown;
@@ -66,22 +82,29 @@ export async function tourDoneAt(p) {
 }
 
 /**
- * The three onboarding steps, from the name step. Ends on Meet, where the guided tour starts:
- * it is skipped here (p.firstTour keeps the step it showed first). A kept code link ends on
- * /c/<token> instead, with no tour yet: call skipTour once the person reaches Meet.
+ * From the name step to the end. Ends on Meet, where the guided tour starts: it is skipped here
+ * (p.firstTour keeps the step it showed first). A kept code link goes to /c/<token> right after the
+ * name: then this returns null, and the sentence and the tags come once they have met (about()).
  */
 export async function onboard(p, { sentence, want = [], drop = [] }, R, { keepTour = false } = {}) {
-  if (!(await waitFor(async () => p.path() === '/name', { timeout: 30000 }))) {
-    throw new Error(`after Create account: expected /name, at ${p.path()}`);
-  }
   await p.waitSeen('What should people call you?');
   await p.fill('First name', p.name);
   await p.tap(p.button('Continue'), 'Continue');
-  if (!(await waitFor(async () => p.path() === '/sentence'))) throw new Error(`expected /sentence, at ${p.path()}`);
+  if (!(await waitFor(async () => p.path() === '/sentence' || p.path().startsWith('/c/'), { timeout: 30000 }))) {
+    throw new Error(`after the name: expected /sentence or /c/, at ${p.path()}`);
+  }
+  if (p.path() !== '/sentence') return null;
+  const have = await about(p, { sentence, want, drop }, R, { end: '/meet' });
+  if (!keepTour) p.firstTour = await skipTour(p);
+  return have;
+}
+
+/** "What can people come to you for?" and the tags, from /sentence to `end`. Returns the tags' labels. */
+export async function about(p, { sentence, want = [], drop = [] }, R, { end }) {
   await p.fill('What can people come to you for', sentence);
   await p.tap(p.button('Continue'), 'Continue');
   if (!(await waitFor(async () => p.path() === '/tags'))) throw new Error(`expected /tags, at ${p.path()}`);
-  // Tags show at once from the local draft (AI is off in this environment).
+  // Tags show at once from the local draft (AI is off until the person says yes).
   const chips = () => p.page.getByRole('button', { name: /^Remove / }).filter({ visible: true }).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label').slice(7)));
   await waitFor(async () => (await chips()).length > 0, { timeout: 10000 });
   await sleep(800);
@@ -104,19 +127,29 @@ export async function onboard(p, { sentence, want = [], drop = [] }, R, { keepTo
   have = await chips();
   await R.shot(p.page, `${p.label}-onboarding-tags`);
   await p.tap(p.button('Looks right'), 'Looks right');
-  // A code link kept from before sign-up sends the person on to /c/<token> (its confirm).
-  if (!(await waitFor(async () => p.path() === '/meet' || p.path().startsWith('/c/'), { timeout: 30000 }))) {
-    throw new Error(`after Looks right: expected /meet, at ${p.path()}`);
+  if (!(await waitFor(async () => p.path() === end, { timeout: 30000 }))) {
+    throw new Error(`after Looks right: expected ${end}, at ${p.path()}`);
   }
-  if (!keepTour) p.firstTour = p.path() === '/meet' ? await skipTour(p) : null;
   return have;
+}
+
+/**
+ * The email form, on "Sign in with email". On a phone that nobody signed in on yet it opens on
+ * "Create your account".
+ */
+export async function emailSignInForm(p) {
+  if (!(await waitFor(async () => (await p.seen('Create your account')) || (await p.seen('Sign in with email'))))) {
+    throw new Error(`no email form: at ${p.path()}`);
+  }
+  if (await p.seen('Create your account')) await p.tap(p.button('Have an account? Sign in'), 'Have an account? Sign in');
+  await p.waitSeen('Sign in with email');
 }
 
 /** Sign in through the email screen (a returning person). */
 export async function signIn(p) {
   await p.goto('/', { ready: () => p.seen('Continue with email') });
   await p.tap(p.button('Continue with email'), 'Continue with email');
-  await p.waitSeen('Sign in with email');
+  await emailSignInForm(p);
   await p.fill('Email', p.email);
   await p.fill('Password', p.password);
   await p.tap(p.button('Sign in'), 'Sign in');
@@ -163,7 +196,8 @@ export async function videoOn(p) {
 
 /**
  * The scanner opens Scan (from wherever they are: Meet tab, then Scan) and points the fake
- * camera at the owner's live code. Returns { link, ms (camera on -> popup), taps }.
+ * camera at the owner's live code. The scanner stays open with a card that says who it was
+ * (p.closePopups() leaves it). Returns { link, ms (camera on -> card), taps }.
  */
 export async function scanCode(scanner, owner, camFile, { expect = 'connected', measure = false } = {}) {
   const code = await readLiveCode(owner);

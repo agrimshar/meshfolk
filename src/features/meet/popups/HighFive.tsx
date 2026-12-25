@@ -7,24 +7,33 @@ import { Figure } from '@/components';
 import { useReducedMotion } from '@/lib/accessibility';
 import { useTheme } from '@/theme';
 
-/** Connected.html: the highfive scene is 180px tall. */
+/** Connected.html: the highfive scene is 180px tall there. */
 const HEIGHT = 180;
 /** Where the two hands meet, as a share of the drawing's width (highfive.svg). */
 const HANDS_AT = 0.47;
 
 /**
- * The `highfive` scene on Connected (17, 55). Design README, Motion: "the two monsters of
- * highfive slide in from each side over 480ms with a spring". Fix F12: the scene also drops in
- * from 24px above and fades in, `delay` ms after the card starts to open (80). The scene is one
- * drawing, so it is shown twice, each copy clipped to one side of where the hands meet, and
- * each side springs in from its edge of the box. With Reduce Motion the scene stands still (the
+ * The `highfive` scene on the page of a scanned code (ConnectLinkScreen). Design README,
+ * Motion: "the two monsters of highfive slide in from each side over 480ms with a spring". Fix
+ * F12: the scene also drops in from 24px above and fades in, `delay` ms after the card starts to
+ * open (80). The scene is one drawing, so it is shown twice, each copy clipped to one side of
+ * where the hands meet, and each side springs in from its edge of the box. With Reduce Motion the scene stands still (the
  * popup itself fades in). Decorative, like every Figure.
  */
-export function HighFive({ style, delay = 0 }: { style?: StyleProp<ViewStyle>; delay?: number }) {
+export function HighFive({
+  height = HEIGHT,
+  delay = 0,
+  style,
+}: {
+  /** @default 180 */
+  height?: number;
+  delay?: number;
+  style?: StyleProp<ViewStyle>;
+}) {
   const theme = useTheme();
   const reduceMotion = useReducedMotion();
   const scene = monsterScenes.highfive;
-  const width = Math.round((HEIGHT * scene.width) / scene.height);
+  const width = Math.round((height * scene.width) / scene.height);
   const split = Math.round(width * HANDS_AT);
   const lift = theme.space[6];
 
@@ -53,13 +62,13 @@ export function HighFive({ style, delay = 0 }: { style?: StyleProp<ViewStyle>; d
       accessible={false}
       importantForAccessibility="no-hide-descendants"
       aria-hidden
-      style={[{ width, height: HEIGHT, flexDirection: 'row', overflow: 'hidden', alignSelf: 'center' }, style, dropStyle]}
+      style={[{ width, height, flexDirection: 'row', overflow: 'hidden', alignSelf: 'center' }, style, dropStyle]}
     >
-      <Animated.View style={[{ width: split, height: HEIGHT, overflow: 'hidden' }, leftStyle]}>
-        <Figure scene="highfive" height={HEIGHT} />
+      <Animated.View style={[{ width: split, height, overflow: 'hidden' }, leftStyle]}>
+        <Figure scene="highfive" height={height} />
       </Animated.View>
-      <Animated.View style={[{ width: width - split, height: HEIGHT, overflow: 'hidden' }, rightStyle]}>
-        <Figure scene="highfive" height={HEIGHT} style={{ marginLeft: -split }} />
+      <Animated.View style={[{ width: width - split, height, overflow: 'hidden' }, rightStyle]}>
+        <Figure scene="highfive" height={height} style={{ marginLeft: -split }} />
       </Animated.View>
     </Animated.View>
   );

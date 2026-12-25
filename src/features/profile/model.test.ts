@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { EMPTY_DRAFT, draftTags, nameReady, sentenceReady, tagsReady } from '../onboarding/model';
+import { EMPTY_DRAFT, draftTags, sentenceReady, tagsReady } from '../onboarding/model';
 import {
   blockCopy,
   directChatsWith,
@@ -13,29 +13,23 @@ import {
 } from '../safety/model';
 
 import {
-  appearanceSegments,
+  MAX_FIRST_NAME,
   capTagInput,
   checkNewTag,
   editableTags,
-  introducedVM,
   mergeTagEdit,
-  monsterLabel,
-  personVM,
-  profileCopy,
+  nameProblem,
+  nameProblemCopy,
   sentenceCard,
   sentenceCounter,
   suggestionList,
 } from './model';
 
-const NOW = new Date('2026-12-05T15:00:00Z');
-
 describe('Your profile', () => {
-  it('labels tags and monsters as the frames do (14, 43)', () => {
+  it('labels tags as the frame does (14)', () => {
     expect(editableTags(['data-engineering'])).toEqual([
       { tag: 'data-engineering', label: 'Data engineering', removeLabel: 'Remove Data engineering' },
     ]);
-    expect(monsterLabel(0)).toBe('Monster 1');
-    expect(monsterLabel(7)).toBe('Monster 8');
   });
   it('counts the sentence (frame 45)', () => {
     expect(sentenceCounter('Help with data pipelines, and honest feedback on hackathon projects.')).toBe('68 / 120');
@@ -67,63 +61,41 @@ describe('Your profile', () => {
   });
 });
 
-describe('profiles of others', () => {
-  it('builds the Connection profile (frame 11)', () => {
-    const vm = personVM(
-      { first_name: 'Sam', avatar: 1, tags: ['product-design', 'branding', 'figma'], connected_at: '2026-11-12T18:00:00Z', bio: null },
-      ['product-design', 'branding'],
-      NOW,
-    );
-    expect(vm.metLine).toBe('Met in person, Nov 12');
-    expect(vm.tags.map((t) => [t.label, t.tone])).toEqual([
-      ['Product design', 'match'],
-      ['Branding', 'match'],
-      ['Figma', 'outline'],
-    ]);
-    expect(vm.note).toEqual({ title: 'Sam can introduce you', sub: 'Say what you need. Sam picks the right person.' });
-    expect(vm.askLabel).toBe('Ask Sam for help');
-    expect(vm.bioLabel).toBe('Come to Sam for');
-    // No can_introduce yet (the network placeholder): the card shows.
-    expect(vm.canIntroduce).toBe(true);
-  });
-  it('hides the intro card and Ask when Sam cannot introduce me (F19, F20)', () => {
-    const base = { first_name: 'Sam', avatar: 1, tags: [], connected_at: '2026-11-12T18:00:00Z', bio: null };
-    expect(personVM({ ...base, can_introduce: false }, [], NOW).canIntroduce).toBe(false);
-    expect(personVM({ ...base, can_introduce: true }, [], NOW).canIntroduce).toBe(true);
-  });
-  it('names a person once per sentence on the Connection profile (F19)', () => {
-    const vm = personVM({ first_name: 'Sam', avatar: 1, tags: [], connected_at: '2026-11-12T18:00:00Z' }, [], NOW);
-    for (const line of [vm.note.title, vm.note.sub, vm.askLabel]) {
-      for (const sentence of line.split(/(?<=\.)\s+/)) expect(sentence.split('Sam').length - 1).toBeLessThanOrEqual(1);
+// The database has the same rule and the same examples: private.name_ok(), tests/backend/people-safety.test.ts.
+describe('a first name', () => {
+  it('may be a name from anywhere', () => {
+    for (const name of [
+      'Kike', 'Dick', 'Fanny', 'Jong-gook', 'Goo Hara', 'Phuc', 'Niger', 'Cockburn', "D'Angelo", 'D’Angelo', 'D´Angelo', 'J.R.', 'St. John', 'Mary-Ann', 'Will', 'Essex', 'Stafford',
+      'Juan Carlos de la Cruz', 'Zoë', 'Zoë'.normalize('NFD'), 'Nguyễn', 'İbrahim', 'Åsa', 'Иван', 'محمد', 'عبد الله', 'علی\u200cرضا', 'विकास', 'श्रेया', '志明', '민국', 'ジャン・ポール', 'ג׳ורג׳',
+      'בן־ציון', 'བསྟན་འཛིན་', 'สมชาย', 'ณัฐวุฒิ', 'ខេម', 'თამარ', 'Gal·la', 'X', 'x'.repeat(MAX_FIRST_NAME), ' Priya ', '\u202eSam\u200b', 'Ａｎｎａ',
+    ]) {
+      expect(nameProblem(name), name).toBeNull();
     }
   });
-  it('builds the Introduced contact screen (frame 27)', () => {
-    const vm = introducedVM(
-      { first_name: 'Agrim', avatar: 0, tags: ['startups', 'python'], introduced_by_name: 'Sam', intro_conversation_id: 'c1' },
-      ['startups'],
-    );
-    expect(vm.introducedLine).toBe('Introduced by Sam');
-    expect(vm.note.title).toBe('Not connected yet');
-    expect(vm.openChatLabel).toBe('Open group chat');
-    expect(introducedVM({ first_name: 'A', avatar: 0, tags: [], introduced_by_name: null, intro_conversation_id: null }, []))
-      .toMatchObject({ introducedLine: null, openChatLabel: null });
+  it('is not empty, not a number, a sign or a picture, not a sentence, and not our name', () => {
+    for (const none of ['', '  ', '\u200b', '\u202e\u2066 ']) expect(nameProblem(none)).toBe(nameProblemCopy.missing);
+    for (const name of ['Call me 555 0133', '+4915112345', '@evil', 'ig: hotgirl', 'a/b', 'Sam1', 'Sam²', 'Sam٣', 'Sam५', 'สม๕', 'Sam 😀', 'C#', '...', '-', 'Sam!']) {
+      expect(nameProblem(name), name).toBe(nameProblemCopy.signs);
+    }
+    expect(nameProblem('one two three four five six')).toBe(nameProblemCopy.words);
+    for (const name of ['Meshfolk Support', 'meshfolk', 'TheMeshfolkTeam', 'Mesh.folk', 'mesh folk', 'Admin', 'Official Sam', 'ＳＴＡＦＦ']) {
+      expect(nameProblem(name), name).toBe(nameProblemCopy.notYours);
+    }
   });
 });
 
 describe('safety words (frames 38 to 40)', () => {
   it('puts the name in every line', () => {
     expect(profileMenuCopy('Sam').block.sub).toBe("Sam leaves your network and can't reach you.");
-    expect(reportCopy('Sam').alsoBlock).toBe('Also block Sam');
+    expect(reportCopy('Sam').alsoBlock).toBe('Block Sam as well');
     expect(blockCopy('Sam').body).toBe(
-      "Sam leaves your network, can't message you or ask you for introductions, and won't see you in search. Sam isn't told. You can unblock from Your profile.",
+      "Sam leaves your network, can't message you or ask you for help, and won't see you in search. Sam isn't told. You can unblock in Settings.",
     );
   });
 });
 
 describe('onboarding draft', () => {
-  it('needs a name, a sentence and one tag', () => {
-    expect(nameReady('  ')).toBe(false);
-    expect(nameReady('Priya')).toBe(true);
+  it('needs a sentence and one tag', () => {
     expect(sentenceReady('')).toBe(false);
     expect(tagsReady([])).toBe(false);
     expect(tagsReady(['fundraising'])).toBe(true);
@@ -151,11 +123,11 @@ describe('Send report with Also block: one report per open popup (reportSteps)',
     expect(reportSteps({ reported: true, alsoBlock: false })).toEqual({ report: false, block: false });
   });
   it('says the report went through when only the block failed', () => {
-    expect(reportErrorLine('block', 'Too many blocks today. Try again later.')).toBe(
-      'Report sent. Too many blocks today. Try again later.',
+    expect(reportErrorLine('block', 'Too many blocks today. Try again tomorrow.')).toBe(
+      'Report sent. Too many blocks today. Try again tomorrow.',
     );
-    expect(reportErrorLine('report', "You've sent a lot of reports this hour. Try again later.")).toBe(
-      "You've sent a lot of reports this hour. Try again later.",
+    expect(reportErrorLine('report', "You've sent a lot of reports this hour. Try again in an hour.")).toBe(
+      "You've sent a lot of reports this hour. Try again in an hour.",
     );
   });
 });
@@ -196,16 +168,5 @@ describe('after a block the person leaves every cached list', () => {
     ];
     expect(directChatsWith(chats, 's')).toEqual(['d1']);
     expect(directChatsWith(undefined, 's')).toEqual([]);
-  });
-});
-
-describe('appearanceSegments', () => {
-  it('offers Light, Dark and System in that order, under "Appearance"', () => {
-    expect(appearanceSegments.map((s) => [s.key, s.label])).toEqual([
-      ['light', 'Light'],
-      ['dark', 'Dark'],
-      ['system', 'System'],
-    ]);
-    expect(profileCopy.appearance).toBe('Appearance');
   });
 });

@@ -1,6 +1,7 @@
 // One person in one browser context at 390 by 844: navigation that survives a busy dev
 // server, taps that are counted, waits on visible text, and their own Supabase session for
 // the few direct calls the UI cannot make.
+import { onPageError } from './engines.mjs';
 
 const VIEWPORT = { width: 390, height: 844 };
 
@@ -33,6 +34,8 @@ export class Person {
    * @param {boolean} [o.camera] grant camera permission (the browser has a fake camera only)
    * @param {boolean} [o.dark]
    * @param {boolean} [o.record] keep every data response and Realtime frame this context receives
+   * @param {{ width: number, height: number }} [o.viewport]
+   * @param {number} [o.scale] device pixels per CSS pixel (2)
    * @param {string} [o.label]
    */
   constructor(o) {
@@ -45,8 +48,8 @@ export class Person {
 
   async open(storageState) {
     this.ctx = await this.browser.newContext({
-      viewport: VIEWPORT,
-      deviceScaleFactor: 2,
+      viewport: this.viewport ?? VIEWPORT,
+      deviceScaleFactor: this.scale ?? 2,
       colorScheme: this.dark ? 'dark' : 'light',
       permissions: this.camera ? ['camera'] : [],
       ...(storageState ? { storageState } : {}),
@@ -61,7 +64,7 @@ export class Person {
     page.on('console', (m) => {
       if (m.type() === 'error') this.logs.push(`[${this.label}] console.error: ${m.text().slice(0, 400)}`);
     });
-    page.on('pageerror', (e) => this.logs.push(`[${this.label}] pageerror: ${e.message.slice(0, 400)}`));
+    onPageError(page, (message) => this.logs.push(`[${this.label}] pageerror: ${message.slice(0, 400)}`));
     if (!this.record) return;
     page.on('response', async (res) => {
       const type = res.headers()['content-type'] ?? '';
@@ -186,14 +189,17 @@ export class Person {
     await field.fill(value);
   }
 
-  /** Close every visible popup with its Close button (not counted). */
+  /** Close every visible popup with its Close button, and Scan, which stays open after a code (not counted). */
   async closePopups() {
     for (let i = 0; i < 3; i++) {
       const close = this.page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).filter({ visible: true });
-      if ((await close.count()) === 0) return;
+      if ((await close.count()) === 0) break;
       await close.first().click().catch(() => {});
       await sleep(400);
     }
+    if (this.path() !== '/meet/scan') return;
+    await this.button('Close camera').first().click().catch(() => {});
+    await waitFor(() => this.path() !== '/meet/scan', { timeout: 5000 });
   }
 
   async dialogs() {

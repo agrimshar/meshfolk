@@ -6,24 +6,20 @@ import { useTheme } from '@/theme';
 import type { ChatModel } from '../hooks';
 
 /**
- * People in this chat (fixes handoff F14; not drawn). Opens from the group chat header and
- * from "View Agrim's profile" in the group chat menu.
+ * People in this chat (fixes handoff F14; not drawn). Opens from the group chat's header and menu.
  *
  * Serif title "People in this chat", then one PersonRow per other member still in the chat,
  * 12px below the title, in the header's order (the introduced person first, the introducer
  * last): <Avatar> (weakTie when introduced, as in All people), the first name, and "Met in
- * person" or "Introduced by Sam" (no line when we are not connected, or the introducer
- * deleted their account). Label "Priya. Introduced by Sam". A row opens that person's
- * profile: a met contact's Connection profile, an introduced contact's screen (name, face
- * and tags, no sentence). A row with nowhere to go is not a button. The popup closes before
- * the profile opens. Close (top right), a scrim tap, Escape and Android back close it; there
- * is no other button.
+ * person", "Introduced by Sam", "Not connected" or "Blocked". Label "Priya. Introduced by
+ * Sam". A row opens that person's profile, or, when there is none to open, what I can do about
+ * them (PersonInChatPopup). Close (top right), a scrim tap, Escape and Android back close it.
  */
 export type PeopleInChatPopupProps = {
   visible: boolean;
   title: string;
   people: ChatModel['people'];
-  onOpen: ChatModel['openPerson'];
+  onOpen: ChatModel['pressPerson'];
   onClose: () => void;
 };
 
@@ -38,9 +34,9 @@ export function PeopleInChatPopup({ visible, title, people, onOpen, onClose }: P
             first={i === 0}
             leading={<Avatar face={p.face} weakTie={p.weakTie} />}
             title={p.firstName}
-            subtitle={p.subtitle ?? undefined}
+            subtitle={p.subtitle}
             accessibilityLabel={p.accessibilityLabel}
-            onPress={p.href ? () => onOpen(p.href!) : undefined}
+            onPress={() => onOpen(p)}
           />
         ))}
       </View>

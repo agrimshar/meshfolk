@@ -36,7 +36,7 @@ describe('rate limits, per person per rolling hour', () => {
 
   // Security review p2b: block then unblock showed whether someone is among a contact's
   // matches (the second hop count drops by one), for any id, as often as one liked.
-  it('10 block calls per rolling 24 hours, then rate_limited; unknown ids count; unblocking gives none back', async () => {
+  it('10 blocks of people I have no tie to per rolling 24 hours, then rate_limited; unknown ids count; unblocking gives none back', async () => {
     const agrim = await createUser('Agrim');
     const sam = await createUser('Sam');
     const priya = await createUser('Priya', { tags: ['fundraising'] });
@@ -124,9 +124,9 @@ describe('size limits', () => {
     expect(profile.tags).toEqual(['angel-investing', 'c++', 'node.js']);
   });
 
-  it('avatar: 0 to 7', async () => {
-    await agrim.api.updateProfile({ avatar: 7 });
-    await expectApiError(agrim.api.updateProfile({ avatar: 8 }), 'invalid_input');
+  it('avatar: a look, 0 to 79 (a monster and what it wears: wears.test.ts has the two apart)', async () => {
+    await agrim.api.updateProfile({ avatar: 79 });
+    await expectApiError(agrim.api.updateProfile({ avatar: 80 }), 'invalid_input');
     await expectApiError(agrim.api.updateProfile({ avatar: -1 }), 'invalid_input');
   });
 

@@ -1,274 +1,97 @@
-// Bump on Meet (bump handoff): the state machine behind the pill (BumpPill) and the impact layer
-// (BumpImpact). One useBump() lives in MeetScreen.
-//
-// Stages: idle, armed (listening for up to 10 s), finding (the impact happened; asking the
-// server, up to 3 s), miss ("No match this time"), limited ("Too many bumps").
-//
-// What a person feels, and nothing else: light (armed), heavy (the impact, from this phone's
-// own sensor, before any network call), then the celebration of showConnected(), or one light
-// tap at a miss. The sensor is never on while a haptic plays: it starts 200 ms after the
-// arming tap and stops before the impact thump. The detector runs on plain variables inside the
-// listener; React state changes only with the stage. Every animation runs on shared values.
+// Bump on Meet: joins bumpMachine.ts (what happens when) to this phone, the server and the app. One
+// useBump() lives in MeetScreen. The sensor listener runs on plain variables; React state changes
+// only with the stage, and every animation runs on shared values (BumpImpact).
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { AccessibilityInfo, AppState } from 'react-native';
+import { AppState } from 'react-native';
 
+import { signScenes } from '@/components/signScenes';
 import { useSession } from '@/features/auth/session';
 import { useReducedMotion } from '@/lib/accessibility';
-import type { BumpResult } from '@/lib/api.types';
 import { api } from '@/lib/backend';
 import { errorCode } from '@/lib/errors';
 import { appEvents } from '@/lib/events';
 import { haptics } from '@/lib/haptics';
 
-import {
-  Accelerometer,
-  ARM_MS,
-  BUMP_SIM,
-  bumpAvailable,
-  bumpCopy,
-  bumpErrorStage,
-  bumpMatch,
-  createDetector,
-  DEBOUNCE_MS,
-  FIND_MS,
-  LISTEN_DELAY_MS,
-  POLL_MS,
-  SAMPLE_MS,
-  T,
-} from './bump';
+import { Accelerometer, BUMP_SIM, bumpAvailable, bumpCopy, createDetector, SAMPLE_MS, T } from './bump';
 import { useBumpImpact, type BumpImpactController } from './BumpImpact';
-import { connectedStore, showRedeemResult } from './connected';
-
-export type BumpStage = 'idle' | 'armed' | 'finding' | 'miss' | 'limited';
+import { createBumpMachine, type BumpSign, type BumpStage } from './bumpMachine';
+import { unlockChime } from './chime';
+import { showRedeemResult } from './connected';
 
 export type BumpModel = {
   /** False on the web, without a sensor or a threshold, or with the kill switch: show nothing. */
   available: boolean;
   stage: BumpStage;
-  copy: typeof bumpCopy;
-  /** A tap on the pill: arms it; while armed, cancels (no haptic). Nothing while finding. */
+  label: string;
+  /** The longest `label` there is. */
+  widestLabel: string;
+  spokenLabel: string;
+  /** What to do while it is armed, what it does after the jolt, or why nothing came of it; null at rest. */
+  line: string | null;
+  /** Arms it; while armed, puts it down again. Nothing while it looks for someone. */
   press: () => void;
-  /** "Try again" on the miss line: arms in one tap. */
-  tryAgain: () => void;
-  /** "Scan" on the miss or limited line: clears the line and opens the scanner. */
-  scan: () => void;
-  /** Development only (EXPO_PUBLIC_BUMP_SIM=1): a long press on the armed pill fires as a bump. */
-  simFire: (() => void) | undefined;
+  /** Scan was pressed: the line goes. */
+  clear: () => void;
+  /** Development only (BUMP_SIM): a long press on the armed button is the jolt. */
+  simulate: (() => void) | undefined;
+  /** "Same on both phones?", or null. */
+  sign: {
+    title: string;
+    scene: number;
+    number: number;
+    spoken: string;
+    same: { label: string; onPress: () => void; pending: boolean };
+    different: { label: string; onPress: () => void };
+    /** Under the picture: what to do, then what we wait for. */
+    note: string;
+  } | null;
   impact: BumpImpactController;
   /** My monster, for the finding disc. */
   myFace: number;
   reduceMotion: boolean;
 };
 
-type Machine = ReturnType<typeof createBumpMachine>;
-
-function createBumpMachine(io: { setStage: (stage: BumpStage) => void; impact: BumpImpactController }) {
-  let stage: BumpStage = 'idle';
-  let reduced = false;
-  let focused = false;
-  let foreground = AppState.currentState === 'active';
-  let sensor: { remove: () => void } | null = null;
-  let timers: ReturnType<typeof setTimeout>[] = [];
-  let listeners: (() => void)[] = [];
-  /** Watches the Connected popup from the impact on; outlives a miss (a late match still clears the line). */
-  let popupWatch: (() => void) | null = null;
-  let lastFireAt = -Infinity;
-  /** One number per attempt: a reply for an older attempt is dropped. */
-  let attempt = 0;
-
-  const away = () => !focused || !foreground;
-
-  function go(next: BumpStage) {
-    if (stage === next) return;
-    stage = next;
-    io.setStage(next);
-    if (next === 'armed') AccessibilityInfo.announceForAccessibility(bumpCopy.announceArmed);
-    else if (next === 'miss') AccessibilityInfo.announceForAccessibility(bumpCopy.announceMiss);
-  }
-
-  function later(ms: number, run: () => void) {
-    timers.push(setTimeout(run, ms));
-  }
-
-  function stopListening() {
-    sensor?.remove();
-    sensor = null;
-  }
-
-  /** Sensor, timers and event listeners off. The popup watch stays. */
-  function clearAll() {
-    stopListening();
-    timers.forEach(clearTimeout);
-    timers = [];
-    listeners.forEach((off) => off());
-    listeners = [];
-  }
-
-  function unwatchPopup() {
-    popupWatch?.();
-    popupWatch = null;
-  }
-
-  function listen() {
-    if (stage !== 'armed' || !Accelerometer || !T) return;
-    const detect = createDetector(T);
-    Accelerometer.setUpdateInterval(SAMPLE_MS);
-    sensor = Accelerometer.addListener(({ x, y, z }) => {
-      if (detect(x, y, z)) fire();
-    });
-  }
-
-  function arm() {
-    if (away()) return;
-    attempt += 1;
-    clearAll();
-    unwatchPopup();
-    haptics.light();
-    go('armed');
-    later(LISTEN_DELAY_MS, listen);
-    later(ARM_MS, () => {
-      if (stage !== 'armed') return;
-      clearAll();
-      go('idle');
-    });
-  }
-
-  /** The impact. Haptic first, network last: nothing here waits for the server. */
-  function fire() {
-    if (stage !== 'armed') return;
-    const now = Date.now();
-    if (now - lastFireAt < DEBOUNCE_MS) return;
-    lastFireAt = now;
-    stopListening();
-    haptics.heavy();
-    io.impact.start(reduced);
-    clearAll();
-    go('finding');
-    const mine = attempt;
-    later(FIND_MS, () => end(mine, 'miss'));
-    // The Connected popup opened by the realtime path (the other phone's match reached me first).
-    popupWatch = connectedStore.subscribe(() => {
-      if (mine !== attempt || !connectedStore.get()) return;
-      if (stage === 'finding') io.impact.snap();
-      if (stage === 'finding' || stage === 'miss') {
-        clearAll();
-        unwatchPopup();
-        go('idle');
-      }
-    });
-    api.bumpConnect().then(
-      (result) => reply(mine, result, true),
-      (error: unknown) => end(mine, bumpErrorStage(errorCode(error))),
-    );
-  }
-
-  function reply(mine: number, result: BumpResult, first: boolean) {
-    if (mine !== attempt) return;
-    const match = bumpMatch(result);
-    if (!match) {
-      if (first && stage === 'finding') waitForMatch(mine);
-      return;
-    }
-    // A match after the miss line (a slow reply) is still a connection: show it.
-    if (stage !== 'finding' && stage !== 'miss') return;
-    const wasFinding = stage === 'finding';
-    clearAll();
-    unwatchPopup();
-    showRedeemResult(match, 'bump');
-    if (wasFinding) io.impact.snap();
-    go('idle');
-  }
-
-  /** `waiting`: ask again on the poll schedule, and at once when a notification arrives. */
-  function waitForMatch(mine: number) {
-    const ask = () => {
-      if (mine !== attempt || stage !== 'finding') return;
-      api.bumpStatus().then(
-        (result) => reply(mine, result, false),
-        () => undefined, // the next poll, or the 3 s miss, decides
-      );
-    };
-    POLL_MS.forEach((ms) => later(ms, ask));
-    listeners.push(
-      appEvents.connected.on((event) => {
-        if (event.source === 'notification') ask();
-      }),
-    );
-  }
-
-  function end(mine: number, kind: 'miss' | 'limited') {
-    if (mine !== attempt || stage !== 'finding') return;
-    clearAll();
-    if (away()) {
-      // Not on Meet any more: no buzz and no line on return.
-      io.impact.reset();
-      go('idle');
-      return;
-    }
-    haptics.light();
-    io.impact.fade();
-    go(kind);
-  }
-
-  /** Meet left view, or the app left the foreground. */
-  function leave() {
-    if (stage === 'armed') {
-      clearAll();
-      go('idle');
-    } else if (stage === 'miss' || stage === 'limited') {
-      unwatchPopup();
-      go('idle');
-    }
-    // finding goes on: a match still opens the popup (shown when Meet is back); a miss ends silently.
-  }
-
-  return {
-    press() {
-      if (stage === 'finding') return;
-      if (stage === 'armed') {
-        clearAll();
-        go('idle');
-        return;
-      }
-      arm();
-    },
-    arm,
-    fire,
-    scan(openScan: () => void) {
-      attempt += 1;
-      clearAll();
-      unwatchPopup();
-      go('idle');
-      openScan();
-    },
-    setReduced(value: boolean) {
-      reduced = value;
-    },
-    setFocused(value: boolean) {
-      focused = value;
-      if (away()) leave();
-    },
-    setForeground(value: boolean) {
-      foreground = value;
-      if (away()) leave();
-    },
-    dispose() {
-      attempt += 1;
-      clearAll();
-      unwatchPopup();
-    },
-  };
+function listen(jolt: () => void): () => void {
+  if (!Accelerometer || !T) return () => undefined;
+  const detect = createDetector(T);
+  Accelerometer.setUpdateInterval(SAMPLE_MS);
+  const sensor = Accelerometer.addListener(({ x, y, z }) => {
+    if (detect(x, y, z)) jolt();
+  });
+  return () => sensor.remove();
 }
 
-/** Bump on Meet: see the header. `openScan` is useMeet().openScan. */
-export function useBump(options: { openScan: () => void }): BumpModel {
+const lines: Partial<Record<BumpStage, string>> = {
+  armed: bumpCopy.armedCaption,
+  finding: bumpCopy.finding,
+  miss: bumpCopy.miss,
+  unclear: bumpCopy.unclear,
+  late: bumpCopy.late,
+  limited: bumpCopy.limited,
+};
+
+export function useBump(): BumpModel {
   const [available, setAvailable] = useState(false);
-  const [stage, setStage] = useState<BumpStage>('idle');
+  const [{ stage, sign }, setState] = useState<{ stage: BumpStage; sign: BumpSign | null }>({ stage: 'idle', sign: null });
   const impact = useBumpImpact();
   const reduceMotion = useReducedMotion();
   const { profile } = useSession();
-  const [machine] = useState<Machine>(() => createBumpMachine({ setStage, impact }));
+  const [machine] = useState(() =>
+    createBumpMachine({
+      connect: () => api.bumpConnect(),
+      status: () => api.bumpStatus(),
+      confirm: (pairId, yes) => api.bumpConfirm(pairId, yes),
+      errorCode,
+      listen,
+      onNews: (run) => appEvents.connected.on((event) => event.source === 'notification' && run()),
+      buzz: (kind) => haptics[kind](),
+      play: (move) => impact[move](),
+      met: (result) => showRedeemResult(result, 'bump'),
+      now: () => Date.now(),
+      changed: (next, nextSign) => setState({ stage: next, sign: nextSign }),
+    }),
+  );
 
   useEffect(() => {
     let live = true;
@@ -280,15 +103,13 @@ export function useBump(options: { openScan: () => void }): BumpModel {
     };
   }, []);
 
-  useEffect(() => {
-    machine.setReduced(reduceMotion);
-  }, [machine, reduceMotion]);
+  useEffect(() => impact.setReduced(reduceMotion), [impact, reduceMotion]);
 
   useFocusEffect(
     useCallback(() => {
       if (!available) return undefined;
-      machine.setFocused(true);
-      return () => machine.setFocused(false);
+      machine.setOnScreen(true);
+      return () => machine.setOnScreen(false);
     }, [machine, available]),
   );
 
@@ -300,14 +121,31 @@ export function useBump(options: { openScan: () => void }): BumpModel {
 
   useEffect(() => () => machine.dispose(), [machine]);
 
+  const armed = stage === 'armed';
   return {
     available,
     stage,
-    copy: bumpCopy,
-    press: machine.press,
-    tryAgain: machine.arm,
-    scan: () => machine.scan(options.openScan),
-    simFire: __DEV__ && BUMP_SIM ? machine.fire : undefined,
+    label: armed ? bumpCopy.armed : bumpCopy.pill,
+    widestLabel: bumpCopy.armed,
+    spokenLabel: armed ? bumpCopy.armed : bumpCopy.pillLabel,
+    line: lines[stage] ?? null,
+    press: () => {
+      unlockChime();
+      machine.press();
+    },
+    clear: machine.clear,
+    simulate: BUMP_SIM ? machine.jolt : undefined,
+    sign: sign
+      ? {
+          title: bumpCopy.sign.title,
+          scene: sign.scene,
+          number: sign.number,
+          spoken: bumpCopy.sign.spoken(signScenes[sign.scene]?.name ?? '', sign.number),
+          same: { label: bumpCopy.sign.same, onPress: () => machine.answer(true), pending: stage === 'agreed' },
+          different: { label: bumpCopy.sign.different, onPress: () => machine.answer(false) },
+          note: stage === 'agreed' ? bumpCopy.sign.agreed : bumpCopy.sign.compare,
+        }
+      : null,
     impact,
     myFace: profile?.avatar ?? 0,
     reduceMotion,

@@ -17,10 +17,11 @@ function SuggestionChipSection() {
           <SuggestionChip label="Help moving apartments" onPress={noop} />
         </ChipRow>
       </Sample>
-      <Sample label="wrap: suggested asks in the Ask popup (fixes F23)">
+      <Sample label="suggested asks in the Ask popup (fixes F23); the last one has wrap={false}">
         <View style={{ gap: 8 }}>
-          <SuggestionChip wrap label="Someone who has raised a seed round from angels in Europe" onPress={noop} />
-          <SuggestionChip wrap label="Feedback on my pitch deck" onPress={noop} />
+          <SuggestionChip label="Someone who has raised a seed round from angels in Europe" onPress={noop} />
+          <SuggestionChip label="Feedback on my pitch deck" onPress={noop} />
+          <SuggestionChip wrap={false} label="Someone who has raised a seed round from angels in Europe" onPress={noop} />
         </View>
       </Sample>
     </View>

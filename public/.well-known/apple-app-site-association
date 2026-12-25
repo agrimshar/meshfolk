@@ -1,0 +1,10 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["REPLACE_WITH_APPLE_TEAM_ID.com.meshfolk.app"],
+        "components": [{ "/": "/c/*" }, { "/": "/chat/*" }, { "/": "/person/*" }, { "/": "/inbox" }]
+      }
+    ]
+  }
+}

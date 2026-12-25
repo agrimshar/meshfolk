@@ -1,18 +1,18 @@
-import { TabScrollView, Text } from '@/components';
+import { ListRow, TabScrollView } from '@/components';
 
 import { defineSection } from '../types';
 import { Frame } from '../ui';
 
-const people = ['Sam', 'Priya', 'Dev', 'Noor', 'Kai', 'Mae'];
+const noop = () => {};
+const people = ['Sam', 'Priya', 'Dev', 'Noor', 'Kai', 'Mae', 'Ana', 'Leo', 'Jia', 'Theo'];
 
 function TabScrollViewSection() {
   return (
-    <Frame height={320}>
+    // As tall as a small phone, so the bar's room is the size it has there.
+    <Frame height={420}>
       <TabScrollView>
-        {people.map((name, i) => (
-          <Text key={name} variant="body" style={{ paddingVertical: 24 }}>
-            {i + 1}. {name}
-          </Text>
+        {people.map((name) => (
+          <ListRow key={name} label={name} chevron onPress={noop} />
         ))}
       </TabScrollView>
     </Frame>

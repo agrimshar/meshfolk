@@ -22,7 +22,8 @@ export type WordmarkProps = {
  *
  * Light theme: ink pill, cream mark and letters, as on the card. Dark theme: the same two
  * colours swapped. The colours are the logo's own and stay in the SVG files, like the
- * monsters'. Left aligned at its natural width. Read as one header, "meshfolk".
+ * monsters'. Left aligned at its natural width. Read as a picture named "meshfolk": the title of the
+ * screen is its one heading.
  */
 export function Wordmark({ height = 56 }: WordmarkProps) {
   const theme = useTheme();
@@ -31,7 +32,7 @@ export function Wordmark({ height = 56 }: WordmarkProps) {
     <View
       style={{ alignSelf: 'flex-start' }}
       accessible
-      accessibilityRole="header"
+      accessibilityRole="image"
       accessibilityLabel="meshfolk"
     >
       <Art width={height * ASPECT} height={height} {...decorativeSvg} />

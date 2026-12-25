@@ -4,6 +4,7 @@ import { returnToStore } from '@/features/auth/returnTo';
 import { useSession } from '@/features/auth/session';
 import { isCodePath } from '@/lib/routes';
 import { useStore } from '@/lib/store';
+import { pageMetadata } from '@/shell/pageMeta';
 
 /**
  * `/`: send the person where the gate says they belong. Signed in and onboarded: Network, or
@@ -18,3 +19,5 @@ export default function Index() {
   if (status === 'needsOnboarding') return <Redirect href="/name" />;
   return <Redirect href={(returnTo ?? '/network') as Href} />;
 }
+
+export const generateMetadata = () => pageMetadata('/');

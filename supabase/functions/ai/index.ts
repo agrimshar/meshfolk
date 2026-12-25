@@ -1,5 +1,5 @@
 // Edge Function `ai`: tags_from_bio, tags_from_ask, draft_intro, draft_vouch, bio_from_speech
-// (fixes F5), suggest_asks (fixes F23).
+// (fixes F5). suggest_asks, from version 1, always answers "unavailable".
 // See core.ts for the rules. This file only does HTTP, the caller check and the tag list.
 //
 // Secrets (supabase/functions/.env locally, `supabase secrets set` when hosted):
@@ -10,22 +10,25 @@
 //
 // Responses:
 //   200 {"status":"ok","tags":[...]} | {"status":"ok","text":"..."}
-//       | {"status":"ok","bio":"...","tags":[...]} | {"status":"ok","asks":[...]} | {"status":"unavailable"}
+//       | {"status":"ok","bio":"...","tags":[...]} | {"status":"unavailable"}
 //   400 {"error":"invalid_input"}   401 {"error":"unauthenticated"}   405 {"error":"method_not_allowed"}
-// "unavailable" also when the caller is over 60 calls an hour, or has no profile row yet
-// (except tags_from_bio and bio_from_speech, used during onboarding): public.ai_allow_call decides, before any
-// model call. A body over LIMITS.body bytes is refused from its Content-Length, and a body
-// without one is read only up to the limit.
+// "unavailable" also when the caller has not said yes to AI (profiles.ai_enabled), or a limit is
+// reached. Before the profile exists, during onboarding, only tags_from_bio and bio_from_speech
+// work, and only with "p_consent": true in the body. draft_vouch sends words of the person who
+// asked, so they must have said yes too: "ask" must be their message exactly as get_inbox gave
+// it. public.ai_allow_call decides all of it, before any model call.
+// A body over LIMITS.body bytes is refused from its Content-Length, and a body without one is
+// read only up to the limit.
 // Nothing logs the ask, the sentence, the transcript, names, tags or model output (security
 // requirement 13).
 
-import { DEFAULT_BASE_URL, handle, LIMITS, parseRequest, TIMEOUT_MS } from './core.ts';
+import { consentGiven, DEFAULT_BASE_URL, handle, LIMITS, parseRequest, TIMEOUT_MS } from './core.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
 // The service role key is used only here, inside the Edge Function (security requirement 14),
-// to read the caller's two hop tag list, which the app itself may never receive, and to count
-// the caller's calls (public.ai_allow_call).
+// to read the caller's two hop tag list, which the app itself may never receive, and to ask
+// whether a call may go ahead (public.ai_allow_call).
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 
 const CORS = {
@@ -56,8 +59,11 @@ async function callerId(authorization: string | null): Promise<string | null> {
   }
 }
 
-/** public.ai_allow_call: counts the call and says whether it may go ahead. false on any failure. */
-async function allowCall(userId: string, action: string): Promise<boolean> {
+/**
+ * public.ai_allow_call: permission and limits. Counts the call if it may go ahead. false on any
+ * failure. `ask`: the ask of a draft_vouch as it came, to find who wrote it.
+ */
+async function allowCall(userId: string, action: string, consent: boolean, ask: unknown): Promise<boolean> {
   const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/ai_allow_call`, {
     method: 'POST',
     headers: {
@@ -65,7 +71,12 @@ async function allowCall(userId: string, action: string): Promise<boolean> {
       authorization: `Bearer ${SERVICE_ROLE_KEY}`,
       'content-type': 'application/json',
     },
-    body: JSON.stringify({ p_user: userId, p_action: action }),
+    body: JSON.stringify({
+      p_user: userId,
+      p_action: action,
+      p_consent: consent,
+      ...(action === 'draft_vouch' ? { p_ask: ask } : {}),
+    }),
   });
   if (!response.ok) return false;
   return (await response.json()) === true;
@@ -139,7 +150,7 @@ Deno.serve(async (req) => {
       fetch,
       timeoutMs: TIMEOUT_MS,
     },
-    allowCall: () => allowCall(userId, request.action),
+    allowCall: () => allowCall(userId, request.action, consentGiven(body), (body as { ask?: unknown }).ask),
     networkTags: () => networkTags(userId),
   });
   return json(200, result);

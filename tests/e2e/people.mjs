@@ -8,32 +8,31 @@
 //   (r07c, r07w: --demo=accepted, so Agrim met Sam, Dev, Noor and Kai, Sam met Priya, Dev met
 //   Jun and Lena, Sam introduced Agrim to Priya, and Agrim has direct chats with Sam and Dev)
 //   and checks, signed in as the person each check names:
-//   F4   Your profile: every foot row's label at one x (the icon column); the email mark; no
-//        Blocked row at 0; Delete account and its icon in the error colour; the confirm's
-//        words. Then a new account (made through the API, with one connection) deletes itself
+//   F4   Settings: every label in Account at one x; "Blocked people" without a count at 0; Delete
+//        account in the error colour; the confirm says what goes and what stays. Then a new account (made through the API, with one connection) deletes itself
 //        in the app: it lands on Sign in, cannot sign in again, and its profiles,
 //        connections and auth.users rows are gone.
-//   F19  Sam's profile: "Sam can introduce you" / "Say what you need. Sam picks the right
-//        person." on an outlined card (inset 1px ring, no border; UI-A), and "Ask Sam for help". The seed's
-//        accepted ask to Sam is dated "11:41", so from 12:46 to 23:41 Sam's button is F24's
-//        disabled "Ask again at" pill: the check follows get_ask_status(). Dev's profile
-//        (never asked) shows "Ask Dev for help" at any hour.
+//   F19  Sam's page: Message is the filled button and "Ask Sam for help" stands beside it, while
+//        Sam can introduce Agrim. The seed's
+//        accepted ask to Sam is dated "11:41", so from 12:46 to 23:41 F24's line
+//        "Ask again at" stands in its place: the check follows get_ask_status(). Dev's profile
+//        (never asked) offers the ask at any hour.
 //   F14  The direct header opens Sam's profile; the direct menu in the handoff's order;
-//        Mute, then Unmute; View profile; the group header and the group menu's View profile
+//        Mute, then Unmute; View profile; the group header and the first item of the group menu
 //        open "People in this chat" (Priya introduced by Sam first, then Sam); Priya's row opens
 //        her Introduced contact screen without her sentence; Sam's sender line opens his
 //        profile. Delete chat: its confirm, Inbox on Chats without the chat, Sam keeps every
 //        message, Sam's new message brings the chat back with only that message, and Message
 //        on Sam's profile opens the same chat. Block from a chat: Inbox on Chats, the chat gone.
-//   F6   Report from a profile without "Also block": "Report sent", Done stays on the profile.
-//        With "Also block" (from All people): "You've also blocked Kai.", Done goes back to
+//   F6   Report from a profile without the block: "Report sent", Done stays on the profile.
+//        With the block (from All people): "You've also blocked Kai.", Done goes back to
 //        All people, Kai gone. From a chat: Report sent, Done stays in the chat. Enter on the
 //        sent state presses Done. A reports row each time, no notification for the reported.
-//   F7   Blocked row "Blocked, 1" opens /profile/blocked: the caption, Kai with "Unblock Kai";
-//        Unblock (no confirm) shows the toast, then "Nobody blocked."; the row is gone after.
+//   F7   "Blocked people, 1" in Settings opens /profile/blocked: the caption, Kai with "Unblock Kai";
+//        Unblock (no confirm) shows the toast, then "Nobody blocked"; the count is gone after.
 //   F20  The profile menu's order; Remove popup (two radios, the first checked, keyboard
 //        Space selects); one way: the toast "Removed Noor.", back to All people without
-//        Noor, Noor still sees Agrim with no intro card and no Ask, and can message him; no
+//        Noor, Noor still sees Agrim with no way to ask him, and can message him; no
 //        notification. Both ways from a direct chat: the toast, Inbox on Chats, the chat
 //        still listed and read only for both.
 //   D15  Dev blocks Jun and removes Lena both ways while each has their chat with Dev open
@@ -44,18 +43,19 @@
 //        sends offline and closes the app, Agrim removes her both ways, the app starts again.
 //        Both times: no "Not sent", nothing stored, the line, and (Noor) an empty queue.
 // look: per engine at 320x568, 375x667 and 390x844, light and dark, one world (r07l): Your
-//   profile's foot (Blocked row), Blocked, a profile, its menu, Remove, Report sent, the direct
+//   settings (Account), Blocked people, a profile, its menu, Remove, Report sent, the direct
 //   chat menu, Delete chat, People in this chat, and a read-only direct chat. Each is
 //   screenshotted; nothing may overflow sideways; every popup button can be scrolled into the
 //   window; the foot labels share one x. Brief 10 (F14 at 320): the chat headers' words are
 //   never cut: "Mia" over "Met in person, just now" (a person Agrim met just now, empty
 //   chat) and "Priya and Sam" over "Intro by Sam, 3 people". Brief 11 (F21 at 320): a search
-//   for "fundraising" shows Priya under "Already connected" with "Introduced by Sam" whole
-//   (two lines at 320, one at 375 and 390) and clear of her Message pill.
+//   for "fundraising" shows Priya under "Already connected", in a dashed ring, with why she is
+//   there ("Fundraising") and "Introduced by Sam" whole (two lines at 320, one at 375 and 390),
+//   both clear of her Message pill.
 //
 // Prints PASS or FAIL per check, saves screenshots into --out, exits 1 if a check failed.
-// Needs: the app at --base (`npm run web`), the local Supabase stack, Chromium and WebKit for
-// tests/e2e. No camera (no step scans). Haptics do not exist on the web: see the iPhone list
+// Needs: the app at --base (`npm run web`), the local Supabase stack, Chromium for tests/e2e, and
+// WebKit where it is (lib/engines.mjs). No camera (no step scans). Haptics do not exist on the web: see the iPhone list
 // in the brief.
 import { execSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -63,8 +63,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { chromium, webkit } from 'playwright';
-
+import { launch, onPageError, pickEngines } from './lib/engines.mjs';
 import { localDbUrl, parseArgs, readEnv, repoRoot } from './lib/env.mjs';
 
 const args = parseArgs();
@@ -72,11 +71,11 @@ const base = String(args.base ?? process.env.MESHFOLK_WEB_URL ?? 'http://localho
 const stamp = Date.now().toString(36);
 const out = path.resolve(String(args.out ?? path.join(tmpdir(), `meshfolk-people-${stamp}`)));
 const only = args.only ? String(args.only) : null;
-const engines = String(args.engines ?? 'chromium,webkit').split(',');
+const engines = await pickEngines(args);
 const env = readEnv();
 const PASSWORD = 'meshfolk-dev';
 const NOT_CONNECTED = "You're not connected. Scan each other's code in person to connect again.";
-const NOT_SENT = 'Not sent. Tap to try again.';
+const NOT_SENT = 'Not sent.';
 mkdirSync(out, { recursive: true });
 
 const pg = createRequire(path.join(repoRoot, 'tests/backend/package.json'))('pg');
@@ -144,7 +143,12 @@ async function call(token, method, route, body) {
 const rpc = (who, fn, a = {}) => call(who.token, 'POST', `/rest/v1/rpc/${fn}`, a);
 const messagesOf = (who, conversation) =>
   call(who.token, 'GET', `/rest/v1/messages?conversation_id=eq.${conversation}&select=id,body&order=id`);
-const send = (who, conversation, body) => call(who.token, 'POST', '/rest/v1/messages', { conversation_id: conversation, body });
+// The columns are named: call() asks for the row back, and not every column of it may be read.
+async function send(who, conversation, body) {
+  const sent = await call(who.token, 'POST', '/rest/v1/messages?select=id,body', { conversation_id: conversation, body });
+  if (!sent.ok) throw new Error(`send: ${sent.status} ${JSON.stringify(sent.body).slice(0, 200)}`);
+  return sent;
+}
 
 async function sql(text, params = []) {
   const client = new pg.Client({ connectionString: dbUrl });
@@ -166,10 +170,12 @@ async function open(browser, email, viewport, scheme) {
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
+  onPageError(page, (message) => errors.push(message));
   const root = () => page.waitForFunction(() => document.querySelector('#root')?.childElementCount > 0, null, { timeout: 180000 });
   await page.goto(`${base}/email`, { waitUntil: 'domcontentloaded', timeout: 180000 });
   await root();
+  // On a phone that nobody signed in on yet the form opens on a new account.
+  await page.getByRole('button', { name: 'Have an account? Sign in', exact: true }).click();
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.keyboard.press('Enter');
@@ -269,18 +275,6 @@ function rowColours(p, label) {
   }, label);
 }
 
-/** The first ancestor of a text that paints a background: border, ring and fill. */
-function cardOf(p, text) {
-  return p.page.evaluate((t) => {
-    const el = [...document.querySelectorAll('div,span')].find((e) => e.childElementCount === 0 && e.textContent === t);
-    let n = el;
-    while (n && getComputedStyle(n).backgroundColor === 'rgba(0, 0, 0, 0)') n = n.parentElement;
-    if (!n) return null;
-    const s = getComputedStyle(n);
-    return { boxShadow: s.boxShadow, border: `${s.borderTopWidth} ${s.borderRightWidth} ${s.borderBottomWidth} ${s.borderLeftWidth}`, fill: s.backgroundColor };
-  }, text);
-}
-
 /** The chat header's words (brief 10): each text, and whether it is cut. */
 function headerTexts(p) {
   return p.page.evaluate(async () => {
@@ -360,7 +354,7 @@ async function flow(engine, viewport, scheme) {
   const withDev = (await rpc(acc.agrim, 'open_direct_chat', { p_contact: acc.dev.id })).body;
   const priyaBio = (await rpc(acc.priya, 'get_my_profile')).body?.bio ?? null;
 
-  const browser = await (engine === 'webkit' ? webkit : chromium).launch();
+  const browser = await launch(engine);
   const people = [];
   const as = async (k) => {
     const p = await open(browser, acc[k].email, viewport, scheme);
@@ -370,56 +364,44 @@ async function flow(engine, viewport, scheme) {
   try {
     const A = await as('agrim');
 
-    // F4: Your profile's foot.
-    await A.go('/profile', () => A.seen('Delete account'));
+    // F4: the account in Settings.
+    await A.go('/settings', () => A.seen('Delete account'));
     await A.page.getByText('Delete account', { exact: true }).scrollIntoViewIfNeeded();
-    // UI-A: Appearance moved out of the foot (a section title under the tags), so it is not in this column.
     const xs = await labelXs(A, ['Signed in with email', 'Sign out', 'Delete account']);
     const vals = Object.values(xs).filter((x) => x !== null);
-    ok('F4: the foot labels share one x (one icon column)', vals.length === 3 && Math.max(...vals) - Math.min(...vals) <= 1, JSON.stringify(xs));
-    const mail = await A.page.evaluate(() => {
-      const el = [...document.querySelectorAll('div,span')].find((e) => e.childElementCount === 0 && e.textContent === 'Signed in with email');
-      let row = el;
-      for (let i = 0; i < 4 && row && !row.querySelector('svg'); i += 1) row = row.parentElement;
-      return Boolean(row?.querySelector('svg'));
-    });
-    ok('F4: the email sign-in row has its mark in the icon column', mail);
-    ok('F4: no Blocked row while nobody is blocked', !(await A.seen('Blocked')));
+    ok('F4: the labels share one x', vals.length === 3 && Math.max(...vals) - Math.min(...vals) <= 1, JSON.stringify(xs));
+    ok('F4: "Blocked people" has no count while nobody is blocked', (await A.button('Blocked people').count()) === 1);
     const del = await rowColours(A, 'Delete account');
     const out_ = await rowColours(A, 'Sign out');
-    ok('F4: Delete account label and icon share a colour that is not Sign out\'s', del && del.label === del.icon && del.label !== out_.label, JSON.stringify({ del, signOut: out_ }));
-    await shot(A, 'f4-profile-foot');
+    ok("F4: Delete account has a colour that is not Sign out's", del && out_ && del.label !== out_.label, JSON.stringify({ del, signOut: out_ }));
+    await shot(A, 'f4-settings-account');
     await A.button('Delete account').click();
     ok('F4: the confirm asks "Delete your account?"', await A.waitSeen('Delete your account?', 5000));
-    ok('F4: the confirm\'s body is the handoff\'s', await A.seen("Your profile, connections and chats are removed. This can't be undone."));
+    ok('F4: the confirm says that it is for good, what goes and what stays', (await A.seen("This happens at once and can't be undone.")) && (await A.seen('What goes')) && (await A.seen('What stays')));
     const delButtons = await A.dialogButtons();
-    ok('F4: the confirm has "Delete account" and "Cancel"', delButtons.includes('Delete account') && delButtons.includes('Cancel'), delButtons.join(' | '));
+    ok('F4: the confirm has "Delete account" and "Keep my account"', delButtons.includes('Delete account') && delButtons.includes('Keep my account'), delButtons.join(' | '));
     await shot(A, 'f4-delete-confirm');
-    await A.tapIn('Delete your account?', 'Cancel');
+    await A.tapIn('Delete your account?', 'Keep my account');
     await until(async () => (await A.dialogs()) === 0, 5000);
 
     // F19: Sam's profile.
-    await A.go(`/person/${acc.sam.id}`, () => A.seen('Sam can introduce you'));
-    ok('F19: the card\'s second line names Sam once', await A.seen('Say what you need. Sam picks the right person.'));
-    const card = await cardOf(A, 'Sam can introduce you');
-    ok('F19: the card is outlined (UI-A: an inset 1px ring, no border)', card && /inset/.test(card.boxShadow) && /\b1px\b/.test(card.boxShadow) && card.border === '0px 0px 0px 0px', JSON.stringify(card));
+    await A.go(`/person/${acc.sam.id}`, () => A.seen('Your story'));
+    ok('F19: Message is on the page', (await A.button('Message').count()) === 1);
     // Sam's button. The seed dates Agrim's accepted ask to Sam 60 minutes before "the last 12:41"
     // (seed-dev.ts, at(-60)), so from 12:46 to 23:41 that ask is under 12 hours old and the button
-    // is F24's cooldown pill. The server's ask status says which of the two is right at this hour.
+    // is F24's cooldown line. The server's ask status says which of the two is right at this hour.
     const samAsk = ((await rpc(acc.agrim, 'get_ask_status')).body?.mutuals ?? []).find((m) => m.mutual_id === acc.sam.id);
     const cooling = Boolean(samAsk?.cooldown_until) && Date.parse(samAsk.cooldown_until) > Date.now();
     if (cooling) {
-      const pill = A.button(/^Ask Sam again at /);
-      const off = (await pill.count()) === 1
-        && (await pill.first().evaluate((el) => el.getAttribute('aria-disabled') === 'true' || el.disabled === true));
-      ok('F19/F24: Sam\'s button is the disabled "Ask again at" pill (Agrim asked Sam under 12 hours ago)',
-        off && (await A.button('Ask Sam for help').count()) === 0, JSON.stringify(samAsk));
+      const line = await A.page.getByLabel(/^Ask Sam again /).filter({ visible: true }).count();
+      ok('F19/F24: "Ask again at" stands in the place of Sam\'s button (Agrim asked Sam under 12 hours ago)',
+        line === 1 && (await A.button('Ask Sam for help').count()) === 0, JSON.stringify(samAsk));
     } else {
       ok('F19: "Ask Sam for help" shows while Sam can introduce', (await A.button('Ask Sam for help').count()) === 1);
     }
     await shot(A, 'f19-person-sam');
     // Dev can introduce Agrim too (Jun, Lena) and Agrim never asked Dev: the plain button at any hour.
-    await A.go(`/person/${acc.dev.id}`, () => A.seen('Dev can introduce you'));
+    await A.go(`/person/${acc.dev.id}`, () => A.seen('Your story'));
     ok('F19: "Ask Dev for help" shows while Dev can introduce', (await A.button('Ask Dev for help').count()) === 1);
     await shot(A, 'f19-person-dev');
 
@@ -453,13 +435,13 @@ async function flow(engine, viewport, scheme) {
     await shot(A, 'f14-people');
     await A.tapIn('People in this chat', 'Priya. Introduced by Sam');
     ok('F14: Priya\'s row opens her Introduced contact screen', await until(() => A.path() === `/intro/${acc.priya.id}`, 8000), A.at());
-    ok('F14: the Introduced contact screen shows "Not connected yet"', await A.waitSeen('Not connected yet', 8000));
+    ok('F14: the Introduced contact screen says "Not met in person yet"', await A.waitSeen('Not met in person yet', 8000));
     ok('F14: and not her sentence', !priyaBio || !(await A.body()).includes(priyaBio), priyaBio ?? 'no sentence');
     await A.go(`/chat/${group}`, () => A.seen('Intro by Sam, 3 people'));
     await A.button('More').first().click();
     await A.waitSeen('Group chat', 5000);
-    await A.tapIn('Group chat', /^View .+ profile$/);
-    ok('F14: the group menu\'s View profile opens "People in this chat"', await A.waitSeen('People in this chat', 8000));
+    await A.tapIn('Group chat', 'People in this chat');
+    ok('F14: the group menu\'s first item opens "People in this chat"', await A.waitSeen('People in this chat', 8000));
     await A.page.keyboard.press('Escape');
     await until(async () => (await A.dialogs()) === 0, 5000);
     await A.button("View Sam's profile").first().click();
@@ -474,31 +456,31 @@ async function flow(engine, viewport, scheme) {
     await shot(A, 'f14-delete-confirm');
     await A.tapIn('Delete this chat?', 'Delete');
     ok('F14: after Delete: Inbox on Chats', await until(() => onChats(A), 10000), A.at());
-    ok('F14: the chat with Sam is gone from Chats', await until(async () => (await A.button(/^Sam\./).count()) === 0, 8000));
+    ok('F14: the chat with Sam is gone from Chats', await until(async () => (await A.button(/^(New\. )?Sam\./).count()) === 0, 8000));
     const samSees = await messagesOf(acc.sam, withSam);
     const agrimSees = await messagesOf(acc.agrim, withSam);
     ok('F14: Sam still has every message; Agrim none', samSees.body.length === 3 && agrimSees.body.length === 0, `${samSees.body.length} / ${agrimSees.body.length}`);
     const back = `Back again (${stamp})`;
     await send(acc.sam, withSam, back);
-    ok('F14: Sam\'s new message brings the chat back to Chats', await until(async () => (await A.button(/^Sam\./).count()) === 1, 20000));
-    await A.button(/^Sam\./).first().click();
+    ok('F14: Sam\'s new message brings the chat back to Chats', await until(async () => (await A.button(/^(New\. )?Sam\./).count()) === 1, 20000));
+    await A.button(/^(New\. )?Sam\./).first().click();
     await A.waitSeen(back, 8000);
     ok('F14: the chat shows only the new message', !(await A.seen('Sure. Send it over.')) && (await A.seen(back)));
     await A.go(`/person/${acc.sam.id}`, () => A.seen('Message'));
     await A.button('Message').first().click();
     ok('F14: Message on Sam\'s profile opens the same chat', await until(() => A.path() === `/chat/${withSam}`, 10000), A.at());
 
-    // F6: report from a profile, without "Also block".
+    // F6: report from a profile, without the block.
     const noorBefore = await notificationsFor(acc.noor.id);
-    await A.go(`/person/${acc.noor.id}`, () => A.seen('Noor can introduce you'));
+    await A.go(`/person/${acc.noor.id}`, () => A.seen('Your story'));
     await A.button('More').first().click();
     await A.tapIn('Noor', /^Report Noor/);
     await A.waitSeen('Send report', 5000);
-    await A.page.getByRole('checkbox', { name: 'Also block Noor' }).first().click();
+    await A.page.getByRole('checkbox', { name: 'Block Noor as well' }).first().click();
     await A.button('Send report').first().click();
     ok('F6: "Report sent" in place', await A.waitSeen('Report sent', 8000));
-    ok('F6: "Thanks. Only the meshfolk team sees it. Noor isn\'t told."', await A.seen("Thanks. Only the meshfolk team sees it. Noor isn't told."));
-    ok('F6: no block line without "Also block"', !(await A.seen("You've also blocked Noor.")));
+    ok('F6: what happens next, and that Noor is not told', await A.seen("Thanks. Someone on the team reads it, and can suspend an account that breaks the rules. Noor isn't told."));
+    ok('F6: no block line without the block', !(await A.seen("You've also blocked Noor.")));
     await shot(A, 'f6-report-sent');
     await A.page.keyboard.press('Enter');
     ok('F6: Enter on the sent state presses Done', await until(async () => (await A.dialogs()) === 0, 5000));
@@ -525,7 +507,8 @@ async function flow(engine, viewport, scheme) {
     await shot(A, 'f20-remove-popup');
     await A.tapIn('Remove Noor?', 'Remove');
     ok('F20: the toast "Removed Noor."', await A.waitSeen('Removed Noor.', 8000));
-    ok('F20: back to All people', A.path() === '/network/people', A.at());
+    const toastAt = Date.now();
+    ok('F20: back to All people', await until(() => A.path() === '/network/people', 5000), `${A.at()}, ${Date.now() - toastAt} ms after the toast`);
     ok('F20: Noor gone from All people', await A.waitGone('Noor', 8000));
     const rowsLeft = await sql('select user_a, user_b from public.connections where (user_a = $1 and user_b = $2) or (user_a = $2 and user_b = $1)', [acc.agrim.id, acc.noor.id]);
     ok('F20: one way: only Noor\'s row is left', rowsLeft.length === 1 && rowsLeft[0].user_a === acc.noor.id, JSON.stringify(rowsLeft));
@@ -533,7 +516,7 @@ async function flow(engine, viewport, scheme) {
     await N.go('/network/people', () => N.seen('Agrim'));
     ok('F20: Noor still sees Agrim', await N.seen('Agrim'));
     await N.go(`/person/${acc.agrim.id}`, () => N.seen('Message'));
-    ok('F19/F20: no intro card and no Ask for Noor', !(await N.seen('Agrim can introduce you')) && (await N.button('Ask Agrim for help').count()) === 0);
+    ok('F19/F20: no way to ask for Noor', (await N.button(/^Ask/).count()) === 0);
     await shot(N, 'f20-noor-sees-agrim');
     await N.button('Message').first().click();
     await until(() => N.path().startsWith('/chat/'), 10000);
@@ -544,7 +527,7 @@ async function flow(engine, viewport, scheme) {
     ok('F20: Noor can still message Agrim', (await N.seen(hello)) && !(await N.seen(NOT_SENT)));
     ok('F6/F20: Noor got no notification', (await notificationsFor(acc.noor.id)) === noorBefore, `${noorBefore} -> ${await notificationsFor(acc.noor.id)}`);
 
-    // F6 with "Also block", from All people; then F7.
+    // F6 with the block, from All people; then F7.
     const kaiBefore = await notificationsFor(acc.kai.id);
     await A.go('/network/people', () => A.seen('Kai'));
     await A.button(/^Kai\./).first().click();
@@ -558,22 +541,21 @@ async function flow(engine, viewport, scheme) {
     ok('F6: Done goes back to All people', await until(() => A.path() === '/network/people', 8000), A.at());
     ok('F6: Kai gone from All people', await A.waitGone('Kai', 8000));
     ok('F6: the reports row exists, Kai got no notification', (await reportsOf(acc.agrim.id, acc.kai.id)) === 1 && (await notificationsFor(acc.kai.id)) === kaiBefore);
-    await A.go('/profile', () => A.seen('Delete account'));
-    ok('F7: the row "Blocked, 1"', await until(async () => (await A.button('Blocked, 1').count()) === 1, 8000));
-    await A.page.getByText('Delete account', { exact: true }).scrollIntoViewIfNeeded();
-    await shot(A, 'f7-profile-blocked-row');
-    await A.button('Blocked, 1').first().click();
+    await A.go('/settings', () => A.seen('Delete account'));
+    ok('F7: the row "Blocked people, 1"', await until(async () => (await A.button('Blocked people, 1').count()) === 1, 8000));
+    await shot(A, 'f7-settings-blocked-row');
+    await A.button('Blocked people, 1').first().click();
     ok('F7: the Blocked screen', await until(() => A.path() === '/profile/blocked', 8000), A.at());
     ok('F7: its caption', await A.waitSeen("They can't find, message or ask you. They aren't told.", 5000));
     ok('F7: Kai with "Unblock Kai"', (await A.seen('Kai')) && (await A.button('Unblock Kai').count()) === 1);
     await shot(A, 'f7-blocked');
     await A.button('Unblock Kai').first().click();
     ok('F7: no confirm; the toast', (await A.waitSeen('Unblocked. Scan in person to connect again.', 8000)) && (await A.dialogs()) === 0);
-    ok('F7: then "Nobody blocked."', await A.waitSeen('Nobody blocked.', 8000));
+    ok('F7: then "Nobody blocked"', await A.waitSeen('Nobody blocked', 8000));
     await shot(A, 'f7-nobody');
-    await A.button('Back').first().click();
-    ok('F7: Back to Your profile', await until(() => A.path() === '/profile', 8000), A.at());
-    ok('F7: the Blocked row is gone', await until(async () => (await A.button(/^Blocked/).count()) === 0, 8000));
+    await A.button('Back to Settings').first().click();
+    ok('F7: Back to Settings', await until(() => A.path() === '/settings', 8000), A.at());
+    ok('F7: the count is gone', await until(async () => (await A.button('Blocked people').count()) === 1, 8000));
 
     // F14: Block from the direct chat with Dev, while Dev has it open (D15 race).
     const D = await as('dev');
@@ -659,14 +641,14 @@ async function flow(engine, viewport, scheme) {
     const saved = `Queued before closing (${stamp})`;
     await typeAndSend(N, saved);
     await sleep(2500); // the persister writes at most once a second
-    const inStore = await N.page.evaluate(() => JSON.parse(window.localStorage.getItem('meshfolk-query-cache') ?? 'null')?.clientState?.mutations?.length ?? 0);
+    const inStore = await N.page.evaluate(() => JSON.parse(window.localStorage.getItem('meshfolk-offline-queue') ?? 'null')?.items?.length ?? 0);
     ok('D15 restart: Noor\'s message is saved in the offline queue', inStore >= 1, String(inStore));
     await N.page.close();
     const nr = await rpc(acc.agrim, 'remove_connection', { p_contact: acc.noor.id, p_both: true });
     await N.ctx.setOffline(false);
     const n2 = await N.ctx.newPage();
     const n2errors = [];
-    n2.on('pageerror', (e) => n2errors.push(e.message));
+    onPageError(n2, (message) => n2errors.push(message));
     people.push({ errors: n2errors });
     await n2.goto(`${base}${noorChat}`, { waitUntil: 'domcontentloaded', timeout: 120000 });
     await n2.waitForFunction(() => document.querySelector('#root')?.childElementCount > 0, null, { timeout: 180000 });
@@ -687,17 +669,17 @@ async function flow(engine, viewport, scheme) {
     await sleep(3000);
     const nN = await sql('select count(*) from public.messages where body = $1', [saved]);
     ok('D15 restart: the saved message is not stored', Number(nN[0].count) === 0);
-    const left2 = await n2.evaluate(() => JSON.parse(window.localStorage.getItem('meshfolk-query-cache') ?? 'null')?.clientState?.mutations?.length ?? 0);
+    const left2 = await n2.evaluate(() => JSON.parse(window.localStorage.getItem('meshfolk-offline-queue') ?? 'null')?.items?.length ?? 0);
     ok('D15 restart: the queue is empty after', left2 === 0, String(left2));
     await sleep(450);
     await n2.screenshot({ path: path.join(out, `flow-${engine}-d15-noor-restart.png`) });
 
-    // F6 from a chat, without "Also block": Done stays in the chat.
+    // F6 from a chat, without the block: Done stays in the chat.
     await A.go(`/chat/${withSam}`, () => A.seen(back));
     await A.button('More').first().click();
     await A.tapIn("View Sam's profile", /^Report Sam/);
     await A.waitSeen('Send report', 5000);
-    await A.page.getByRole('checkbox', { name: 'Also block Sam' }).first().click();
+    await A.page.getByRole('checkbox', { name: 'Block Sam as well' }).first().click();
     await A.button('Send report').first().click();
     ok('F6: from a chat: "Report sent"', await A.waitSeen('Report sent', 8000));
     await A.tapIn('Report sent', 'Done');
@@ -711,8 +693,8 @@ async function flow(engine, viewport, scheme) {
     await A.tapIn('Remove Sam?', 'Remove');
     ok('F20: both ways from a chat: the toast "Removed Sam."', await A.waitSeen('Removed Sam.', 8000));
     ok('F20: Inbox on Chats', await until(() => onChats(A), 8000), A.at());
-    ok('F20: the chat stays in Chats', await until(async () => (await A.button(/^Sam\./).count()) === 1, 8000));
-    await A.button(/^Sam\./).first().click();
+    ok('F20: the chat stays in Chats', await until(async () => (await A.button(/^(New\. )?Sam\./).count()) === 1, 8000));
+    await A.button(/^(New\. )?Sam\./).first().click();
     ok('F20: read only for Agrim: the line, no composer', (await A.waitSeen(NOT_CONNECTED, 8000)) && (await A.composer()) === 0);
     const samChat = await rpc(acc.sam, 'get_chat', { p_conversation: withSam });
     ok('F20: read only for Sam too (can_send false)', samChat.ok && samChat.body.can_send === false, JSON.stringify(samChat.body?.can_send));
@@ -735,7 +717,7 @@ async function flow(engine, viewport, scheme) {
     ok('F4: it has connection rows', Number(rowsBefore[0].count) === 2, rowsBefore[0].count);
     const X = await open(browser, email, viewport, scheme);
     people.push(X);
-    await X.go('/profile', () => X.seen('Delete account'));
+    await X.go('/settings', () => X.seen('Delete account'));
     await X.button('Delete account').first().click();
     await X.waitSeen('Delete your account?', 5000);
     await X.tapIn('Delete your account?', 'Delete account');
@@ -785,7 +767,7 @@ async function look(engine) {
   await rpc(acc.agrim, 'redeem_qr_token', { p_token: miaCode.body?.token });
   const withMia = (await rpc(acc.agrim, 'open_direct_chat', { p_contact: mia.id })).body;
 
-  const browser = await (engine === 'webkit' ? webkit : chromium).launch();
+  const browser = await launch(engine);
   try {
     for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }, { width: 390, height: 844 }]) {
       for (const scheme of ['light', 'dark']) {
@@ -798,18 +780,18 @@ async function look(engine) {
             const s = await sideways(A);
             ok(`${what}: nothing wider than the window`, !s.overflow && s.wide === 0, JSON.stringify(s));
           };
-          await A.go('/profile', () => A.seen('Delete account'));
+          await A.go('/settings', () => A.seen('Delete account'));
           await A.page.getByText('Delete account', { exact: true }).scrollIntoViewIfNeeded();
-          const xs = Object.values(await labelXs(A, ['Signed in with email', 'Blocked', 'Sign out', 'Delete account']));
-          ok('Your profile: four foot labels at one x (UI-A: Appearance left the foot)', xs.every((x) => x !== null) && Math.max(...xs) - Math.min(...xs) <= 1, xs.join(','));
-          await flat('Your profile');
-          await A.shot(`${tag}-profile-foot`);
+          const xs = Object.values(await labelXs(A, ['Signed in with email', 'Blocked people', 'Sign out', 'Delete account']));
+          ok('Settings: the labels at one x', xs.every((x) => x !== null) && Math.max(...xs) - Math.min(...xs) <= 1, xs.join(','));
+          await flat('Settings');
+          await A.shot(`${tag}-settings-account`);
           await A.go('/profile/blocked', () => A.seen('Kai'));
           const unblock = await A.button('Unblock Kai').first().boundingBox();
           ok('Blocked: "Unblock Kai" inside the window', unblock && unblock.x + unblock.width <= viewport.width, JSON.stringify(unblock));
           await flat('Blocked');
           await A.shot(`${tag}-blocked`);
-          // Brief 11 (F21 at 320): beside the Message pill "Introduced by Sam" wraps, never "…".
+          // Brief 11 (F21 at 320): beside the Message pill why she is there and "Introduced by Sam" wrap, never "…".
           await A.go('/network', () => A.page.getByRole('textbox', { name: 'Search your network' }).count());
           await A.page.getByRole('textbox', { name: 'Search your network' }).first().click();
           await A.page.keyboard.type('fundraising', { delay: 20 });
@@ -822,9 +804,16 @@ async function look(engine) {
             intro && !intro.cut && intro.lines === (viewport.width < 375 ? 2 : 1) && pill && intro.right <= pill.x && pill.x + pill.width <= viewport.width,
             JSON.stringify({ intro, pill }),
           );
+          const why = await wholeText(A, 'Fundraising');
+          ok('search: why she is there, whole beside the pill', why && !why.cut && why.lines === 1 && pill && why.right <= pill.x, JSON.stringify(why));
+          const ring = await A.page.evaluate((y) => [...document.querySelectorAll('div')].some((e) => {
+            const r = e.getBoundingClientRect();
+            return getComputedStyle(e).borderTopStyle === 'dashed' && r.width >= 40 && Math.abs(r.top + r.height / 2 - y) < 40;
+          }), pill ? pill.y + pill.height / 2 : 0);
+          ok('search: a dashed ring round somebody I have not met', ring);
           await flat('search');
           await A.shot(`${tag}-search-direct`);
-          await A.go(`/person/${acc.sam.id}`, () => A.seen('Sam can introduce you'));
+          await A.go(`/person/${acc.sam.id}`, () => A.seen('Your story'));
           await flat('Connection profile');
           await A.shot(`${tag}-person`);
           await A.button('More').first().click();
@@ -843,7 +832,7 @@ async function look(engine) {
           await A.button('More').first().click();
           await A.tapIn('Sam', /^Report Sam/);
           await A.waitSeen('Send report', 5000);
-          await A.page.getByRole('checkbox', { name: 'Also block Sam' }).first().click();
+          await A.page.getByRole('checkbox', { name: 'Block Sam as well' }).first().click();
           await A.button('Send report').first().click();
           await A.waitSeen('Report sent', 8000);
           await sleep(400);

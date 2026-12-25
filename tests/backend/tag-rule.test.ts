@@ -213,7 +213,8 @@ describe('search and candidates match a tag with marks', () => {
     expect(result.direct.map((d) => [d.first_name, d.matched_tags])).toEqual([['Dev', ['विकास']]]);
     // Ravi: Meera and Kiran. Dev: Meera. The same person through two mutuals counts for each.
     expect(Object.fromEntries(result.through.map((t) => [t.mutual.first_name, t.count]))).toEqual({ Ravi: 2, Dev: 1 });
-    expect(result.through[0].mutual.first_name).toBe('Ravi');
+    // Closest first (Dev met Asha last), whatever the counts.
+    expect(result.through.map((t) => t.mutual.first_name)).toEqual(['Dev', 'Ravi']);
   });
 
   it('by the ask\'s words: the same people', async () => {
@@ -241,6 +242,7 @@ describe('search and candidates match a tag with marks', () => {
     expect(candidates.map((c) => [c.first_name, c.matched_tags])).toEqual([
       ['Meera', ['विकास', 'क्षेत्र']],
       ['Kiran', ['विकास']],
+      ['Noor', []],
     ]);
   });
 });

@@ -18,14 +18,15 @@ import { Text } from './Text';
  * A column, centred:
  * 1. <Figure scene="peeker-head" height={64}/> with marginBottom -26, drawn behind the
  *    code (zIndex 0; the code zIndex 1), so the monster peeks over its top edge.
- * 2. <QRCode value={link}/> at `size` (240 as drawn; Meet passes less on a short window,
+ * 2. <QRCode value={link}/> at `size` (240 as drawn; Meet passes what its window has room for,
  *    never under layout.meetCodeMin, see src/features/meet/meetLayout.ts). When `link`
  *    changes, cross-fade the old code out and the new one in over 240ms
  *    (durations.qrCrossFade; Reduce Motion: 120ms fade). The screen never shows an expired
  *    code.
  * 3. 16px below, the timer: a row, 8px gap, centred: <CountdownRing
  *    fraction={secondsLeft / 60}/> and <Text variant="captionStrong"
- *    color="onSurfaceVariant">New code in {secondsLeft}s</Text>.
+ *    color="onSurfaceVariant" tabular>New code in 42s</Text>. A screen reader gets one label,
+ *    "New code in 42 seconds", and only when it comes there: role timer says nothing by itself.
  *
  * The Meet screen owns the token, the 60s timer, the swap when someone scans it
  * (Realtime), and full screen brightness while Meet is focused (expo-brightness,
@@ -41,6 +42,8 @@ export type QRFrameProps = {
   secondsLeft: number;
   /** The code's side. @default 240 */
   size?: number;
+  /** Off where the screen draws its own (Meet: it ducks between codes). @default true */
+  peeker?: boolean;
 };
 
 const CODE_SIZE = 240;
@@ -48,7 +51,7 @@ const CODE_SIZE = 240;
 /** A code on screen. `id` counts the codes this frame has shown; id 0 is there from mount. */
 type Shown = { link: string; id: number };
 
-export function QRFrame({ link, secondsLeft, size = CODE_SIZE }: QRFrameProps): ReactNode {
+export function QRFrame({ link, secondsLeft, size = CODE_SIZE, peeker = true }: QRFrameProps): ReactNode {
   const theme = useTheme();
   const reduceMotion = useReducedMotion();
   const duration = reduceMotion ? theme.motion.durations.reduced : theme.motion.durations.qrCrossFade;
@@ -69,24 +72,23 @@ export function QRFrame({ link, secondsLeft, size = CODE_SIZE }: QRFrameProps): 
 
   return (
     <View style={{ alignSelf: 'center', alignItems: 'center' }}>
-      <Figure scene="peeker-head" height={64} style={{ marginBottom: -26, zIndex: 0 }} />
+      {peeker ? <Figure scene="peeker-head" height={64} style={{ marginBottom: -26, zIndex: 0 }} /> : null}
       <View style={{ width: size, height: size, zIndex: 1 }}>
         {leaving ? <CodeLayer key={leaving.id} link={leaving.link} fade="out" duration={duration} size={size} /> : null}
         <CodeLayer key={front.id} link={front.link} fade={front.id === 0 ? 'none' : 'in'} duration={duration} size={size} />
       </View>
       <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: theme.space[2],
-          marginTop: theme.space[4],
-        }}
+        accessible
+        accessibilityRole="timer"
+        accessibilityLabel={`New code in ${secondsLeft} ${secondsLeft === 1 ? 'second' : 'seconds'}`}
+        style={{ marginTop: theme.space[4] }}
       >
-        <CountdownRing fraction={secondsLeft / 60} />
-        <Text variant="captionStrong" color="onSurfaceVariant">
-          New code in {secondsLeft}s
-        </Text>
+        <View aria-hidden style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.space[2] }}>
+          <CountdownRing fraction={secondsLeft / 60} />
+          <Text variant="captionStrong" color="onSurfaceVariant" tabular>
+            {`New code in ${secondsLeft}s`}
+          </Text>
+        </View>
       </View>
     </View>
   );

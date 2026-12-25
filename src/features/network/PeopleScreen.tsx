@@ -1,88 +1,128 @@
-import { FlatList, Platform, View, type ViewStyle } from 'react-native';
+import { memo } from 'react';
+import { SectionList, useWindowDimensions, View } from 'react-native';
 
-import { Avatar, EmptyState, PersonRow, Screen, ScreenHeader, SearchBar, Text } from '@/components';
-import { useTheme } from '@/theme';
+import { Avatar, dragDismiss, EmptyState, PersonRow, Screen, ScreenHeader, ScreenState, SearchBar, SectionLabel, SegmentedControl, StatusText, useTabListEdges } from '@/components';
+import { IntroductionsEntry } from '@/features/introduce/IntroductionsEntry';
+import { useFontScale, useTheme } from '@/theme';
 
-import { usePeople, type PersonRowVM } from './hooks';
-import { ErrorState, LoadingState } from './states';
+import { longList } from './longList';
+import { sortSegments, type PeopleSort, type PersonRowVM } from './people';
+import { setPeopleSort, usePeople, type PeopleModel } from './usePeople';
 
 /**
- * All people (08-People). Route: app/(tabs)/network/people.tsx. The tab bar stays.
+ * Everyone in my network (08-People). Route: app/(tabs)/network/people.tsx, under the tab bar.
  *
- * Back to Network, the serif "People", the name filter, then everyone I met (closest
- * first) and the people I was introduced to (dashed ring, "Introduced by Sam"): plain rows
- * on the ground that scroll under the tab bar (.mf-people-list). A row opens the person.
- *
- * The list is a FlatList, not TabScrollView: a network can hold hundreds of people
- * (TabScrollView's note). Same margins, padding and web fade as .mf-people-list.
+ * A search over names, tags, my own notes and the sentences this phone has read, then plain rows on
+ * the paper: the people I met under the month I met them, then the contacts I was introduced to
+ * (dashed ring). Under the name one line of what they can help with, then a lock and my own line about
+ * them. Over them the way to the introductions I made. With enough people to scroll, the list can also
+ * go from A to Z. The order control scrolls away with the list, so a small phone keeps its room for
+ * people.
  */
 export function PeopleScreen() {
   const theme = useTheme();
   const m = usePeople();
-
-  let body;
-  if (m.status === 'loading') body = <LoadingState />;
-  else if (m.status === 'error') body = <ErrorState text={m.error ?? ''} onRetry={m.retry} />;
-  else if (m.empty) body = <EmptyState scene="alone" title={m.copy.empty.title} body={m.copy.empty.body} />;
-  else {
-    body = (
-      <FlatList
-        data={m.rows}
-        keyExtractor={(row) => row.id}
-        renderItem={({ item, index }) => <Row row={item} first={index === 0} onPress={() => m.open(item)} />}
-        ListEmptyComponent={
-          m.noMatch ? (
-            <Text variant="body" color="onSurfaceVariant" accessibilityRole="alert" style={{ paddingVertical: theme.space[3] }}>
-              {m.noMatch}
-            </Text>
-          ) : undefined
-        }
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        automaticallyAdjustKeyboardInsets
-        showsVerticalScrollIndicator={false}
-        initialNumToRender={12}
-        style={[
-          { flex: 1, minHeight: 0, marginHorizontal: -theme.space[4], marginTop: theme.space[4] },
-          Platform.OS === 'web' ? fadeMask(theme.layout.listFadeMask) : null,
-        ]}
-        contentContainerStyle={{ paddingHorizontal: theme.space[6], paddingBottom: theme.layout.tabBarClearance }}
-      />
-    );
-  }
+  const { width } = useWindowDimensions();
+  const scale = useFontScale();
+  const tight = width < theme.layout.compactWidth || scale >= theme.layout.largeText;
 
   return (
     <Screen top={56} padX={16}>
-      <ScreenHeader kind="back-title" title={m.copy.peopleTitle} titleVariant="title" backLabel={m.copy.peopleBack} onBack={m.back} />
-      <View style={{ marginTop: theme.space[4] }}>
-        <SearchBar
-          value={m.query}
-          onChangeText={m.setQuery}
-          placeholder={m.copy.findPlaceholder}
-          accessibilityLabel={m.copy.findLabel}
-          onClear={() => m.setQuery('')}
+      <ScreenHeader kind="back-title" title={m.copy.title} titleVariant="title" backLabel={m.copy.back} onBack={m.back} />
+      {m.status === 'empty' ? (
+        <EmptyState
+          scene="alone"
+          title={m.copy.empty.title}
+          body={m.copy.empty.body}
+          primaryAction={{ label: m.copy.showCode, onPress: m.showCode }}
         />
-      </View>
-      {body}
+      ) : (
+        <>
+          <View style={{ marginTop: theme.space[4] }}>
+            <SearchBar
+              value={m.query}
+              onChangeText={m.setQuery}
+              placeholder={tight ? m.copy.placeholderShort : m.copy.placeholder}
+              accessibilityLabel={m.copy.searchLabel}
+              onClear={() => m.setQuery('')}
+            />
+          </View>
+          {m.status === 'loading' ? <ScreenState state="loading" /> : null}
+          {m.status === 'error' ? <ScreenState state="error" message={m.error} onRetry={m.retry} /> : null}
+          {m.status === 'ready' ? (
+            <>
+              <StatusText spokenOnly>{m.found}</StatusText>
+              <People sections={m.sections} sort={m.sort} searching={m.searching} noMatch={m.noMatch} copy={m.copy} open={m.open} />
+            </>
+          ) : null}
+        </>
+      )}
     </Screen>
   );
 }
 
-function Row({ row, first, onPress }: { row: PersonRowVM; first: boolean; onPress: () => void }) {
+/**
+ * A SectionList, not TabScrollView: a network can hold hundreds of people. While I type it stays as it
+ * is (memo), so a letter never waits for the rows of the one before.
+ */
+const People = memo(function People({ sections, sort, searching, noMatch, copy, open }: Pick<PeopleModel, 'sections' | 'searching' | 'noMatch' | 'copy' | 'open'> & { sort: PeopleSort | null }) {
+  const { space } = useTheme();
+  const edges = useTabListEdges();
+  return (
+    <SectionList
+      sections={sections}
+      keyExtractor={(row) => row.id}
+      ListHeaderComponent={
+        <>
+          {sort ? (
+            <View style={{ marginHorizontal: -space[2], marginBottom: space[2] }}>
+              <SegmentedControl kind="choice" accessibilityLabel={copy.sortLabel} segments={sortSegments} value={sort} onChange={setPeopleSort} />
+            </View>
+          ) : null}
+          {searching ? null : <IntroductionsEntry />}
+        </>
+      }
+      renderSectionHeader={({ section }) =>
+        section.title ? (
+          <View style={{ marginHorizontal: -space[2], marginTop: section === sections[0] ? -space[4] : -space[2], marginBottom: -space[2] }}>
+            <SectionLabel text={section.title} spacing="list" />
+          </View>
+        ) : null
+      }
+      renderItem={({ item, index }) => <Row row={item} first={index === 0} open={open} />}
+      ListEmptyComponent={
+        <StatusText variant="body" style={{ paddingVertical: space[3] }}>
+          {noMatch}
+        </StatusText>
+      }
+      stickySectionHeadersEnabled={false}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode={dragDismiss}
+      automaticallyAdjustKeyboardInsets
+      showsVerticalScrollIndicator={false}
+      {...longList}
+      style={[
+        { flex: 1, minHeight: 0, marginHorizontal: -space[4], marginTop: space[1] },
+        edges.ends,
+      ]}
+      // The first 12px are the web's fade: nothing rests under it.
+      contentContainerStyle={{ paddingTop: space[3], paddingHorizontal: space[6], paddingBottom: edges.paddingBottom }}
+    />
+  );
+});
+
+const Row = memo(function Row({ row, first, open }: { row: PersonRowVM; first: boolean; open: (href: string) => void }) {
   return (
     <PersonRow
       first={first}
       leading={<Avatar face={row.face} weakTie={row.weakTie} />}
       title={row.firstName}
       subtitle={row.subtitle}
+      subtitleLines={2}
+      aside={row.aside ?? undefined}
       accessibilityLabel={row.accessibilityLabel}
       trailing="chevron"
-      onPress={onPress}
+      onPress={() => open(row.href)}
     />
   );
-}
-
-/** Web only: react-native-web passes mask-image through to CSS (as TabScrollView does). */
-function fadeMask(mask: string): ViewStyle {
-  return { maskImage: mask, WebkitMaskImage: mask } as unknown as ViewStyle;
-}
+});

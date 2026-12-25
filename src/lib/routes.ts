@@ -10,8 +10,30 @@ export const routes = {
   inboxRequests: '/inbox?segment=requests',
   inboxChats: '/inbox?segment=chats',
   pastRequests: '/inbox/past-requests',
+  /** Who else could help: the people I met, for an ask (src/features/inbox). */
+  askSomeone: '/ask',
+  askSomeoneElse: (requestId: string) => `/ask?from=${requestId}`,
+  /** The asks I keep: what was found, until when (src/features/network). */
+  asks: '/asks',
+  /** Picking whom to introduce for one ask. */
+  pick: (requestId: string) => `/pick/${requestId}`,
+  /**
+   * Introduce two people I met. Each step is a screen: pick (`first` is known on a person's page),
+   * a line to each, what they will `see`. `from`: it began on People, or on the list of
+   * introductions I made, so it ends there; without it, on the first one's page.
+   */
+  introduce: (to: { first?: string; second?: string; see?: boolean; from?: 'people' | 'list' }) => {
+    const query = [to.first && `with=${to.first}`, to.second && `and=${to.second}`, to.see && 'see=1', to.from && `from=${to.from}`].filter(Boolean).join('&');
+    return query ? `/introduce?${query}` : '/introduce';
+  },
+  /** The introductions I made, with the thanks. */
+  introductions: '/introductions',
   profile: '/profile',
-  /** The people I blocked (fixes F7), from the "Blocked" row on Your profile. */
+  /** Everything that is not about me: notifications, privacy, appearance, account (from Your profile). */
+  settings: '/settings',
+  /** The AI helper: on or off, what is sent and to whom. */
+  aiHelper: '/settings/ai',
+  /** The people I blocked (fixes F7), from Settings. */
   blocked: '/profile/blocked',
   signIn: '/sign-in',
   email: '/email',
@@ -21,10 +43,17 @@ export const routes = {
   /** Terms and Privacy Policy, outside the gate (src/features/legal). */
   terms: '/terms',
   privacy: '/privacy',
+  /** Help, open to everyone like the two above (src/features/legal). */
+  help: '/help',
+  rules: '/help/rules',
+  childSafety: '/help/child-safety',
+  deleteAccountHelp: '/help/delete-account',
   chat:(conversationId: string) => `/chat/${conversationId}`,
   person: (contactId: string) => `/person/${contactId}`,
+  /** The same page with my empty private line open: for a press that said "Write a private line". */
+  writeLine: (contactId: string) => `/person/${contactId}?write=1`,
   intro: (contactId: string) => `/intro/${contactId}`,
-  /** A scanned code opened as a link (asks "Connect with this person?" first). */
+  /** The page of a scanned code opened as a link: "Connect" there asks its owner. */
   connect: (token: string) => `/c/${encodeURIComponent(token)}`,
 } as const;
 
@@ -73,7 +102,7 @@ export function hasScreenBelow(state: BackState | undefined): boolean {
 }
 
 /** Signed-in places a link may open: the tabs and the screens outside them. */
-const SIGNED_IN_PATH = /^\/(network|meet|inbox|chat|person|intro|profile)(\/|\?|$)/;
+const SIGNED_IN_PATH = /^\/(network|meet|inbox|chat|person|intro|profile|settings|ask|asks|pick|introduce|introductions)(\/|\?|$)/;
 
 /** expo-linking's parse() of a URL. */
 export type ParsedLink = {

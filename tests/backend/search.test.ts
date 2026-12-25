@@ -39,16 +39,40 @@ describe('keyword matching', () => {
     const counts = Object.fromEntries(result.through.map((t) => [t.mutual.first_name, t.count]));
     expect(counts).toEqual({ Sam: 2, Dev: 1 }); // Sam: Priya and Noor; Dev: Priya
     expect(result.tags).toEqual(['fundraising']);
-    expect(result.through[0].mutual.first_name).toBe('Sam'); // highest count first
+    // Closest first (Dev met Agrim last), whatever the counts.
+    expect(result.through.map((t) => t.mutual.first_name)).toEqual(['Dev', 'Sam']);
   });
 
   it('explicit tags match exactly, alone or with text', async () => {
     const byTag = await agrim.api.searchNetwork({ tags: ['venture-capital'] });
     expect(byTag.through).toEqual([{ mutual: expect.objectContaining({ id: sam.id }), count: 1 }]);
-    expect(byTag.tags).toEqual(['venture-capital']);
+    expect(byTag.tags).toEqual([]); // Only Noor holds it: counted, never named.
     const both = await agrim.api.searchNetwork({ text: 'a seed round', tags: ['angel-investing', 'venture-capital'] });
     expect(Object.fromEntries(both.through.map((t) => [t.mutual.first_name, t.count]))).toEqual({ Sam: 2, Dev: 1 });
-    expect(both.tags).toEqual(['angel-investing', 'venture-capital']);
+    expect(both.tags).toEqual([]);
+  });
+
+  it('names a tag of unmet people only when two of them hold it, or a direct contact does', async () => {
+    const [me, mutual, second, one, two] = await Promise.all(
+      ['Me', 'Mutual', 'Second', 'One', 'Two'].map((name) => createUser(name)));
+    await meet(mutual, me);
+    await meet(second, me);
+    for (const hidden of [one, two]) await meet(hidden, mutual);
+    await meet(one, second); // The same person through two connections is still one person.
+    const search = () => me.api.searchNetwork({ text: 'pottery' });
+    await one.api.updateProfile({ tags: ['pottery'] });
+    let found = await search();
+    expect(Object.fromEntries(found.through.map((t) => [t.mutual.first_name, t.count]))).toEqual({ Mutual: 1, Second: 1 });
+    expect(found.tags).toEqual([]);
+    // Two people, each with a word of their own: still nobody's tag to name.
+    await two.api.updateProfile({ tags: ['pottery-kilns'] });
+    found = await search();
+    expect(found.through.find((t) => t.mutual.first_name === 'Mutual')?.count).toBe(2);
+    expect(found.tags).toEqual([]);
+    await two.api.updateProfile({ tags: ['pottery', 'pottery-kilns'] });
+    expect((await search()).tags).toEqual(['pottery']);
+    await mutual.api.updateProfile({ tags: ['pottery-kilns'] });
+    expect((await search()).tags).toEqual(['pottery', 'pottery-kilns']);
   });
 
   it('filler words alone match nothing; an empty ask returns empty lists', async () => {

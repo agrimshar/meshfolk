@@ -1,17 +1,16 @@
 import type { ReactNode } from 'react';
-import { Pressable } from 'react-native';
 
 import { useTheme } from '@/theme';
 
-import { focusRing } from './Button';
 import { Icon } from './Icon';
 import { icons } from './icons';
 import { Text } from './Text';
+import { Touchable } from './Touchable';
 
 /**
- * The last chip in an editable set (.mf-chip--add): 36px, padding 0 12px, pill, 4px gap,
- * transparent, a 1.5px dashed `on-surface-variant` border, icons.add at 18px then
- * "Add" as <Text variant="label">, on-surface. hitSlop 6 above and below.
+ * The last chip in an editable set (.mf-chip--add): 36px tall as TagChip, padding 0 12px, round
+ * ends, 4px gap, transparent, a 1.5px dashed `control-outline` border, icons.add at 18px then
+ * "Add" as <Text variant="label">, on-surface. 48px target.
  * Role button, label "Add a tag". Opens the Add a tag popup (44) or, in onboarding (04),
  * the same popup.
  *
@@ -23,32 +22,29 @@ export type AddChipProps = {
 
 export function AddChip({ onPress }: AddChipProps): ReactNode {
   const theme = useTheme();
+  const line = theme.stroke.control;
   return (
-    <Pressable
+    <Touchable
       onPress={onPress}
-      accessibilityRole="button"
       accessibilityLabel="Add a tag"
-      // 36px tall plus 6 above and below is the 48px target.
-      hitSlop={{ top: 6, bottom: 6 }}
-      style={(state) => [
-        {
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: theme.space[1],
-          minHeight: 36,
-          paddingHorizontal: theme.space[3],
-          borderRadius: theme.radius.pill,
-          alignSelf: 'flex-start',
-          borderWidth: 1.5,
-          borderStyle: 'dashed',
-          borderColor: theme.colors.onSurfaceVariant,
-        },
-        focusRing(theme, (state as { focused?: boolean }).focused),
-        { opacity: state.pressed ? 0.85 : 1 },
-      ]}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: theme.space[1],
+        // As large as its neighbours: the border takes its width from the padding, and the height
+        // holds where a screen draws 1.5px as 1.
+        minHeight: (theme.type.label.lineHeight ?? 0) + theme.space[2] * 2,
+        paddingHorizontal: theme.space[3] - line,
+        paddingVertical: theme.space[2] - line,
+        borderRadius: theme.radius.lg,
+        alignSelf: 'flex-start',
+        borderWidth: line,
+        borderStyle: 'dashed',
+        borderColor: theme.colors.controlOutline,
+      }}
     >
       <Icon icon={icons.add} size="sm" />
       <Text variant="label">Add</Text>
-    </Pressable>
+    </Touchable>
   );
 }

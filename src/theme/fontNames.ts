@@ -16,7 +16,7 @@ export const sansFamilies = {
  * opsz 24 letters. Each size here has its own font file cut at opsz = size. Keep this list
  * in step with SERIF_SIZES in scripts/build-fonts.py.
  */
-export const serifSizes = [22, 24, 26, 28, 30, 34, 56] as const;
+export const serifSizes = [24, 28, 34, 40] as const;
 export type SerifSize = (typeof serifSizes)[number];
 
 /** Family name of the serif at one size. Throws for a size without a font file. */

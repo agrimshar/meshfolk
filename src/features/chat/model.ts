@@ -1,41 +1,32 @@
-// Chats: copy and pure view models for the Chats list and one chat.
-import type {
-  ChatDetail,
-  ChatListItem,
-  ChatMember,
-  ConversationKind,
-  MemberRole,
-  Message,
-  NetworkContact,
-} from '@/lib/api.types';
-import { NOT_SENT_LINE } from '@/lib/errors';
-import { calendarDaysAgo, clockTime, countPeople, joinNames, metInPersonLine, possessive, shortDate } from '@/lib/format';
+// One chat: its words, its header, its people and its menus. Pure.
+// The list is in chatList.ts, the messages in thread.ts, the first words in starters.ts.
+import type { ChatDetail, ChatMember, MemberRole, NetworkContact } from '@/lib/api.types';
+import { countPeople, joinNames, metInPersonLine, possessive } from '@/lib/format';
 import { routes } from '@/lib/routes';
 
 import { profileMenuCopy } from '../safety/model';
 
+/** Words with no frame are decided here. */
 export const chatCopy = {
-  composerLabel: 'Message',
-  composerPlaceholder: 'Message',
-  send: 'Send',
-  back: 'Back',
-  more: 'More',
-  notSent: NOT_SENT_LINE,
-  /** Group chat menu (41, 42). */
+  /** Over the thread. Messages wait too, not only answers. */
+  offline: "You're offline. Your messages send when you're back.",
+  /** Under a message that did not go. The line before them comes from src/lib/errors.ts. */
+  notSent: { again: 'Try again', edit: 'Edit', discard: 'Discard' },
+  /** The round button over the thread, once I have scrolled away from the newest message. */
+  newest: { label: 'Go to the newest message', fresh: 'New messages. Go to the newest' },
+  /** The chat menus (41, 42). What muting does is true with and without notifications on. */
   menu: {
     title: 'Group chat',
     mute: 'Mute',
-    /** Not drawn: decided here. */
     unmute: 'Unmute',
-    muteSub: 'No notifications from this chat.',
-    /** Not drawn: decided here. */
-    unmuteSub: 'Get notifications from this chat again.',
-    reportSub: 'Only the meshfolk team sees a report.',
+    muteSub: 'No notifications from this chat. Nobody is told.',
+    unmuteSub: 'This chat can send you notifications again.',
+    muted: 'Muted.',
+    unmuted: 'Unmuted.',
     leave: 'Leave chat',
     leaveSub: "The others see that you left. You can't rejoin.",
     cancel: 'Cancel',
   },
-  /** Leave confirm (not drawn: decided here; the handoff asks for a confirm). */
   leaveConfirm: {
     title: 'Leave this chat?',
     body: "The others see that you left. You can't rejoin.",
@@ -47,11 +38,46 @@ export const chatCopy = {
    * removal; brief 03 D15: a block, either side). Word for word from the handoff.
    */
   notConnected: "You're not connected. Scan each other's code in person to connect again.",
-  /** "People in this chat" (F14; not drawn). A row's second line. */
-  people: { title: 'People in this chat', met: 'Met in person' },
+  /** In place of the composer in a group chat I left. */
+  left: 'You left this chat. You can still read it.',
+  /** "People in this chat" (F14), and a row's second line. */
+  people: { title: 'People in this chat', met: 'Met in person', introduced: 'Introduced', notConnected: 'Not connected', blocked: 'Blocked' },
+  /** The menu of somebody in the chat whose profile I cannot open. */
+  person: { notConnected: "You're not connected." },
   /** The direct chat menu's own item (F14). */
   deleteChat: 'Delete chat',
+  /** The thread, for a screen reader (web), what it says when something changes, and under a message on its way. */
+  thread: { label: 'Messages', notSent: 'Your message was not sent.', sending: 'Sending', waiting: 'Waiting to send' },
+  /** The menu of one message. */
+  message: {
+    copy: 'Copy',
+    copied: 'Copied.',
+    copyFailed: "That didn't copy. Try again.",
+    openLink: 'Open link',
+    report: 'Report message',
+    reportSub: 'Only the meshfolk team sees a report.',
+    cancel: 'Cancel',
+  },
+  /** Before a link in a message opens. */
+  link: {
+    title: 'Open this link?',
+    body: 'It opens outside meshfolk.',
+    confirm: 'Open link',
+    cancel: 'Cancel',
+    failed: "That link didn't open.",
+  },
 } as const;
+
+/**
+ * In place of a chat that was here and is gone: its other person, or everybody else in it, deleted
+ * their account. It says what that means for this chat and not why.
+ */
+export function goneLine(detail: Pick<ChatDetail, 'kind' | 'members'>): string {
+  const [other] = detail.members;
+  return detail.kind === 'direct' && other
+    ? `Your chat with ${other.first_name} is gone. New messages can't be sent there.`
+    : 'This chat is gone. Nobody else is in it any more.';
+}
 
 /** Delete chat confirm (F14), word for word from the handoff. */
 export function deleteChatCopy(name: string) {
@@ -86,22 +112,17 @@ export type ChatPersonVM = {
   face: number;
   /** Introduced: the dashed ring of a weak tie, as in All people. */
   weakTie: boolean;
-  /** "Met in person", "Introduced by Sam", or null (not connected, or the introducer is gone). */
-  subtitle: string | null;
-  /** memberHref; null: the row is not a button. */
+  /** "Met in person", "Introduced by Sam" ("Introduced" once Sam is gone), "Not connected", "Blocked". */
+  subtitle: string;
+  /** memberHref. Null: a press opens what I can do about them (personMenu). */
   href: string | null;
   accessibilityLabel: string;
 };
 
 /** Everyone in the chat but me, in title order; members who left are not in it any more. */
-export function chatPeople(members: readonly ChatMember[]): ChatPersonVM[] {
+export function chatPeople(members: readonly ChatMember[], blocked: readonly string[] = []): ChatPersonVM[] {
   return orderedOthers(members.filter((m) => !m.left_at)).map((m) => {
-    const subtitle =
-      m.kind === 'met'
-        ? chatCopy.people.met
-        : m.kind === 'introduced' && m.introduced_by_name
-          ? `Introduced by ${m.introduced_by_name}`
-          : null;
+    const subtitle = blocked.includes(m.id) ? chatCopy.people.blocked : howConnected(m);
     return {
       id: m.id,
       firstName: m.first_name,
@@ -109,9 +130,15 @@ export function chatPeople(members: readonly ChatMember[]): ChatPersonVM[] {
       weakTie: m.kind === 'introduced',
       subtitle,
       href: memberHref(m),
-      accessibilityLabel: subtitle ? `${m.first_name}. ${subtitle}` : m.first_name,
+      accessibilityLabel: `${m.first_name}. ${subtitle}`,
     };
   });
+}
+
+function howConnected({ kind, introduced_by_name: by }: Pick<ChatMember, 'kind' | 'introduced_by_name'>): string {
+  if (kind === 'met') return chatCopy.people.met;
+  if (kind === 'introduced') return by ? `Introduced by ${by}` : chatCopy.people.introduced;
+  return chatCopy.people.notConnected;
 }
 
 const ROLE_ORDER: Record<MemberRole, number> = { requester: 0, target: 1, member: 2, introducer: 3 };
@@ -140,210 +167,6 @@ export function introSubtitle(
   const introducer = myRole === 'introducer' ? 'you' : members.find((m) => m.role === 'introducer')?.first_name;
   const present = (meLeft ? 0 : 1) + members.filter((m) => !m.left).length;
   return introducer ? `Intro by ${introducer}, ${countPeople(present)}` : countPeople(present);
-}
-
-/** The Chats list's second line: "Priya: Happy to. ..." in a group, the text alone in a direct chat. */
-export function previewLine(
-  kind: ConversationKind,
-  last: ChatListItem['last_message'],
-  myId: string | undefined,
-): string {
-  if (!last) return '';
-  if (last.kind === 'system') return last.preview;
-  if (last.sender_id && last.sender_id === myId) return `You: ${last.preview}`;
-  if (kind === 'intro' && last.sender_first_name) return `${last.sender_first_name}: ${last.preview}`;
-  return last.preview;
-}
-
-export type ChatRowVM = {
-  id: string;
-  title: string;
-  subtitle: string;
-  /** One face (direct, PersonRow leading <Avatar>) or two (group, <AvatarStack>). */
-  faces: number[];
-  /** A message from someone else after I last read. Not drawn per row; it feeds the dots. */
-  unread: boolean;
-  muted: boolean;
-  accessibilityLabel: string;
-  href: string;
-};
-
-export function chatRow(item: ChatListItem, myId: string | undefined): ChatRowVM {
-  const others = orderedOthers(item.members);
-  const title = item.kind === 'direct' ? (others[0]?.first_name ?? '') : chatTitle(item.members);
-  const subtitle = previewLine(item.kind, item.last_message, myId);
-  return {
-    id: item.id,
-    title,
-    subtitle,
-    faces: others.slice(0, item.kind === 'direct' ? 1 : 2).map((m) => m.avatar),
-    unread: item.unread,
-    muted: item.muted,
-    accessibilityLabel: subtitle ? `${title}. ${subtitle}` : title,
-    href: routes.chat(item.id),
-  };
-}
-
-/** Under my newest message: "Read 12:41" ("Read Nov 20" on an older day). */
-function readStamp(readAt: string, now: Date): string {
-  return calendarDaysAgo(readAt, now) <= 0 ? clockTime(readAt) : shortDate(readAt, now);
-}
-
-/**
- * The read line under my newest sent message (Bubble README, frames 13 and 26):
- * - direct: "Read 12:41" once the other person's read_at is at or after the message, else "Sent".
- * - group: "Read 12:41" once everyone still in the chat has read it (the time the last of
- *   them did); "Read by Priya" / "Read by Sam and Priya" while only some have; else "Sent".
- * Members who left before the message was sent do not count.
- */
-export function readReceipt(
-  kind: ConversationKind,
-  message: Pick<Message, 'created_at'>,
-  members: readonly Pick<ChatMember, 'first_name' | 'read_at' | 'left_at'>[],
-  now: Date = new Date(),
-): string {
-  const at = new Date(message.created_at).getTime();
-  const present = members.filter((m) => !m.left_at || new Date(m.left_at).getTime() > at);
-  const readers = present.filter((m) => m.read_at && new Date(m.read_at).getTime() >= at);
-  if (readers.length === 0) return 'Sent';
-  if (kind === 'direct' || readers.length === present.length) {
-    const last = readers.reduce((a, b) => (new Date(a.read_at!).getTime() >= new Date(b.read_at!).getTime() ? a : b));
-    return `Read ${readStamp(last.read_at!, now)}`;
-  }
-  return `Read by ${joinNames(orderedNames(readers))}`;
-}
-
-function orderedNames(members: readonly { first_name: string }[]): string[] {
-  return members.map((m) => m.first_name).sort((a, b) => a.localeCompare(b));
-}
-
-/** A message I sent that the server has not stored yet (queued or failed). */
-export type LocalMessage = {
-  clientId: string;
-  body: string;
-  sentAt: string;
-  status: 'pending' | 'failed';
-};
-
-export type BubbleItemVM = {
-  type: 'bubble';
-  key: string;
-  /** <Bubble kind>: mine; theirs (direct chat); intro (the introducer's note); card (others in a group). */
-  kind: 'mine' | 'theirs' | 'intro' | 'card';
-  text: string;
-  /** Group chats: the sender's first name above the bubble. */
-  senderName?: string;
-  /** The intro bubble only: the introducer's face next to the name. */
-  senderFace?: number;
-  /** Group chats (F14): where the sender line leads (memberHref), when it leads anywhere. */
-  senderHref?: string;
-  /** With senderHref: "View Sam's profile". */
-  senderLabel?: string;
-  /** Queued or sending: draw it normally (it is on its way). */
-  pending: boolean;
-  /** Draw dimmed with <NotSentNotice onRetry={retryKey}/> under it. */
-  failed: boolean;
-  /** <ReadReceipt text>, under my newest sent message only; else null. */
-  receipt: string | null;
-  /** For failed bubbles: the client id to pass to retry(). */
-  retryKey: string | null;
-};
-
-export type SystemItemVM = { type: 'system'; key: string; text: string };
-
-export type ChatItemVM = BubbleItemVM | SystemItemVM;
-
-/**
- * The thread, newest first (render with an inverted FlatList): my queued and failed
- * messages (newest), then the server's messages. A queued message the server already has
- * (same client_id) is shown once, as the server's.
- */
-export function threadItems(args: {
-  kind: ConversationKind;
-  messages: readonly Message[];
-  local: readonly LocalMessage[];
-  myId: string | undefined;
-  members: readonly ChatMember[];
-  now?: Date;
-}): ChatItemVM[] {
-  const { kind, messages, myId, members } = args;
-  const now = args.now ?? new Date();
-  const stored = new Set(messages.map((m) => m.client_id).filter(Boolean));
-  const local = args.local
-    .filter((l) => !stored.has(l.clientId))
-    .sort((a, b) => (a.sentAt < b.sentAt ? 1 : -1));
-  const byId = new Map(members.map((m) => [m.id, m]));
-
-  const items: ChatItemVM[] = local.map((l) => ({
-    type: 'bubble',
-    key: `local:${l.clientId}`,
-    kind: 'mine',
-    text: l.body,
-    pending: l.status === 'pending',
-    failed: l.status === 'failed',
-    receipt: null,
-    retryKey: l.status === 'failed' ? l.clientId : null,
-  }));
-
-  const sorted = [...messages].sort((a, b) => b.id - a.id);
-  for (const m of sorted) {
-    if (m.kind === 'system') {
-      items.push({ type: 'system', key: `m:${m.id}`, text: m.body });
-      continue;
-    }
-    const sender = m.sender_id ? byId.get(m.sender_id) : undefined;
-    const mine = Boolean(myId) && m.sender_id === myId;
-    // Others' sender lines in a group chat open their profile (F14).
-    const href = !mine && kind === 'intro' && sender ? memberHref(sender) : null;
-    const link = href && sender ? { senderHref: href, senderLabel: viewProfileLabel(sender.first_name) } : {};
-    let bubble: BubbleItemVM;
-    if (m.kind === 'intro') {
-      bubble = {
-        type: 'bubble',
-        key: `m:${m.id}`,
-        kind: mine ? 'mine' : 'intro',
-        text: m.body,
-        senderName: mine ? undefined : sender?.first_name,
-        senderFace: mine ? undefined : sender?.avatar,
-        ...(mine ? {} : link),
-        pending: false,
-        failed: false,
-        receipt: null,
-        retryKey: null,
-      };
-    } else {
-      bubble = {
-        type: 'bubble',
-        key: `m:${m.id}`,
-        kind: mine ? 'mine' : kind === 'direct' ? 'theirs' : 'card',
-        text: m.body,
-        senderName: !mine && kind === 'intro' ? sender?.first_name : undefined,
-        ...(!mine && kind === 'intro' && sender ? link : {}),
-        pending: false,
-        failed: false,
-        receipt: null,
-        retryKey: null,
-      };
-    }
-    items.push(bubble);
-  }
-
-  // The read line goes under my newest message, only if the server has it and nothing follows
-  // it (frames 13 and 26 draw it; 33 and 42, where a reply or a system line follows, do not).
-  const newest = items[0];
-  const newestMine = newest?.type === 'bubble' && newest.kind === 'mine' ? newest : undefined;
-  if (newestMine && !newestMine.pending && !newestMine.failed && newestMine.key.startsWith('m:')) {
-    const id = Number(newestMine.key.slice(2));
-    const message = sorted.find((m) => m.id === id);
-    if (message) newestMine.receipt = readReceipt(kind, message, members, now);
-  }
-  return items;
-}
-
-/** Who is typing, as TypingDots wants it ("Sam is typing" is built by the component). */
-export function typingName(typingIds: readonly string[], members: readonly ChatMember[]): string | null {
-  for (const m of orderedOthers(members)) if (typingIds.includes(m.id)) return m.first_name;
-  return null;
 }
 
 export type ChatHeaderVM = {
@@ -402,31 +225,78 @@ export function focusMember(detail: Pick<ChatDetail, 'kind' | 'me' | 'members'>)
   return others.find((m) => m.role === wanted) ?? others[0];
 }
 
+type MenuLine = { label: string; sub: string };
+
+/**
+ * The group chat menu (41, 42), in this order: "People in this chat", Mute or Unmute, "Report
+ * Agrim", "Block Agrim" (danger; not once I have), "Leave chat" (danger), then "Cancel". Report and
+ * Block are about focusMember; everybody else is in "People in this chat".
+ */
 export type GroupMenuVM = {
   title: string;
-  viewProfileLabel: string;
-  muteLabel: string;
-  muteSub: string;
-  reportLabel: string;
-  reportSub: string;
-  leaveLabel: string;
-  leaveSub: string;
+  /** Null once the others left: nobody to show. */
+  people: string | null;
+  mute: MenuLine;
+  report: MenuLine;
+  block: MenuLine | null;
+  leave: MenuLine;
   cancelLabel: string;
 };
 
-export function groupMenu(focus: Pick<ChatMember, 'first_name'>, muted: boolean): GroupMenuVM {
-  const name = focus.first_name;
+const muteLine = (muted: boolean): MenuLine =>
+  muted
+    ? { label: chatCopy.menu.unmute, sub: chatCopy.menu.unmuteSub }
+    : { label: chatCopy.menu.mute, sub: chatCopy.menu.muteSub };
+
+const NO_MORE_MESSAGES = "You won't see each other's messages from now on.";
+
+/** Block, for somebody I share a group chat with: the chat stays, we stop hearing each other. */
+function blockHere(person: Pick<ChatMember, 'first_name' | 'kind'>): MenuLine {
+  const { block } = profileMenuCopy(person.first_name);
+  return person.kind ? block : { ...block, sub: NO_MORE_MESSAGES };
+}
+
+export function groupMenu(
+  focus: Pick<ChatMember, 'first_name' | 'kind'>,
+  { muted, blocked = false, alone = false }: { muted: boolean; blocked?: boolean; alone?: boolean },
+): GroupMenuVM {
   return {
     title: chatCopy.menu.title,
-    viewProfileLabel: viewProfileLabel(name),
-    muteLabel: muted ? chatCopy.menu.unmute : chatCopy.menu.mute,
-    muteSub: muted ? chatCopy.menu.unmuteSub : chatCopy.menu.muteSub,
-    reportLabel: `Report ${name}`,
-    reportSub: chatCopy.menu.reportSub,
-    leaveLabel: chatCopy.menu.leave,
-    leaveSub: chatCopy.menu.leaveSub,
+    people: alone ? null : chatCopy.people.title,
+    mute: muteLine(muted),
+    report: profileMenuCopy(focus.first_name).report,
+    block: blocked ? null : blockHere(focus),
+    leave: { label: chatCopy.menu.leave, sub: chatCopy.menu.leaveSub },
     cancelLabel: chatCopy.menu.cancel,
   };
+}
+
+/** What I can do about somebody in a group chat who is not in my network. */
+export type PersonMenuVM = { title: string; line: string; report: MenuLine; block: MenuLine | null; cancelLabel: string };
+
+export function personMenu(person: Pick<ChatMember, 'first_name' | 'kind'>, blocked: boolean): PersonMenuVM {
+  return {
+    title: person.first_name,
+    line: blocked ? chatCopy.people.blocked : chatCopy.person.notConnected,
+    report: profileMenuCopy(person.first_name).report,
+    block: blocked ? null : blockHere(person),
+    cancelLabel: chatCopy.menu.cancel,
+  };
+}
+
+/** The Block confirm for somebody who is not in my network: there is nothing to leave. */
+export function blockApartBody(name: string): string {
+  return `${name} can't message you or ask you for help, and won't see you in search. ${name} isn't told. You can unblock in Settings.`;
+}
+
+/** The Block confirm in a group chat: we may never have been connected, and the chat goes on. */
+export function blockHereBody(name: string): string {
+  return `This chat goes on, but you and ${name} won't see each other's messages. ${name} can't ask you for help, and won't see you in search. ${name} isn't told. You can unblock in Settings.`;
+}
+
+/** After a block in a group chat: the chat goes on, and this is what changed in it. */
+export function blockedHereLine(name: string): string {
+  return `Blocked ${name}. ${NO_MORE_MESSAGES}`;
 }
 
 /**
@@ -434,16 +304,15 @@ export function groupMenu(focus: Pick<ChatMember, 'first_name'>, muted: boolean)
  * name. In this order: "View Sam's profile", Mute or Unmute, "Remove from network", "Report
  * Sam", "Block Sam" (danger), "Delete chat" (danger), then "Cancel". View profile and Remove
  * only while Sam is in my network (null otherwise: there is no profile to open and nothing to
- * remove).
+ * remove, and a block does not say that Sam leaves it).
  */
 export type DirectMenuVM = {
   title: string;
   viewProfileLabel: string | null;
-  muteLabel: string;
-  muteSub: string;
-  remove: { label: string; sub: string } | null;
-  report: { label: string; sub: string };
-  block: { label: string; sub: string };
+  mute: MenuLine;
+  remove: MenuLine | null;
+  report: MenuLine;
+  block: MenuLine;
   deleteLabel: string;
   cancelLabel: string;
 };
@@ -454,11 +323,10 @@ export function directMenu(person: Pick<ChatMember, 'first_name'>, muted: boolea
   return {
     title: name,
     viewProfileLabel: inNetwork ? viewProfileLabel(name) : null,
-    muteLabel: muted ? chatCopy.menu.unmute : chatCopy.menu.mute,
-    muteSub: muted ? chatCopy.menu.unmuteSub : chatCopy.menu.muteSub,
+    mute: muteLine(muted),
     remove: inNetwork ? safety.remove : null,
     report: safety.report,
-    block: safety.block,
+    block: inNetwork ? safety.block : { ...safety.block, sub: `${name} can't reach you.` },
     deleteLabel: chatCopy.deleteChat,
     cancelLabel: chatCopy.menu.cancel,
   };

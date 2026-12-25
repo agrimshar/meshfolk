@@ -91,13 +91,6 @@ export async function waitingAsks(env, requester) {
   return inbox.filter((r) => r.role === 'requester' && r.status === 'waiting');
 }
 
-/** Cancel every request of mine that reads Waiting (cancel_intro_request). Returns the ids. */
-export async function cancelWaiting(env, requester) {
-  const ids = (await waitingAsks(env, requester)).map((r) => r.id);
-  for (const id of ids) await call(env, requester, 'cancel_intro_request', { p_request: id });
-  return ids;
-}
-
 let pgModule = null;
 function pg() {
   if (!pgModule) pgModule = createRequire(path.join(repoRoot, 'tests/backend/package.json'))('pg');
@@ -218,13 +211,5 @@ export async function freeToAsk(env, requester, mutualId) {
       [ids],
     );
     return ids.length;
-  });
-}
-
-/** The ids of a world's accounts by first key: { agrim, sam, ... } from their emails. */
-export async function worldIds(world) {
-  return asAdmin(async (db) => {
-    const res = await db.query("select id, split_part(email, '@', 1) as local from auth.users where email like $1", [`${world}.%@meshfolk.test`]);
-    return Object.fromEntries(res.rows.map((r) => [r.local.slice(world.length + 1), r.id]));
   });
 }

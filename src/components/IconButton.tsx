@@ -1,10 +1,10 @@
-import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
+import type { StyleProp, ViewStyle } from 'react-native';
 
 import { useTheme, type ColorToken } from '@/theme';
 
-import { focusRing } from './Button';
 import { Glass } from './Glass';
 import { Icon, type LucideIcon } from './Icon';
+import { Touchable } from './Touchable';
 
 export type IconButtonVariant = 'glass' | 'plain' | 'solid' | 'close';
 
@@ -18,13 +18,13 @@ export type IconButtonProps = {
    * - glass (.mf-iconbtn): 48px glass circle, on-surface icon. Back in chats, onboarding, All people, Past requests; More and Back on a Connection profile; Close camera.
    * - plain (.mf-iconbtn with no glass): 48px, transparent, on-surface icon. Back on Your profile and Introduced contact; More in a group chat header.
    * - solid (.mf-iconbtn--solid): 48px `accent` circle with the onAccent icon. The send button in the composer.
-   * - close (.mf-popup__close, search clear): 40px, transparent, on-surface-variant icon at 20px.
+   * - close (.mf-popup__close): 48px, transparent, on-surface-variant icon at 20px. Close on a popup, Dismiss on a step.
    * @default 'glass'
    */
   variant?: IconButtonVariant;
   disabled?: boolean;
   /**
-   * A disabled button is drawn at opacity 0.38. Set false to keep full colour: the empty Send in the composer
+   * A disabled button is dimmed (`state.disabled`). Set false to keep full colour: the empty Send in the composer
    * (frames 13, 18, 26, 33, 49). It still ignores presses and still reports disabled to assistive tech.
    * @default true
    */
@@ -34,22 +34,22 @@ export type IconButtonProps = {
 };
 
 /**
- * A round button with one icon (.mf-iconbtn). Always 48px except `close` (40px, as drawn
- * in popups and the search bar; its hit slop brings the target to 48).
+ * A round button with one icon (.mf-iconbtn), 48px. It keeps its size when text grows; on iOS a
+ * long press then shows the icon's name large.
  */
 export function IconButton({
   icon,
   accessibilityLabel,
   onPress,
   variant = 'glass',
-  disabled,
+  disabled = false,
   dimWhenDisabled = true,
   style,
 }: IconButtonProps) {
   const theme = useTheme();
-  const size = variant === 'close' ? 40 : theme.space[12];
-  const color: ColorToken =
-    variant === 'solid' ? 'onAccent' : variant === 'close' ? 'onSurfaceVariant' : 'onSurface';
+  const close = variant === 'close';
+  const size = theme.layout.minTouch;
+  const color: ColorToken = variant === 'solid' ? 'onAccent' : close ? 'onSurfaceVariant' : 'onSurface';
   const shape: ViewStyle = {
     width: size,
     height: size,
@@ -57,30 +57,26 @@ export function IconButton({
     alignItems: 'center',
     justifyContent: 'center',
   };
-  const glyph = <Icon icon={icon} size={variant === 'close' ? 'close' : 'md'} color={color} />;
+  const glyph = <Icon icon={icon} size={close ? 'close' : 'md'} color={color} />;
 
   return (
-    <Pressable
+    <Touchable
       onPress={onPress}
       disabled={disabled}
-      accessibilityRole="button"
+      dimWhenDisabled={dimWhenDisabled}
+      feedback={variant === 'glass' ? 'glass' : 'quiet'}
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled: !!disabled }}
-      hitSlop={variant === 'close' ? 4 : 0}
-      style={(state) => [
-        { borderRadius: theme.radius.pill },
-        focusRing(theme, (state as { focused?: boolean }).focused),
-        { opacity: disabled ? (dimWhenDisabled ? 0.38 : 1) : state.pressed ? 0.7 : 1 },
-        style,
-      ]}
+      accessibilityShowsLargeContentViewer
+      accessibilityLargeContentTitle={accessibilityLabel}
+      style={[shape, variant === 'solid' ? { backgroundColor: theme.colors.accent } : null, style]}
     >
       {variant === 'glass' ? (
         <Glass radius={theme.radius.pill} style={shape}>
           {glyph}
         </Glass>
       ) : (
-        <View style={[shape, variant === 'solid' ? { backgroundColor: theme.colors.accent } : null]}>{glyph}</View>
+        glyph
       )}
-    </Pressable>
+    </Touchable>
   );
 }

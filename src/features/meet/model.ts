@@ -1,5 +1,6 @@
 // Meet: copy and the pure rules for the live code, the scan and the Connected popup.
-import type { ConnectedContact } from '@/lib/api.types';
+import type { ConnectedContact, RedeemResult, StoryFact } from '@/lib/api.types';
+import { calendarDaysAgo, shortDate } from '@/lib/format';
 import { formatTag } from '@/lib/tags';
 
 export const meetCopy = {
@@ -7,14 +8,27 @@ export const meetCopy = {
   title: 'Your code.',
   /** Meet: first run (05), shown while I have no connections. */
   firstTitle: 'Meet your first person.',
-  firstSub: 'Show them your code, or scan theirs.',
+  firstSub: "Start with someone you already know. They don't need the app: their phone's camera reads your code.",
+  /** The same on one line, for a short window. */
+  firstSubShort: 'No app needed, just their camera.',
+  /** In place of a code, when none could be made. The next try comes by itself, so nothing asks for a press. */
+  noCode: {
+    offline: "You're offline.\nYour code is back when you are.",
+    failed: "Your code didn't load.\nTrying again.",
+  },
+  /** The owner's toast when a phone camera opened my code: joining takes them a while. One line, so it leaves the next code free. */
+  codeHeld: 'Scanned. Give them a moment.',
   scan: 'Scan',
+  /** Said after "Scan" by a screen reader. */
+  scanSpoken: 'Opens the camera to read their code.',
   /** Scan (16). */
   scanHint: 'Point at their code.',
   cameraLabel: 'Camera view. Scan a code',
   closeCamera: 'Close camera',
   /** Scan, under the viewfinder (F11). */
   scanCaption: 'It connects as soon as it reads.',
+  /** In its place while another code stays in the picture. */
+  scanForeign: "That's not a meshfolk code.",
   showMyCode: 'Show my code',
   /** Scan, the flashlight button (F11, native only). The label says what a press does. */
   torchTurnOn: 'Turn on flashlight',
@@ -23,70 +37,48 @@ export const meetCopy = {
   cameraOff: {
     title: 'Camera access is off',
     body: "Turn it on in Settings to scan someone's code. You can still show yours.",
-    openSettings: 'Open Settings',
-    showMyCode: 'Show my code',
+    action: 'Open Settings',
   },
-  /** Scan: code expired (48), also after a /c/<token> link that did not work. */
+  /** The same in a browser: it has no Settings to open, and asks once more at most. */
+  cameraOffWeb: {
+    title: 'Camera access is off',
+    body: 'Allow the camera for this site in your browser, then try again. You can still show your code.',
+    action: 'Try again',
+  },
+  /** Access was given and no picture came: no camera, or another app holds it. */
+  cameraFailed: {
+    title: "The camera didn't start",
+    body: 'Another app may be using it. You can still show your code.',
+    action: 'Try again',
+  },
+  /** Scan: a used, old or own code (48). */
   expired: {
     title: 'That code has expired',
     body: 'Codes change every minute. Ask them to open Meet again, then scan the new one.',
     action: 'Scan again',
     close: 'Close',
   },
-  /** Connected (17, 55). */
+  /** Connected (17, 55). Under my own face. */
+  you: 'You',
   sayHello: 'Say hello',
   close: 'Close',
   /** Connected after an introduced connection became met (F22 `upgraded`); in place of her sentence. */
   upgradedLine: "You've met in person. You're fully connected now.",
-  /** Already connected (F22 `already`): the scanner's popup, the owner's toast. */
-  already: {
-    title: (name: string) => `You're already connected with ${name}`,
+  /** Someone I know already (F22 `already`; product rule "Met again"). */
+  again: {
+    title: 'Good to see you again',
+    /** The second scan of one day records nothing. */
+    sameDay: (name: string) => `You're already connected with ${name}`,
+    lastMet: (name: string, when: string) => `You last met ${name} ${when}.`,
+    done: 'Done',
     message: 'Message',
-    viewProfile: 'View profile',
-    viewProfileLabel: (name: string) => `View ${name}'s profile`,
+    messageLabel: (name: string) => `Message ${name}`,
+    /** The owner's toast when their code is scanned a second time that day. */
     toast: (name: string) => `Already connected with ${name}.`,
   },
-  /**
-   * /c/<token> opened as a link: a link alone never connects (product rule 1: only a live code
-   * scanned in person). The person confirms first. Words from the coordinator (security review).
-   */
-  connectLink: {
-    title: 'Connect with this person?',
-    body: "Someone's code brought you here. Connect only if you are with them now.",
-    confirm: 'Connect',
-    cancel: 'Not now',
-  },
+  /** Scan: under the person I just met, while the camera waits. */
+  next: 'Next person',
 } as const;
-
-/**
- * What /c/<token> does on arrival.
- * - 'nothing': inside a frame on the web (another page could trick a press): show the plain
- *   ground only; keep nothing, redeem nothing.
- * - 'wait': the session is not known yet.
- * - 'invalid': not a code at all: no request; Meet says "That code has expired" (signed in),
- *   or the person goes on to sign in.
- * - 'keep': signed out or onboarding: keep the token for after sign in (never redeemed by itself).
- * - 'confirm': signed in: ask "Connect with this person?"; only "Connect" redeems.
- */
-export function connectLinkStep(input: {
-  token: string | null;
-  framed: boolean;
-  session: 'loading' | 'error' | 'signedOut' | 'needsOnboarding' | 'ready';
-}): 'nothing' | 'wait' | 'invalid' | 'keep' | 'confirm' {
-  if (input.framed) return 'nothing';
-  if (input.session === 'loading' || input.session === 'error') return 'wait';
-  if (!input.token) return 'invalid';
-  return input.session === 'ready' ? 'confirm' : 'keep';
-}
-
-/**
- * A token kept from before sign in, once the session is ready: older than the code's life
- * (60 s) it cannot work, so Meet says "That code has expired"; younger, the person goes to
- * /c/<token> and gets the same confirm as any link. Never redeemed by itself.
- */
-export function keptTokenStep(savedAt: number, now: number): 'expired' | 'confirm' {
-  return now - savedAt > CODE_LIFETIME_S * 1000 ? 'expired' : 'confirm';
-}
 
 /** A code works once for 60 seconds (product rule 2). */
 export const CODE_LIFETIME_S = 60;
@@ -96,10 +88,8 @@ export function countdownText(secondsLeft: number): string {
   return `New code in ${secondsLeft}s`;
 }
 
-/** Said once by a screen reader when a code appears: "Your code. New code in 42 seconds." */
-export function countdownAnnouncement(secondsLeft: number): string {
-  return `Your code. New code in ${secondsLeft} seconds.`;
-}
+/** Said once by a screen reader when a code appears: what to do with it, for someone who cannot see it. The time is under the code (QRFrame). */
+export const codeAnnouncement = 'Your code is on screen. Hold your phone up so they can scan it, or press Scan to read theirs.';
 
 /**
  * When the code stops working, on the device clock. The server's expires_at is used only if
@@ -175,8 +165,17 @@ export function isOwnRedeemEcho(
 /** A second bump result for the person last shown inside this window opens nothing (bump handoff). */
 export const BUMP_REPEAT_MS = 5_000;
 
-/** The last Connected popup this device showed. Kept across a reload (src/features/meet/connected.ts). */
+/** A Connected popup this device showed. Kept across a reload (src/features/meet/connected.ts). */
 export type LastConnected = { contactId: string; at: number; closed: boolean };
+
+/**
+ * The popups shown inside windowMs, newest first, with this one added. Only the newest can still be
+ * open: it took the place of the one before it.
+ */
+export function withShown(shown: readonly LastConnected[], next: LastConnected, windowMs: number): LastConnected[] {
+  const before = shown.filter((other) => other.contactId !== next.contactId && next.at - other.at < windowMs);
+  return [next, ...before.map((other) => ({ ...other, closed: true }))];
+}
 
 /**
  * Should this Connected popup open? Both people get a `connected` notification, so the scanner
@@ -184,10 +183,11 @@ export type LastConnected = { contactId: string; at: number; closed: boolean };
  * recent notification after a reload.
  * - The popup already shows this person: no (no second popup, no second haptic).
  * - A scan ('scan', also a redeemed link): yes. It is the answer to what I just did.
- * - A bump ('bump'): as a scan, but not for the person last shown less than BUMP_REPEAT_MS
- *   ago, closed or not (the bump reply and a status poll can both report the same match).
- * - A notification for the person last shown, inside windowMs (CONNECTED_REPLAY_MS): only if
- *   that popup was never closed (the app reloaded while it was open). Else yes.
+ * - A bump ('bump'): as a scan, but not for a person shown less than BUMP_REPEAT_MS ago, closed
+ *   or not (the bump reply and a status poll can both report the same match).
+ * - A notification for a person shown inside windowMs: only if that popup was never closed (the
+ *   app reloaded while it was open). Else yes.
+ * `last` is the popup this person had (withShown), whoever came after.
  */
 export function connectedIsNew(input: {
   contactId: string;
@@ -238,6 +238,25 @@ export function tagChips(tags: readonly string[], myTags: readonly string[] = []
   return tags.map((tag) => ({ tag, label: formatTag(tag), shared: mine.has(tag) }));
 }
 
+/** The two people of a new connection, for <TieScene>. */
+export type TieVM = {
+  people: readonly [{ face: number; name: string }, { face: number; name: string }];
+  /** Which of them is not me. */
+  them: 0 | 1;
+  seed: string;
+};
+
+/** One picture for both phones: the same order and the same knot on each. Only "You" stands under another face. */
+export function tieOf(me: { id: string; face: number }, them: { id: string; face: number; name: string }): TieVM {
+  const [mine, theirs] = [{ face: me.face, name: meetCopy.you }, { face: them.face, name: them.name }];
+  const first = me.id < them.id;
+  return {
+    people: first ? [mine, theirs] : [theirs, mine],
+    them: first ? 1 : 0,
+    seed: first ? me.id + them.id : them.id + me.id,
+  };
+}
+
 /** What a scan that connects did (F22). The popup is the same for all three; upgraded adds a line. */
 export type ConnectedOutcome = 'connected' | 'upgraded' | 'reconnected';
 
@@ -273,23 +292,87 @@ export function connectedVM(
   };
 }
 
-/** Already connected (F22): the scanner's small popup. */
-export type AlreadyVM = {
+/** Met again: the popup on both phones, and the card on Scan. */
+export type MetAgainVM = {
   contactId: string;
+  firstName: string;
   face: number;
   title: string;
+  /** "You last met Sam on Nov 20."; null for a second scan on one day, or when no earlier day is known. */
+  line: string | null;
+  doneLabel: string;
   messageLabel: string;
-  viewProfileLabel: string;
-  viewProfileAccessibilityLabel: string;
+  messageAccessibilityLabel: string;
 };
 
-export function alreadyVM(contact: Pick<ConnectedContact, 'id' | 'first_name' | 'avatar'>): AlreadyVM {
+/** "on Nov 20", "yesterday", "earlier today". */
+function dayWords(at: string, now: Date): string {
+  const days = calendarDaysAgo(at, now);
+  return days <= 0 ? 'earlier today' : days === 1 ? 'yesterday' : `on ${shortDate(at, now)}`;
+}
+
+/** Someone I know. `metAgain`: this scan recorded a new day; `lastMetAt`: the day before it. Nothing private: they see this screen too. */
+export function metAgainVM(
+  contact: Pick<ConnectedContact, 'id' | 'first_name' | 'avatar'>,
+  { metAgain, lastMetAt }: { metAgain: boolean; lastMetAt: string | null },
+  now: Date = new Date(),
+): MetAgainVM {
+  const { again } = meetCopy;
   return {
     contactId: contact.id,
+    firstName: contact.first_name,
     face: contact.avatar,
-    title: meetCopy.already.title(contact.first_name),
-    messageLabel: meetCopy.already.message,
-    viewProfileLabel: meetCopy.already.viewProfile,
-    viewProfileAccessibilityLabel: meetCopy.already.viewProfileLabel(contact.first_name),
+    title: metAgain ? again.title : again.sameDay(contact.first_name),
+    line: metAgain && lastMetAt ? again.lastMet(contact.first_name, dayWords(lastMetAt, now)) : null,
+    doneLabel: again.done,
+    messageLabel: again.message,
+    messageAccessibilityLabel: again.messageLabel(contact.first_name),
   };
+}
+
+/** Scan, after a code was read: who it was, on the card over the camera. */
+export type ScannedVM = {
+  contactId: string;
+  firstName: string;
+  face: number;
+  title: string;
+  line: string | null;
+  /** A new connection: the card ties the two (TieScene). */
+  fresh: boolean;
+  chatLabel: string;
+  chatAccessibilityLabel: string;
+};
+
+export function scannedVM(result: RedeemResult, now: Date = new Date()): ScannedVM {
+  const { contact, outcome } = result;
+  if (outcome === 'already') {
+    const again = metAgainVM(contact, { metAgain: result.met_again, lastMetAt: result.last_met_at }, now);
+    return {
+      contactId: contact.id,
+      firstName: contact.first_name,
+      face: contact.avatar,
+      title: again.title,
+      line: again.line,
+      fresh: false,
+      chatLabel: again.messageLabel,
+      chatAccessibilityLabel: again.messageAccessibilityLabel,
+    };
+  }
+  const vm = connectedVM(contact, [], outcome);
+  return {
+    contactId: contact.id,
+    firstName: contact.first_name,
+    face: contact.avatar,
+    title: vm.title,
+    line: vm.metLine,
+    fresh: true,
+    chatLabel: vm.sayHelloLabel,
+    chatAccessibilityLabel: `${vm.sayHelloLabel} to ${vm.firstName}`,
+  };
+}
+
+/** The day we met before the newest one, from our story (oldest first): the code's owner is told only that we met again. */
+export function lastMetIn(story: readonly StoryFact[]): string | null {
+  const days = story.filter((fact) => fact.kind === 'met' || fact.kind === 'met_again');
+  return days.length > 1 ? days[days.length - 2].at : null;
 }

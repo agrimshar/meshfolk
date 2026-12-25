@@ -1,3 +1,8 @@
+import { loadDecoder } from './webBarcodeDetector';
+
+/** Meet calls this once its code is on screen: whoever shows a code scans the next one. */
+export const readyToScan = loadDecoder;
+
 // The web camera starts at the browser's default size (640 by 480 in Chrome). A code 30 cm away
 // is then about 67px wide, too small to read (75px reads with zxing, 150px with every decoder).
 // Ask the running camera for up to 1920px; the browser takes the nearest size the camera has.

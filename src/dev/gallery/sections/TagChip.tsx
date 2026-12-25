@@ -1,9 +1,9 @@
 import { View } from 'react-native';
 
-import { TagChip } from '@/components';
+import { AddChip, Card, ChipRow, TagChip } from '@/components';
 
 import { defineSection } from '../types';
-import { Row, Sample } from '../ui';
+import { Sample } from '../ui';
 
 const noop = () => {};
 
@@ -11,22 +11,37 @@ function TagChipSection() {
   return (
     <View style={{ gap: 20 }}>
       <Sample label="match and default (search results)">
-        <Row gap={8}>
+        <ChipRow>
           <TagChip tag="fundraising" tone="match" />
           <TagChip tag="startups" />
           <TagChip tag="angel-investing" />
-        </Row>
+        </ChipRow>
       </Sample>
       <Sample label="outline, removable (Your profile)">
-        <Row gap={8}>
+        <ChipRow>
           <TagChip tag="python" tone="outline" onRemove={noop} />
           <TagChip tag="data-engineering" tone="outline" onRemove={noop} />
-        </Row>
+          <AddChip onPress={noop} />
+        </ChipRow>
+      </Sample>
+      <Sample label="on a card: match, default, outline">
+        <Card>
+          <ChipRow>
+            <TagChip tag="fundraising" tone="match" />
+            <TagChip tag="startups" onRemove={noop} />
+            <TagChip tag="python" tone="outline" />
+          </ChipRow>
+        </Card>
+      </Sample>
+      <Sample label="a tag wider than its row wraps">
+        <View style={{ width: 180 }}>
+          <TagChip tag="community-supported-agriculture" onRemove={noop} />
+        </View>
       </Sample>
       <Sample label="pressable suggestion (onboarding)">
-        <Row gap={8}>
+        <ChipRow>
           <TagChip tag="product-design" onPress={noop} />
-        </Row>
+        </ChipRow>
       </Sample>
     </View>
   );

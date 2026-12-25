@@ -11,6 +11,7 @@ interface Status {
   SERVICE_ROLE_KEY: string;
   DB_URL: string;
   FUNCTIONS_URL: string;
+  MAILPIT_URL: string;
 }
 
 function readStatus(): Status {
@@ -29,6 +30,8 @@ export const env = {
   anonKey: status.ANON_KEY,
   serviceRoleKey: status.SERVICE_ROLE_KEY,
   functionsUrl: status.FUNCTIONS_URL,
+  /** Every mail the local Auth sends lands here. */
+  mailpitUrl: status.MAILPIT_URL,
   /** postgres: owns the schema. Used to inspect the catalog and rows the API cannot read. */
   dbUrl: status.DB_URL,
   /** supabase_admin: superuser, used only to move timestamps back (triggers off for that session). */

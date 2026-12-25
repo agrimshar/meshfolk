@@ -1,17 +1,18 @@
 // Keyboard use and short screens on the web (handoff F13 and F3), in real browsers.
 //
 //   node tests/e2e/keyboard.mjs [--base=http://localhost:8081] [--out=<dir>] [--only=journey|layout|safari]
+//                               [--engines=chromium,webkit]
 //
 // journey: four runs (Chromium 390x844 light, WebKit 390x844 light, Chromium 320x568 dark,
 //   WebKit 375x667 dark). Each seeds a fresh world with --connected (Sam met Agrim and Priya)
 //   and does the F13 journey with the keyboard only: sign in with Enter; the search bar
 //   before the bloom in Tab order, with the 2px ring; Tab from the open, empty bar's last
 //   example into the bloom closes the bar as Cancel does (no Cancel, All people back) and the
-//   focus stays on that face (brief 10); search; Ask Sam; the popup takes
-//   focus, Close comes first, Tab and Shift+Tab stay inside and never stop on an unlabelled
+//   focus stays on that face (brief 10); one Enter on a face opens one page; search; Ask Sam;
+//   the popup takes focus, Close comes first, Tab and Shift+Tab stay inside and never stop on an unlabelled
 //   element; Escape closes and focus is back on Ask Sam; Enter on the popup sends; after the
-//   screen changed, Tab lands on the new screen; Space on a segment; Enter on a tab switches
-//   tabs; Message Sam opens the chat; Shift+Enter makes a new line, Enter sends and focus
+//   screen changed, Tab lands on the new screen; the arrow keys choose a segment; Enter on a tab
+//   switches tabs; Message Sam opens the chat; Shift+Enter makes a new line, Enter sends and focus
 //   stays; an IME's Enter (keyCode 229) does not send; no page errors.
 // layout: Chromium, light and dark. Sign in and Email sign-in (signed out), then a new
 //   account's three onboarding steps, at 320x568, 375x667 and 390x844: every button and
@@ -33,15 +34,16 @@
 //
 // Prints PASS or FAIL per check, saves screenshots into --out (default: a new folder in the
 // OS temp folder), exits 1 if a check failed. Needs: the app at --base (`npm run web`), the
-// local Supabase stack, and Chromium and WebKit for tests/e2e
-// (`npx --prefix tests/e2e playwright install chromium webkit`). No camera. Accounts stay.
+// local Supabase stack, Chromium for tests/e2e, and WebKit where it is (lib/engines.mjs). No
+// camera. Accounts stay.
 import { execSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { chromium, webkit } from 'playwright';
+import { chromium } from 'playwright';
 
+import { launch, onPageError, pickEngines } from './lib/engines.mjs';
 import { parseArgs, repoRoot } from './lib/env.mjs';
 
 const args = parseArgs();
@@ -49,6 +51,7 @@ const base = String(args.base ?? process.env.MESHFOLK_WEB_URL ?? 'http://localho
 const stamp = Date.now().toString(36);
 const out = path.resolve(String(args.out ?? path.join(tmpdir(), `meshfolk-keyboard-${stamp}`)));
 const only = args.only ? String(args.only) : null;
+const engines = await pickEngines(args);
 const PASSWORD = 'meshfolk-dev';
 mkdirSync(out, { recursive: true });
 
@@ -122,11 +125,11 @@ async function journey(engineName, width, height, scheme) {
   const where = `${engineName} ${width}x${height} ${scheme}`;
   const world = `kb${stamp.slice(-6)}${engineName[0]}${width}`;
   execSync(`npm --prefix tests/backend run seed -- --world=${world} --connected`, { cwd: repoRoot, stdio: 'pipe' });
-  const browser = await (engineName === 'webkit' ? webkit : chromium).launch();
+  const browser = await launch(engineName);
   const ctx = await browser.newContext({ viewport: { width, height }, colorScheme: scheme });
   const page = await ctx.newPage();
   const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
+  onPageError(page, (message) => errors.push(message));
   const at = () => new URL(page.url()).pathname;
   const ok = (name, cond, detail) => check(where, name, cond, detail);
   const shot = (name) => page.screenshot({ path: path.join(out, `journey-${engineName}-${width}x${height}-${scheme}-${name}.png`) });
@@ -134,6 +137,9 @@ async function journey(engineName, width, height, scheme) {
     // 1. Sign in: the email field has focus; Tab to Password; Enter submits.
     await page.goto(`${base}/email`, { waitUntil: 'networkidle', timeout: 120000 });
     await sleep(1500);
+    // On a phone that nobody signed in on yet the form opens on a new account.
+    await page.getByRole('button', { name: 'Have an account? Sign in', exact: true }).click();
+    await page.getByText('Sign in with email').first().waitFor();
     await page.keyboard.type(`${world}.agrim@meshfolk.test`);
     await page.keyboard.press('Tab');
     await page.keyboard.type(PASSWORD);
@@ -143,6 +149,8 @@ async function journey(engineName, width, height, scheme) {
     await sleep(2500);
 
     // 2. Reading order: the search bar, then the bloom. Petals show the 2px ring.
+    // With three people or fewer a petal also says what they can help with.
+    const isSam = (label) => /^Sam(\.|$)/.test(label ?? '');
     await focusRoot(page);
     const order = [];
     let petalRing = 'not reached';
@@ -153,10 +161,10 @@ async function journey(engineName, width, height, scheme) {
       await sleep(40);
       const label = (await focused(page)).label;
       order.push(label);
-      if (label === 'Sam') petalRing = await ring(page);
+      if (isSam(label)) petalRing = await ring(page);
     }
     const iSearch = order.indexOf('Search your network');
-    const iSam = order.indexOf('Sam');
+    const iSam = order.findIndex(isSam);
     ok(
       'Tab order: the search bar, Cancel, then the bloom (Sam)',
       iSearch >= 0 && order[iSearch + 1] === 'Cancel' && iSam > iSearch + 1,
@@ -191,6 +199,20 @@ async function journey(engineName, width, height, scheme) {
       entered !== null && entered.inBloom && closed.inBloom && closed.label === entered.label && faceRing === 'solid 2px',
       `${entered?.label} > ${closed.label}, ${faceRing}`,
     );
+
+    // 2c. One Enter on a face opens one page: Back leads straight to the map.
+    await focusRoot(page);
+    const onSam = (await tabTo(page, isSam)) !== null;
+    const pages = await page.evaluate(() => window.history.length);
+    await page.keyboard.press('Enter');
+    await page.waitForURL((u) => u.pathname.startsWith('/person/'), { timeout: 8000 }).catch(() => {});
+    await sleep(800);
+    const added = (await page.evaluate(() => window.history.length)) - pages;
+    ok("one Enter on Sam's face opens his page once", onSam && at().startsWith('/person/') && added === 1, `${at()}, ${added} page(s) added`);
+    await page.goBack();
+    await page.waitForURL((u) => u.pathname === '/network', { timeout: 8000 }).catch(() => {});
+    ok('Back leads to the map', at() === '/network', at());
+    await sleep(800);
 
     // 3. Search, Ask Sam.
     ok('Tab reaches the search bar', (await tabTo(page, (l) => l === 'Search your network')) !== null);
@@ -249,14 +271,14 @@ async function journey(engineName, width, height, scheme) {
     f = await focused(page);
     ok('after the screen changed, Tab lands on a control of the new screen', f.label !== 'BODY' && f.rendered && !f.dialog, f.label);
 
-    // 8. Space on a segment selects it. Chats is the first segment now (fixes F15), so the
-    // Tab of step 7 may already be on it.
-    const onChats = /^Chats/.test((await focused(page)).label);
-    ok('Tab reaches the Chats segment', onChats || (await tabTo(page, (l) => /^Chats/.test(l), { max: 12 })) !== null);
-    await page.keyboard.press('Space');
+    // 8. The segments are one Tab stop, the chosen one (Requests, after an ask); the arrow keys choose.
+    const chosen = (l) => /^Requests/.test(l);
+    ok('Tab reaches the chosen segment', chosen((await focused(page)).label) || (await tabTo(page, chosen, { max: 12 })) !== null);
+    await page.keyboard.press('ArrowLeft');
     await sleep(500);
-    const chatsOn = await page.evaluate(() => document.activeElement?.getAttribute('aria-selected') === 'true' || document.activeElement?.getAttribute('aria-checked') === 'true');
-    ok('Space selects the Chats segment', chatsOn);
+    f = await focused(page);
+    const isOn = await page.evaluate(() => document.activeElement?.getAttribute('aria-selected') === 'true');
+    ok('the left arrow goes to Chats and chooses it', /^Chats/.test(f.label) && isOn, f.label);
 
     // 9. Enter on a tab switches tabs.
     ok('Tab reaches the Network tab', (await tabTo(page, (l) => /^Network/.test(l))) !== null);
@@ -411,7 +433,7 @@ async function layout() {
   await ctx.addInitScript(fakeVisualViewport);
   const page = await ctx.newPage();
   const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
+  onPageError(page, (message) => errors.push(message));
   const at = () => new URL(page.url()).pathname;
   try {
     await page.goto(`${base}/sign-in`, { waitUntil: 'networkidle', timeout: 120000 });
@@ -428,10 +450,10 @@ async function layout() {
     await page.goto(`${base}/email`, { waitUntil: 'networkidle' });
     await sleep(1500);
     await everySize(page, 'email');
-    await page.getByRole('button', { name: 'New here? Create an account', exact: true }).click();
     await page.getByText('Create your account').first().waitFor();
     await page.getByLabel('Email', { exact: true }).fill(`kb${stamp}.new@meshfolk.test`);
     await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await page.getByRole('checkbox', { name: "I'm 18 or older" }).click();
     await page.getByRole('button', { name: 'Create account', exact: true }).click();
     await page.waitForURL((u) => u.pathname === '/name', { timeout: 30000 });
     await sleep(1500);
@@ -469,12 +491,12 @@ async function safari(engineName, scheme) {
   const where = `safari ${engineName} ${scheme}`;
   const world = `kbs${stamp.slice(-6)}${engineName[0]}`;
   execSync(`npm --prefix tests/backend run seed -- --world=${world} --connected`, { cwd: repoRoot, stdio: 'pipe' });
-  const browser = await (engineName === 'webkit' ? webkit : chromium).launch();
+  const browser = await launch(engineName);
   const ctx = await browser.newContext({ viewport: { width, height }, colorScheme: scheme });
   await ctx.addInitScript(fakeVisualViewport);
   const page = await ctx.newPage();
   const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
+  onPageError(page, (message) => errors.push(message));
   const at = () => new URL(page.url()).pathname;
   const ok = (name, cond, detail) => check(where, name, cond, detail);
   const shot = (name) => page.screenshot({ path: path.join(out, `safari-${engineName}-${scheme}-${name}.png`) });
@@ -512,6 +534,9 @@ async function safari(engineName, scheme) {
     // pinch zoom fit nothing.
     await page.goto(`${base}/email`, { waitUntil: 'networkidle', timeout: 120000 });
     await sleep(1500);
+    // On a phone that nobody signed in on yet the form opens on a new account.
+    await page.getByRole('button', { name: 'Have an account? Sign in', exact: true }).click();
+    await page.getByText('Sign in with email').first().waitFor();
     const email = page.getByLabel('Email', { exact: true });
     await email.focus();
     await setKeyboard(keyboard);
@@ -532,7 +557,12 @@ async function safari(engineName, scheme) {
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await page.waitForURL((u) => u.pathname === '/network', { timeout: 30000 }).catch(() => {});
     ok('sign in', at() === '/network', at());
-    await sleep(2500);
+    // Sam is new on the map: a toast says so, and a list ends above it while it shows.
+    // (What a screen reader hears of it stays, one pixel wide.)
+    const news = () => [...document.querySelectorAll('div, span')].some((e) => !e.children.length && /^Sam, met /.test(e.textContent) && e.getBoundingClientRect().width > 20);
+    await page.waitForFunction(news, null, { timeout: 10000 }).catch(() => {});
+    await page.waitForFunction((shown) => !new Function(`return (${shown})()`)(), String(news), { timeout: 15000 });
+    await sleep(500);
 
     // 2. The Network bar: the tab bar hides; the results' scroll area ends at the keyboard.
     const bar = page.getByLabel('Search your network', { exact: true });
@@ -560,12 +590,15 @@ async function safari(engineName, scheme) {
         return cs.maskImage && cs.maskImage !== 'none' ? cs.maskImage : cs.webkitMaskImage || '';
       }, 'Message Sam');
     const maskUp = await listMask();
-    ok('network: with the keyboard up the results have no fade at their end', maskUp !== null && maskUp.includes('12px') && !maskUp.includes('168px'), `mask ${maskUp}`);
+    ok('network: with the keyboard up the results have no fade at their end', maskUp !== null && maskUp.includes('12px') && !maskUp.includes('100% -'), `mask ${maskUp}`);
     await shot('network');
     await setKeyboard(0);
     ok('network: the keyboard down gives the page its height and the tab bar back', (await pageHeight()) === '' && (await tabsShown()) > 0, `${await pageHeight()}, ${await tabsShown()} tabs`);
     const maskDown = await listMask();
-    ok('network: with the keyboard down the fade under the tab bar is back', maskDown !== null && maskDown.includes('168px'), `mask ${maskDown}`);
+    // From the last percentage on: nothing shows from the top of the tab bar down.
+    const foot = Number(/100% - (\d+)px\)\)$/.exec(maskDown ?? '')?.[1] ?? 0);
+    const barTop = await page.evaluate(() => window.innerHeight - document.querySelector('[role="tablist"][aria-label="Tabs"]').getBoundingClientRect().top);
+    ok('network: with the keyboard down the results end at the tab bar again', foot > 0 && Math.abs(foot - barTop) <= 8, `mask ${maskDown}, the bar's top at ${Math.round(barTop)}px from the foot`);
 
     // 3. The chat: the header and the composer stay in view; Send sends and the page stays fitted.
     await page.getByRole('button', { name: 'Message Sam', exact: true }).first().click();
@@ -644,14 +677,14 @@ async function safari(engineName, scheme) {
 
 if (!only || only === 'journey') {
   await journey('chromium', 390, 844, 'light');
-  await journey('webkit', 390, 844, 'light');
+  if (engines.includes('webkit')) await journey('webkit', 390, 844, 'light');
   await journey('chromium', 320, 568, 'dark');
-  await journey('webkit', 375, 667, 'dark');
+  if (engines.includes('webkit')) await journey('webkit', 375, 667, 'dark');
 }
 if (!only || only === 'layout') await layout();
 if (!only || only === 'safari') {
   await safari('chromium', 'light');
-  await safari('webkit', 'dark');
+  if (engines.includes('webkit')) await safari('webkit', 'dark');
 }
 console.log(failed ? `${failed} check(s) failed` : 'all checks passed');
 console.log(`screenshots: ${out}`);

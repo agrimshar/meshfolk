@@ -60,13 +60,14 @@ describe('Done means', () => {
     expect((await agrim.api.getNetwork()).map((c) => c.first_name)).toEqual(['Sam']);
   });
 
-  it('3. Agrim searches for fundraising and sees Sam with "1 person can help"', async () => {
+  it('3. Agrim searches for fundraising and finds that Sam may know someone who can help', async () => {
     const result = await agrim.api.searchNetwork({ text: 'I need someone who knows fundraising' });
     expect(result.through).toEqual([
       { mutual: { id: sam.id, first_name: 'Sam', avatar: expect.any(Number) }, count: 1 },
     ]);
     expect(result.direct).toEqual([]);
-    expect(result.tags).toEqual(['fundraising']);
+    // One unmet person holds it: counted, never named.
+    expect(result.tags).toEqual([]);
     // No name, id or tag list of Priya anywhere in the payload.
     expect(JSON.stringify(result)).not.toContain(priya.id);
     expect(JSON.stringify(result)).not.toContain('Priya');

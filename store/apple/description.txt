@@ -1,0 +1,32 @@
+meshfolk is the private app for the people you have actually met, and who they can introduce you to.
+
+You meet someone at a dinner, a conference or the school gate. You scan each other's code and you are connected. Weeks later you need help with fundraising, a visa or a good carpenter, and meshfolk tells you: "Sam may know someone who can help". You ask Sam. Sam introduces you.
+
+How it works
+
+Meet. Scan a code or bump phones while you are together. The code changes every minute, so it is for the person in front of you.
+
+Remember. Write one private line about where you met and what you talked about. Only you can read it.
+
+Ask. Say what you need in your own words. You see which of your connections may know someone who can help, and how many. Never who.
+
+Introduce. When someone asks you, choose whom to introduce and write a short note. Or say "I can help". Or pass, without giving a reason.
+
+Talk. When the other person says yes, a chat opens for the three of you.
+
+Quiet on purpose
+
+- No feed, no public numbers, no scores and no ads.
+- It never asks for your address book or your location.
+- An ask that gets no yes looks the same whatever happened, so nobody has to explain a no.
+- Notifications say what happened, never a name or a message.
+
+An AI helper, if you want one
+
+It can suggest tags for your sentence and draft an ask or a note that you read and change before you send it. It is off until you say yes, and everything works without it.
+
+Your data stays yours
+
+Download a copy of your data or delete your account in Settings, at any time. You can block or report anyone.
+
+meshfolk is for people who are 18 or older.

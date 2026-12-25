@@ -15,14 +15,18 @@ import Animated, {
 import { useReducedMotion } from '@/lib/accessibility';
 import { useTheme } from '@/theme';
 
+import { useQuietFill } from './ground';
+
 /**
  * Someone is typing (.mf-typing): a small bubble on the left, height 40, padding 0 16,
- * `radius-md`, `surface-container-high`, three 6px `on-surface-variant` dots 4px apart.
+ * `radius-md`, the quiet fill of the other person's bubbles, three 6px `on-surface-variant`
+ * dots 4px apart.
  * Each dot rises 4px and goes from 45% to 100% opacity and back, 1.2s loop
  * (theme.motion.durations.typingLoop), the second and third 0.15s later
  * (typingStagger), ease in-out, on the UI thread (Reanimated).
  * Reduce Motion: dots hold still at 70%.
- * Role status, label "{name} is typing" (always, direct and group: "Sam is typing").
+ * Role status, label "{name} is typing" (always, direct and group: "Sam is typing"). It can be
+ * found, but it is not announced: it comes and goes too often, and the message itself is.
  *
  * The chat screen shows it below the newest message while Realtime presence says the
  * other person is typing, and hides it when their message arrives or after
@@ -39,10 +43,12 @@ const easeInOut = Easing.bezier(0.42, 0, 0.58, 1);
 
 export function TypingDots({ name }: TypingDotsProps): ReactNode {
   const theme = useTheme();
+  const quietFill = useQuietFill();
   return (
     <View
       accessible
       role="status"
+      aria-live="off"
       aria-label={`${name} is typing`}
       style={{
         alignSelf: 'flex-start',
@@ -52,7 +58,7 @@ export function TypingDots({ name }: TypingDotsProps): ReactNode {
         height: 40,
         paddingHorizontal: theme.space[4],
         borderRadius: theme.radius.md,
-        backgroundColor: theme.colors.surfaceContainerHigh,
+        backgroundColor: theme.colors[quietFill],
       }}
     >
       <TypingDot index={0} />

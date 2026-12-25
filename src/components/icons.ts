@@ -1,55 +1,61 @@
-// Every Lucide icon the design uses, under the name of what it does. Import icons from
-// here, not from lucide-react-native, so the set stays the one in the screens.
-// (Icons identified from the inline SVGs in mf/.../screens/html.)
-import {
-  ArrowLeft,
-  Ban,
-  Bell,
-  BellOff,
-  CameraOff,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  CircleCheck,
-  Contrast,
-  CircleExclamationPoint,
-  CircleHelp,
-  Clock,
-  Ellipsis,
-  Flag,
-  Flashlight,
-  FlashlightOff,
-  Handshake,
-  Inbox,
-  List,
-  Lock,
-  LogOut,
-  Mail,
-  MessageCircle,
-  Mic,
-  Moon,
-  Pencil,
-  Plus,
-  QrCode,
-  RefreshCw,
-  ScanLine,
-  Search,
-  Send,
-  Share2,
-  Sparkles,
-  Square,
-  Sun,
-  SunMoon,
-  Trash2,
-  User,
-  UserMinus,
-  WifiOff,
-  X,
-} from 'lucide-react-native';
+// Every Lucide icon the design uses, under the name of what it does. Import icons from here, so
+// the set stays the one in the screens. Each comes from its own file: the package itself, or its
+// 'icons' folder, would put all 2,000 and more into every build (lint refuses both).
+// (Icons identified from the inline SVGs in mf/.../screens/html.) Two are our own: ownIcons.tsx.
+import ArrowDown from 'lucide-react-native/icons/arrow-down';
+import ArrowLeft from 'lucide-react-native/icons/arrow-left';
+import Ban from 'lucide-react-native/icons/ban';
+import Bell from 'lucide-react-native/icons/bell';
+import BellOff from 'lucide-react-native/icons/bell-off';
+import CameraOff from 'lucide-react-native/icons/camera-off';
+import Check from 'lucide-react-native/icons/check';
+import ChevronDown from 'lucide-react-native/icons/chevron-down';
+import ChevronLeft from 'lucide-react-native/icons/chevron-left';
+import ChevronRight from 'lucide-react-native/icons/chevron-right';
+import CircleCheck from 'lucide-react-native/icons/circle-check';
+import CircleExclamationPoint from 'lucide-react-native/icons/circle-exclamation-point';
+import Contrast from 'lucide-react-native/icons/contrast';
+import Copy from 'lucide-react-native/icons/copy';
+import Ellipsis from 'lucide-react-native/icons/ellipsis';
+import ExternalLink from 'lucide-react-native/icons/external-link';
+import Eye from 'lucide-react-native/icons/eye';
+import EyeOff from 'lucide-react-native/icons/eye-off';
+import Flag from 'lucide-react-native/icons/flag';
+import Flashlight from 'lucide-react-native/icons/flashlight';
+import FlashlightOff from 'lucide-react-native/icons/flashlight-off';
+import Hand from 'lucide-react-native/icons/hand';
+import Handshake from 'lucide-react-native/icons/handshake';
+import Inbox from 'lucide-react-native/icons/inbox';
+import List from 'lucide-react-native/icons/list';
+import Lock from 'lucide-react-native/icons/lock';
+import LogOut from 'lucide-react-native/icons/log-out';
+import MessageCircle from 'lucide-react-native/icons/message-circle';
+import Mic from 'lucide-react-native/icons/mic';
+import Moon from 'lucide-react-native/icons/moon';
+import Pencil from 'lucide-react-native/icons/pencil';
+import Plus from 'lucide-react-native/icons/plus';
+import QrCode from 'lucide-react-native/icons/qr-code';
+import RefreshCw from 'lucide-react-native/icons/refresh-cw';
+import ScanLine from 'lucide-react-native/icons/scan-line';
+import Search from 'lucide-react-native/icons/search';
+import Send from 'lucide-react-native/icons/send';
+import Settings from 'lucide-react-native/icons/settings';
+import Sparkles from 'lucide-react-native/icons/sparkles';
+import Square from 'lucide-react-native/icons/square';
+import Sun from 'lucide-react-native/icons/sun';
+import SunMoon from 'lucide-react-native/icons/sun-moon';
+import Trash2 from 'lucide-react-native/icons/trash-2';
+import User from 'lucide-react-native/icons/user';
+import UserMinus from 'lucide-react-native/icons/user-minus';
+import Users from 'lucide-react-native/icons/users';
+import WifiOff from 'lucide-react-native/icons/wifi-off';
+import X from 'lucide-react-native/icons/x';
+
+import { IntroductionKnot, NetworkThread } from './ownIcons';
 
 export const icons = {
-  /** Tab: Network. */
-  tabNetwork: Share2,
+  /** Tab: Network. Drawn by us: Lucide's is the sign that says "share". */
+  tabNetwork: NetworkThread,
   /** Tab: Meet. */
   tabMeet: QrCode,
   /** Tab: Inbox. */
@@ -90,14 +96,10 @@ export const icons = {
   message: MessageCircle,
   /** "Scan" button. */
   scan: ScanLine,
-  /** "Sam can introduce you" note card. */
-  introduce: Share2,
-  /** "Not connected yet" note card (scan each other's code). */
-  notConnected: QrCode,
-  /** Status pill: Accepted. */
+  /** An introduction: Introductions you made, a thank-you. Drawn by us. */
+  introduce: IntroductionKnot,
+  /** A check: a ticked box, a switch that is on, the icon of every line in `positive`. */
   accepted: Check,
-  /** Status pill: Waiting. */
-  waiting: Clock,
   /** Menu: View profile. */
   viewProfile: User,
   /** Menu: Mute. */
@@ -108,11 +110,15 @@ export const icons = {
   report: Flag,
   /** Menu: Block. */
   block: Ban,
+  /** Menu of a message: Copy. */
+  copy: Copy,
+  /** Menu of a message: Open link. */
+  openLink: ExternalLink,
   /** "All people" pill. */
   allPeople: List,
   /** Offline banner. */
   offline: WifiOff,
-  /** "Not sent. Tap to try again." */
+  /** "Not sent.", and the icon of every line in `danger`. */
   notSent: CircleExclamationPoint,
   /** "Camera access is off". */
   cameraOff: CameraOff,
@@ -124,10 +130,11 @@ export const icons = {
   torchOn: Flashlight,
   /** Voice input in a text field: MicButton at rest (fixes handoff F5). */
   mic: Mic,
+  /** A password field: show what was typed, and hide it again. */
+  showPassword: Eye,
+  hidePassword: EyeOff,
   /** Stop voice input: MicButton while it listens. */
   stop: Square,
-  /** Your profile: "Signed in with email" (fixes handoff F4; Google and Apple use their brand marks). */
-  signInEmail: Mail,
   /** Your profile: "Delete account", in `error` (fixes handoff F4). */
   deleteAccount: Trash2,
   /** Direct chat menu: "Delete chat", in `error` (fixes handoff F14). */
@@ -136,10 +143,18 @@ export const icons = {
   removeConnection: UserMinus,
   /** Report popup: "Report sent", in `accent` (fixes handoff F6). */
   reportSent: CircleCheck,
-  /** Your profile: Replay tour (handoff F17). Not in the frames' icon set. */
-  replayTour: CircleHelp,
   /** Meet: the Bump pill (bump handoff). Not in the frames' icon set. */
   bump: Handshake,
+  /** Your profile: the row that opens Settings. */
+  settings: Settings,
+  /** A popup with more below: at its foot until the end is reached. */
+  moreBelow: ChevronDown,
+  /** A thread scrolled up: back to its newest message. */
+  newest: ArrowDown,
+  /** A new chat: "Wave to Priya". */
+  wave: Hand,
+  /** Group chat menu: "People in this chat". */
+  people: Users,
 } as const;
 
 export type IconName = keyof typeof icons;

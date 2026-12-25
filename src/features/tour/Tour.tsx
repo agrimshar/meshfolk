@@ -37,6 +37,9 @@ import {
   revealDelta,
   scrimPath,
   tourKeyAction,
+  type CardArea,
+  type CardHeight,
+  type CardPlace,
   type Rect,
 } from './model';
 import { getPassHole, measureTarget, measureView, scrollBy, scrollerState, setPassHole } from './targets';
@@ -47,10 +50,10 @@ const AnimatedPath = Animated.createAnimatedComponent(Path);
 type ViewRef = ComponentRef<typeof View>;
 
 /** Until the card has been laid out once: its height with a two-line sentence at 320px. */
-const CARD_ESTIMATE = 190;
+const CARD_ESTIMATE: CardHeight = { all: 190, least: 140 };
 
 /**
- * The guided tour (fixes handoff F17), over the tabs and the tab bar. Mounted once, last
+ * The guided tour (steps.ts), over the tabs and the tab bar. Mounted once, last
  * in app/(tabs)/_layout.tsx (after the TabList, so it draws above the tab bar). Not a
  * route and not a Modal: a Modal is its own window, and the cut-out must let a tap
  * through to the screen under it.
@@ -65,12 +68,15 @@ const CARD_ESTIMATE = 190;
  * - Targets (targets.ts) are measured with measureInWindow every MEASURE_EVERY_MS while
  *   the tour shows: after layout, on resize and rotation, with the keyboard, a scroll, or
  *   a target that mounts late. Meet scrolls so the target and the card fit, again only when
- *   the target moves in Meet's content (not when the person scrolls).
- *   No target after NO_TARGET_AFTER_MS (an empty network): the card shows centred, no cut-out.
+ *   the target moves in Meet's content (not when the person scrolls). Where both do not fit
+ *   (large text) the card is as tall as the room beside its target, and its words scroll; in a
+ *   window wider than high it stands beside the target (placeCard).
+ *   No target after NO_TARGET_AFTER_MS: the card shows centred, no cut-out.
  * - Cut-out and card glide over durations.tourGlide (250ms, easings.standard); with Reduce
- *   Motion they jump. The tour fades in (standard 240ms; reduced 120ms).
+ *   Motion they jump. The tour fades in (standard 240ms; reduced 120ms), the scrim and the
+ *   card each by itself, so the card's glass keeps its blur.
  * - Web keys (tourKeyAction): Enter Next, Escape Skip tour, Left Back, Right Next; Tab
- *   stays in the card. A popup over the tour keeps its own keys. Android back: Skip tour.
+ *   stays in the card. The tour hides while a popup is open. Android back: as Escape.
  * - Screen readers: web, the card is a dialog named by the title and described by the
  *   sentence, focused on each step; iOS, accessibilityViewIsModal; native, focus moves to
  *   the step's words on each step.
@@ -81,8 +87,11 @@ export function Tour() {
   return <TourOverlay tour={tour} />;
 }
 
-/** hole: in the overlay's coordinates. origin: the overlay's top left in the window (web: the phone column's). */
-type Geometry = { hole: Rect | null; ready: boolean; origin: { x: number; y: number } };
+/**
+ * hole: in the overlay's coordinates, measured for `step` (null: not yet). origin: the overlay's top
+ * left in the window (web: the phone column's).
+ */
+type Geometry = { hole: Rect | null; step: number | null; origin: { x: number; y: number } };
 
 function TourOverlay({ tour }: { tour: TourModel }) {
   const theme = useTheme();
@@ -93,16 +102,28 @@ function TourOverlay({ tour }: { tour: TourModel }) {
   const cardRef = useRef<ViewRef>(null);
   const wordsRef = useRef<ViewRef>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const [geometry, setGeometry] = useState<Geometry>({ hole: null, ready: false, origin: { x: 0, y: 0 } });
-  const [cardHeight, setCardHeight] = useState(0);
-  const cardHeightRef = useRef(0);
+  const [geometry, setGeometry] = useState<Geometry>({ hole: null, step: null, origin: { x: 0, y: 0 } });
+  const [cardHeight, setCardHeight] = useState<CardHeight | null>(null);
+  const cardHeightRef = useRef<CardHeight | null>(null);
   const actions = useRef(tour);
   useEffect(() => {
     actions.current = tour;
   });
 
   const tabBarTop = size.height - frame.bottom(theme.layout.tabBar.bottom) - theme.layout.tabBar.height;
-  const area = { top: insets.top + theme.space[2], bottom: size.height - insets.bottom - theme.space[2] };
+  // Web: the scrim covers the whole window, not only the 480px phone column (as a popup's
+  // does), and the card may stand beside the column; the cut-out moves by the column's place in the
+  // window. Native: the overlay is the window.
+  const win = useWindowDimensions();
+  const web = Platform.OS === 'web';
+  const { origin } = geometry;
+  const area: CardArea = {
+    top: insets.top + theme.space[2],
+    bottom: size.height - insets.bottom - theme.space[2],
+    tabBar: tabBarTop,
+    left: (web ? -origin.x : 0) + frame.left + theme.space[4],
+    right: (web ? win.width - origin.x : size.width) - frame.right - theme.space[4],
+  };
 
   // ── Measure ───────────────────────────────────────────────────────────────────────────
   const measured = useRef<{ hole: Rect | null; origin: Rect | null }>({ hole: null, origin: null });
@@ -111,7 +132,10 @@ function TourOverlay({ tour }: { tour: TourModel }) {
     layout.current = { tabBarTop, area };
   });
   const { stepIndex, onStepPath, targets, scroller, tap } = tour;
+  /** Before the overlay knows its own size there is no tab bar to stay above, and no width for the words. */
+  const laidOut = size.width > 0 && size.height > 0;
   useEffect(() => {
+    if (!laidOut) return undefined;
     let alive = true;
     let busy = false;
     // Where the target sat in the scroll content, and the card's height, when Meet was last
@@ -135,8 +159,8 @@ function TourOverlay({ tour }: { tour: TourModel }) {
       );
       setGeometry((g) => {
         const moved = Math.abs(g.origin.x - origin.x) >= 0.5 || Math.abs(g.origin.y - origin.y) >= 0.5;
-        if (same && g.ready && !moved) return g;
-        return { hole, ready: true, origin: moved ? { x: origin.x, y: origin.y } : g.origin };
+        if (same && g.step === stepIndex && !moved) return g;
+        return { hole, step: stepIndex, origin: moved ? { x: origin.x, y: origin.y } : g.origin };
       });
     };
     const tick = async () => {
@@ -156,17 +180,18 @@ function TourOverlay({ tour }: { tour: TourModel }) {
         const { tabBarTop: bandBottom, area: cardArea } = layout.current;
         const local = { ...target, x: target.x - origin.x, y: target.y - origin.y };
         if (scroller) {
-          if (cardHeightRef.current === 0) return; // the card's size decides how far to scroll
+          const card = cardHeightRef.current;
+          if (!card) return; // the card's size decides how far to scroll
           const state = await scrollerState(scroller);
           const whole = holeFor(local, HOLE_PAD, { top: -Infinity, bottom: Infinity });
           if (!alive) return;
           if (state && whole) {
             const { box, offset, max } = state;
-            const key = `${Math.round(local.y + offset)}:${cardHeightRef.current}`;
+            const key = `${Math.round(local.y + offset)}:${card.all}`;
             if (key !== revealedFor) {
               revealedFor = key;
               const view = { top: box.y - origin.y, bottom: Math.min(box.y - origin.y + box.height, bandBottom) };
-              const delta = revealDelta(whole, cardHeightRef.current, cardArea, view, { min: -offset, max: max - offset });
+              const delta = revealDelta(whole, card, cardArea, view, { min: -offset, max: max - offset });
               if (delta !== 0 && (await scrollBy(scroller, delta))) return; // measure again next tick
             }
           }
@@ -183,7 +208,7 @@ function TourOverlay({ tour }: { tour: TourModel }) {
       clearInterval(timer);
       setPassHole(null);
     };
-  }, [stepIndex, onStepPath, targets, scroller, tap]);
+  }, [laidOut, stepIndex, onStepPath, targets, scroller, tap]);
 
   // ── Place and animate ─────────────────────────────────────────────────────────────────
   const hx = useSharedValue(0);
@@ -191,13 +216,21 @@ function TourOverlay({ tour }: { tour: TourModel }) {
   const hw = useSharedValue(0);
   const hh = useSharedValue(0);
   const cardTop = useSharedValue(0);
+  const cardLeft = useSharedValue(0);
   const opacity = useSharedValue(0);
   const placedOnce = useRef(false);
 
-  const { hole, ready } = geometry;
+  const { hole } = geometry;
+  // The next step's words are here before its target is measured: the card moves once, for both.
+  const ready = geometry.step === stepIndex;
+  const place: CardPlace = laidOut ? placeCard(hole, cardHeight ?? CARD_ESTIMATE, area) : { top: 0, side: 'centre' };
+  // Beside its target the card has a place and a width of its own; else the column's, less 16px a side.
+  const across = Math.max(0, size.width - frame.left - frame.right - 2 * theme.space[4]);
+  const width = place.width ?? Math.min(across, theme.layout.phoneColumn);
+  const left = place.left ?? frame.left + theme.space[4] + (across - width) / 2;
+  const { top } = place;
   useEffect(() => {
-    if (!ready || size.height === 0) return;
-    const place = placeCard(hole, cardHeight || CARD_ESTIMATE, area);
+    if (!ready || !laidOut) return;
     const { durations, easings } = theme.motion;
     const glide = !reduceMotion && placedOnce.current;
     const to = (v: SharedValue<number>, value: number) =>
@@ -214,26 +247,23 @@ function TourOverlay({ tour }: { tour: TourModel }) {
       to(hw, 0);
       to(hh, 0);
     }
-    to(cardTop, place.top);
+    to(cardTop, top);
+    to(cardLeft, left);
     if (!placedOnce.current) {
       placedOnce.current = true;
       opacity.set(withTiming(1, { duration: reduceMotion ? durations.reduced : durations.standard, easing: easings.fade }));
     }
-    // area is derived from size and insets, both in the deps.
+    // The theme's motion and the shared values never change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hole, ready, cardHeight, size.width, size.height, insets.top, insets.bottom, reduceMotion]);
+  }, [hole, ready, laidOut, top, left, size.width, size.height, reduceMotion]);
 
-  // Web: the scrim covers the whole window, not only the 480px phone column (as a popup's
-  // does); the cut-out moves by the column's place in the window. Native: the overlay is the
-  // window.
-  const win = useWindowDimensions();
-  const web = Platform.OS === 'web';
-  const scrim = web ? { width: win.width, height: win.height, ox: geometry.origin.x, oy: geometry.origin.y } : { ...size, ox: 0, oy: 0 };
+  // Fixed like the scrim: a card beside the column would make the column scroll sideways to it.
+  const scrim = web ? { width: win.width, height: win.height, ox: origin.x, oy: origin.y } : { ...size, ox: 0, oy: 0 };
   const scrimProps = useAnimatedProps(() => ({
     d: scrimPath(scrim.width, scrim.height, hx.get() + scrim.ox, hy.get() + scrim.oy, hw.get(), hh.get(), theme.radius.lg),
   }));
   const fade = useAnimatedStyle(() => ({ opacity: opacity.get() }));
-  const cardStyle = useAnimatedStyle(() => ({ top: cardTop.get() }));
+  const cardStyle = useAnimatedStyle(() => ({ top: cardTop.get() + scrim.oy, left: cardLeft.get() + scrim.ox }));
   const topBand = useAnimatedStyle(() => ({ top: 0, left: 0, right: 0, height: Math.max(0, hy.get()) }));
   const bottomBand = useAnimatedStyle(() => ({ top: hy.get() + hh.get(), left: 0, right: 0, bottom: 0 }));
   const leftBand = useAnimatedStyle(() => ({ top: hy.get(), height: hh.get(), left: 0, width: Math.max(0, hx.get()) }));
@@ -270,10 +300,9 @@ function TourOverlay({ tour }: { tour: TourModel }) {
     const { width, height } = e.nativeEvent.layout;
     setSize((s) => (s.width === width && s.height === height ? s : { width, height }));
   };
-  const onCardLayout = (e: LayoutChangeEvent) => {
-    const height = Math.round(e.nativeEvent.layout.height);
+  const onCardHeight = (height: CardHeight) => {
     cardHeightRef.current = height;
-    setCardHeight(height);
+    setCardHeight((h) => (h?.all === height.all && h.least === height.least ? h : height));
   };
 
   const webDialog =
@@ -289,12 +318,14 @@ function TourOverlay({ tour }: { tour: TourModel }) {
       pointerEvents="box-none"
       accessibilityViewIsModal
       onLayout={onRootLayout}
-      style={[StyleSheet.absoluteFill, fade]}
+      style={StyleSheet.absoluteFill}
     >
-      {size.width > 0 ? (
-        <Svg width={scrim.width} height={scrim.height} style={web ? WEB_FIXED : StyleSheet.absoluteFill} pointerEvents="none">
-          <AnimatedPath animatedProps={scrimProps} fill={theme.colors.scrim} fillRule="evenodd" />
-        </Svg>
+      {laidOut ? (
+        <Animated.View pointerEvents="none" style={[web ? WEB_FIXED : StyleSheet.absoluteFill, fade]}>
+          <Svg width={scrim.width} height={scrim.height}>
+            <AnimatedPath animatedProps={scrimProps} fill={theme.colors.scrim} fillRule="evenodd" />
+          </Svg>
+        </Animated.View>
       ) : null}
       <Band style={topBand} />
       <Band style={bottomBand} />
@@ -305,25 +336,27 @@ function TourOverlay({ tour }: { tour: TourModel }) {
         ref={cardRef}
         testID="tour-card"
         {...webDialog}
-        style={[
-          styles.card,
-          { left: frame.left + theme.space[4], right: frame.right + theme.space[4], maxWidth: theme.layout.phoneColumn },
-          cardStyle,
-        ]}
+        // Until it stands at its place it cannot be seen, so it takes no press either.
+        pointerEvents={geometry.step === null ? 'none' : 'auto'}
+        style={[web ? WEB_FIXED : styles.abs, { width }, cardStyle]}
       >
-        <TourCard
-          count={tour.count}
-          title={tour.title}
-          sentence={tour.sentence}
-          nextLabel={tour.nextLabel}
-          backLabel={tour.backLabel}
-          skipLabel={tour.skipLabel}
-          onNext={tour.next}
-          onBack={tour.back}
-          onSkip={tour.skip}
-          wordsRef={wordsRef}
-          onLayout={onCardLayout}
-        />
+        {laidOut ? (
+          <TourCard
+            count={tour.count}
+            title={tour.title}
+            sentence={tour.sentence}
+            nextLabel={tour.nextLabel}
+            backLabel={tour.backLabel}
+            skipLabel={tour.skipLabel}
+            fade={opacity}
+            onNext={tour.next}
+            onBack={tour.back}
+            onSkip={tour.skip}
+            wordsRef={wordsRef}
+            height={place.height ?? null}
+            onHeight={onCardHeight}
+          />
+        ) : null}
       </Animated.View>
     </Animated.View>
   );
@@ -393,6 +426,8 @@ function useWebKeys(cardRef: RefObject<ViewRef | null>, actions: RefObject<TourM
     };
     const onClick = (e: MouseEvent) => {
       if (e.detail === 0) return; // a key press, not a pointer
+      // The card can lie over the cut-out (large text, or its first moment): its own buttons count once.
+      if (e.target instanceof Node && card()?.contains(e.target)) return;
       if (inside(getPassHole(), e.clientX, e.clientY)) actions.current.next();
     };
     window.addEventListener('keydown', onKey, true);
@@ -412,5 +447,4 @@ const WEB_FIXED = { position: 'fixed', left: 0, top: 0 } as unknown as ViewStyle
 
 const styles = StyleSheet.create({
   abs: { position: 'absolute' },
-  card: { position: 'absolute', alignSelf: 'center' },
 });

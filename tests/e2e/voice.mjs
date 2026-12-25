@@ -2,6 +2,7 @@
 //
 //   node tests/e2e/voice.mjs [--base=http://localhost:8081] [--out=<dir>] [--world=voice]
 //                            [--part=gallery,onboarding,profile]   (default: all three)
+//                            [--engines=chromium,webkit]
 //
 // No microphone ever opens. lib/speech.mjs replaces SpeechRecognition and
 // webkitSpeechRecognition before the app loads (addInitScript), every page is checked for
@@ -22,8 +23,7 @@
 //             at 390x844 (nothing moves), 320x568 and 375x553 (Safari with its bars,
 //             dark): the field's last line and the line under it stay in view above
 //             Continue while it listens, tidies and after the result. Chromium and WebKit. At
-//             rest on those short windows the whole field and its hint show (the figure is
-//             smaller there).
+//             rest on those short windows the topics come first and the field starts below them.
 // profile     <world>.agrim@meshfolk.test (seed it first:
 //             npm --prefix tests/backend run seed -- --world=voice) opens "What can people
 //             come to you for?" on Your profile and says a new sentence. Nothing is saved
@@ -33,15 +33,13 @@
 //
 // Prints one line per check, saves screenshots and results.json into --out, exits 1 if any
 // check failed. Needs the app at --base (`npm run web`), the local stack from .env.local
-// (onboarding, profile), and Chromium and WebKit (`npx playwright install chromium webkit`
-// in tests/e2e).
+// (onboarding, profile), Chromium for tests/e2e, and WebKit where it is (lib/engines.mjs).
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 
-import { chromium, webkit } from 'playwright';
-
+import { launch, pickEngines } from './lib/engines.mjs';
 import { defaultOutDir, parseArgs, readEnv } from './lib/env.mjs';
-import { formatTag, signIn } from './lib/flows.mjs';
+import { createAccount, formatTag, signIn } from './lib/flows.mjs';
 import { Person, sleep, waitFor } from './lib/person.mjs';
 import { createReport, expect } from './lib/report.mjs';
 import { assertNoRealMic, braveStub, micDeniedStub, micPromptStub, noSpeechStub, speechStub } from './lib/speech.mjs';
@@ -285,17 +283,16 @@ async function onboardingPart(name, browser) {
     const signedUp = await R.check(`${name} onboarding: sign up and reach the sentence step`, async () => {
       await p.goto('/', { ready: () => p.seen('Continue with email') });
       await assertNoRealMic(p.page);
-      await p.tap(p.button('Continue with email'));
-      await p.waitSeen('Sign in with email');
-      await p.tap(p.button('New here? Create an account'));
-      await p.waitSeen('Create your account');
-      await p.fill('Email', p.email);
-      await p.fill('Password', p.password);
-      await p.tap(p.button('Create account'));
-      expect(await waitFor(async () => p.path() === '/name', { timeout: 30000 }), `at ${p.path()}`);
+      await createAccount(p);
       await p.fill('First name', 'Voice');
       await p.tap(p.button('Continue'));
       expect(await waitFor(async () => p.path() === '/sentence'), `at ${p.path()}`);
+      // The AI tidies what is said only for someone who said yes to it.
+      expect((await p.rpc('set_ai_enabled', { p_on: true })).ok, 'set_ai_enabled');
+      await p.goto('/sentence', { ready: () => fieldOf(p.page, FIELD).count() });
+      await sleep(1500);
+      // The name step made the profile; from here on nothing is saved before "Looks right".
+      p.saves = 0;
       return p.email;
     });
     if (!signedUp) return;
@@ -369,8 +366,8 @@ async function onboardingPart(name, browser) {
         await sleep(300);
         const rest = await sentenceView(p.page, HINT);
         expect(!rest.missing, `${w}x${h} at rest: no ${rest.missing}`);
-        // At rest the whole field (the mic is at its bottom right) and the hint show: the figure gave up the room.
-        expect(sentenceInView(rest), `${w}x${h} ${scheme} at rest: field ${span(rest.field)}, "${HINT}" ${span(rest.line)}, area ${span(rest.area)}`);
+        // The topics come first. At rest a tall window shows the whole field and its hint, a short one its first line (16 and 24px).
+        expect(h === 844 ? sentenceInView(rest) : rest.field.top + 40 <= rest.area.bottom, `${w}x${h} ${scheme} at rest: field ${span(rest.field)}, "${HINT}" ${span(rest.line)}, area ${span(rest.area)}`);
         // Waits for the scroll to settle, but less than the 2 s of silence that stops the mic.
         const look = async (phase, line) => {
           const v = await waitFor(async () => {
@@ -420,7 +417,10 @@ async function profilePart(name, browser) {
     let before = null;
     const opened = await R.check(`${name} profile: open "What can people come to you for?"`, async () => {
       await signIn(p);
+      expect((await p.rpc('set_ai_enabled', { p_on: true })).ok, 'set_ai_enabled');
       await assertNoRealMic(p.page);
+      // An earlier run in the same world left the sentence that this one saves.
+      if ((await bio()) === PROFILE_BIO) expect((await p.rpc('update_profile', { p_bio: 'I plan data projects.' })).ok, 'update_profile');
       before = await bio();
       expect(before, `no sentence on ${p.email}: seed the world first`);
       await p.goto('/profile', { ready: () => p.button(before).count() });
@@ -473,12 +473,9 @@ async function profilePart(name, browser) {
   }
 }
 
-const browsers = [
-  ['chromium', () => chromium.launch({ channel: 'chromium', args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] })],
-  ['webkit', () => webkit.launch()],
-];
-for (const [name, launch] of browsers) {
-  const browser = await launch();
+const FAKE_MIC = { channel: 'chromium', args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] };
+for (const name of await pickEngines(args, (line) => R.note(line))) {
+  const browser = await launch(name, name === 'chromium' ? FAKE_MIC : undefined);
   try {
     if (parts.includes('gallery')) await galleryPart(name, browser);
     if (parts.includes('onboarding')) await onboardingPart(name, browser);

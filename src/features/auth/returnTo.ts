@@ -5,7 +5,7 @@
 // - Signed out: Sign in first; after signing in, the person lands on the route the link
 //   opened if it is a signed-in route (/chat/<id>, /person/<id>, /inbox/past-requests,
 //   /profile, a tab), instead of Network.
-// - A /c/<token> code link always lands on its own screen, which keeps its round 6 rule
+// - A /c/<token> code link always lands on its own screen, which keeps the code itself
 //   (src/features/meet/pendingConnect.ts).
 //
 // Why a store and not only the router: on iOS, Expo Router reads the launch link with
@@ -16,27 +16,30 @@
 //
 // Kept in memory, for this run of the app. Used once: dropped when the person lands there,
 // when sign in leads to onboarding (a new account goes on to Meet), and on sign out
-// (clearLocalStores). Which links count: linkPath, isSignedInPath, isCodePath in
-// src/lib/routes.ts.
+// (clearLocalStores). The rules, tested: returnRules.ts.
 import * as ExpoLinking from 'expo-linking';
 import { useEffect, useState } from 'react';
 import { Linking, Platform } from 'react-native';
 
-import { isCodePath, isSignedInPath, linkPath } from '@/lib/routes';
+import { returnPathFromLink, type ParsedLink } from '@/lib/routes';
 import { createStore, useStore } from '@/lib/store';
 
+import { landingAfterSignIn, launchPath, returnIsOver } from './returnRules';
 import type { SessionStatus } from './session';
 
 /** The route to land on: a signed-in route or a code link. null: the usual start. */
 export const returnToStore = createStore<string | null>(null);
 
-function pathOf(url: string | null | undefined): string | null {
-  if (!url) return null;
+/** Keeps what `rule` makes of a link; a link it has nothing for changes nothing. */
+function keep(url: string | null | undefined, rule: (link: ParsedLink) => string | null): void {
+  if (!url) return;
+  let path: string | null = null;
   try {
-    return linkPath(ExpoLinking.parse(url));
+    path = rule(ExpoLinking.parse(url));
   } catch {
-    return null;
+    // Not a link that can be read.
   }
+  if (path) returnToStore.set(path);
 }
 
 const LAUNCH_WAIT_MS = 1500;
@@ -52,8 +55,7 @@ const launchRead: Promise<void> = (
         new Promise<null>((resolve) => setTimeout(() => resolve(null), LAUNCH_WAIT_MS)),
       ])
 ).then((url) => {
-  const path = pathOf(url);
-  if (path && (isSignedInPath(path) || isCodePath(path))) returnToStore.set(path);
+  keep(url, launchPath);
   launchDone = true;
 });
 
@@ -83,20 +85,15 @@ export function useReturnAfterSignIn(status: SessionStatus, pathname: string): s
   // A link opened while the app runs signed out (iOS, Android; on web a link loads the page).
   useEffect(() => {
     if (status !== 'signedOut' || Platform.OS === 'web') return undefined;
-    const subscription = Linking.addEventListener('url', ({ url }) => {
-      const path = pathOf(url);
-      if (path && isSignedInPath(path)) returnToStore.set(path);
-    });
+    // The router itself goes to the page of a code.
+    const subscription = Linking.addEventListener('url', ({ url }) => keep(url, returnPathFromLink));
     return () => subscription.remove();
   }, [status]);
 
   // Used once.
   useEffect(() => {
-    if (!returnTo) return;
-    const code = isCodePath(returnTo);
-    const landed = pathname === returnTo.split('?')[0] && (code || status === 'ready');
-    if (landed || (!code && status === 'needsOnboarding')) returnToStore.reset();
+    if (returnTo && returnIsOver(status, pathname, returnTo)) returnToStore.reset();
   }, [status, pathname, returnTo]);
 
-  return status === 'ready' && returnTo && !isCodePath(returnTo) ? returnTo : null;
+  return landingAfterSignIn(status, returnTo);
 }

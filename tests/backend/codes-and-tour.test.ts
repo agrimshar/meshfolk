@@ -13,14 +13,15 @@ beforeEach(async () => {
   priya = await createUser('Priya', { bio: 'Raised two seed rounds.', tags: ['fundraising'] });
 });
 
-async function lastNotification(): Promise<number> {
-  const [{ last }] = await sql<{ last: string }>('select coalesce(max(id), 0) as last from public.notifications');
-  return Number(last);
+/** Now, for the database. The ids of two people cannot be compared, the times can. */
+async function lastNotification(): Promise<string> {
+  const [{ last }] = await sql<{ last: string }>('select clock_timestamp()::text as last');
+  return last;
 }
 
-async function notificationsSince(last: number) {
+async function notificationsSince(last: string) {
   return sql<{ user_id: string; kind: string; actor_id: string | null }>(
-    'select user_id, kind, actor_id from public.notifications where id > $1 order by id',
+    'select user_id, kind, actor_id from public.notifications where created_at > $1 order by created_at, id',
     [last],
   );
 }
@@ -119,11 +120,13 @@ describe('what a scan did (fixes F22)', () => {
     expect((await notificationsSince(last)).map((n) => n.kind)).toEqual(['connected', 'connected']);
   });
 
-  it('build 1 still reads the flat contact: the same fields, plus outcome', async () => {
+  it('build 1 still reads the flat contact: the same fields, plus what the scan did', async () => {
     const { token } = await agrim.api.createQrToken();
     const { data, error } = await sam.client.rpc('redeem_qr_token', { p_token: token });
     expect(error).toBeNull();
-    expect(Object.keys(data as object).sort()).toEqual(['avatar', 'bio', 'connected_at', 'first_name', 'id', 'outcome', 'tags']);
+    expect(Object.keys(data as object).sort()).toEqual([
+      'avatar', 'bio', 'connected_at', 'first_name', 'id', 'last_met_at', 'met_again', 'outcome', 'tags', 'wears',
+    ]);
   });
 });
 

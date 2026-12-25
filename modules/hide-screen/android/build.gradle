@@ -1,0 +1,11 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+// The Expo plugin stops the build without one.
+version = '1.0.0'
+
+android {
+  namespace 'com.meshfolk.hidescreen'
+}

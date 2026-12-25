@@ -7,24 +7,26 @@
 //   needsOnboarding  (onboarding): name, sentence, tags. Done -> Meet.
 //   ready            (tabs) and the person, intro, chat and profile screens. Start: Network.
 //   error            signed in, but the profile could not load and nothing is cached
+//   suspended        staff suspended the account: one screen, with Sign out and Delete account
+//
+// The app opens at once from the stored session, with or without a network. Signed out is only
+// who pressed Sign out, deleted the account, or whose session the auth server has ended
+// (src/lib/sessionRules.ts); then everything of theirs leaves the device (forget.ts).
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
-import { forgetTourDoneHere } from '@/features/tour/tourDone';
+import { clearSharedFiles } from '@/features/settings/shareFile';
 import type { MyProfile } from '@/lib/api.types';
 import { supabase } from '@/lib/backend';
 import { env } from '@/lib/env';
-import { claimCache, clearQueryCache, setUnauthenticatedHandler } from '@/lib/query';
-import { clearLocalStores } from '@/lib/store';
+import { errorCode } from '@/lib/errors';
+import { report } from '@/lib/report';
 
 import { AppSync } from './AppSync';
+import { belongsTo, readOwner } from './forget';
 import { useMyProfile } from './profileQuery';
-import { signOut } from './signIn';
 
-// A call that comes back unauthenticated (the session could not be refreshed) signs out.
-setUnauthenticatedHandler(() => void signOut());
-
-export type SessionStatus = 'loading' | 'signedOut' | 'needsOnboarding' | 'ready' | 'error';
+export type SessionStatus = 'loading' | 'signedOut' | 'needsOnboarding' | 'ready' | 'error' | 'suspended';
 
 export type SessionValue = {
   status: SessionStatus;
@@ -45,28 +47,29 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    supabase.auth
-      .getSession()
-      .then(({ data }) => {
-        // A cache that belongs to someone else is dropped before this session renders.
-        claimCache(data.session?.user.id ?? null);
+    // A download that the app did not live to clean up.
+    clearSharedFiles();
+    /** An event came first, and it knows better than what the start read. */
+    let told = false;
+    Promise.all([supabase.auth.getSession(), readOwner()])
+      .then(async ([{ data }]) => {
+        if (told) return;
+        const forgotten = belongsTo(data.session?.user.id ?? null);
         if (active) setSession(data.session);
+        await forgotten;
       })
+      // The phone cannot open the saved session (sealedStorage.ts): Sign in shows, and the session
+      // stays where it is for the next start.
+      .catch((error: unknown) => report(error, 'storage'))
       .finally(() => {
         if (active) setRestored(true);
       });
     const { data } = supabase.auth.onAuthStateChange((event, next) => {
-      // Another person signed in (here or in another tab): drop the earlier person's cache
-      // and queued actions before anything renders or sends (src/lib/query.ts).
-      claimCache(next?.user.id ?? null);
+      // INITIAL_SESSION without a session says nothing: the start above asks the phone itself.
+      if (!next && event !== 'SIGNED_OUT') return;
+      told = true;
+      void belongsTo(next?.user.id ?? null);
       setSession(next);
-      // Signing out forgets everything cached on this device, including queued actions and
-      // local drafts (onboarding, a kept /c/<token>) and whose tour is finished here.
-      if (event === 'SIGNED_OUT') {
-        void clearQueryCache();
-        clearLocalStores();
-        forgetTourDoneHere();
-      }
     });
     return () => {
       active = false;
@@ -81,8 +84,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     let status: SessionStatus;
     if (!restored) status = 'loading';
     else if (!session) status = 'signedOut';
+    // Before what is cached: the server's last answer counts.
+    else if (errorCode(profile.error) === 'account_suspended') status = 'suspended';
     else if (profile.data !== undefined) status = profile.data ? 'ready' : 'needsOnboarding';
-    else if (profile.isError) status = 'error';
+    // Paused: no connection, and nothing saved to show.
+    else if (profile.isError || profile.fetchStatus === 'paused') status = 'error';
     else status = 'loading';
     // Development only: EXPO_PUBLIC_DEV_SESSION forces the gate (src/lib/env.ts).
     if (env.devSession && status !== 'loading') status = env.devSession;

@@ -1,15 +1,15 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useRef, useState, type ReactNode } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 
-import { Banner, ChatHeader, Composer, icons, Screen, SystemLine, useFrameInsets } from '@/components';
-import { OFFLINE_BANNER } from '@/lib/errors';
+import { Banner, ChatHeader, Composer, icons, Screen, ScreenState, SystemLine, useClearOfToast, useFrameInsets, useKeyboardHeight, useToastFloor } from '@/components';
 import { useTheme } from '@/theme';
 
+import { ChatStarters } from './ChatStarters';
 import { ChatThread } from './ChatThread';
-import { useChat, type ChatItemVM } from './hooks';
+import { useChat } from './hooks';
+import type { MessageListHandle } from './MessageList';
 import { ChatPopups } from './popups/ChatPopups';
-import { ChatLoading, ChatProblem } from './states';
 
 /**
  * Direct and group chat (13, 18, 26, 33, 41, 42, 49, 57). Route: app/chat/[id].tsx, outside
@@ -17,12 +17,15 @@ import { ChatLoading, ChatProblem } from './states';
  *
  * <Screen top 56, padX 0>: the header, the offline banner when offline, then the thread
  * (ChatThread, an inverted list that fills the rest and runs under the composer). The
- * glass composer floats 28px above the bottom; after I left a group chat there is none.
- * In a direct chat where I may not send (a both-ways removal or a block, fixes F20 and
- * brief 03 D15) the composer's place holds one SystemLine, "You're not connected. Scan each
- * other's code in person to connect again.", in the flow under the thread, 8px below it and
- * 28px above the bottom; the history stays readable. ChatPopups holds the menus (group 41,
- * direct F14), "People in this chat", Report, Remove, Block, Delete chat and Leave.
+ * glass composer floats 28px above the bottom. Where I may not send its place holds one
+ * SystemLine, in the flow under the thread, 8px below it and 28px above the bottom: "You're not
+ * connected. Scan each other's code in person to connect again." (a direct chat after a both-ways
+ * removal or a block, fixes F20 and brief 03 D15), or "You left this chat. You can still read it."
+ * (a group chat). The history stays readable. A new chat offers first words at the end of the
+ * thread (ChatStarters). ChatPopups holds every popup but a message's own menu.
+ *
+ * A toast stands over the composer, or over the line in its place. The thread ends over the toast
+ * while it shows, so it lies on no message.
  *
  * Keyboard: on iOS and Android a KeyboardAvoidingView lifts the whole screen, set so the
  * composer rests 8px above the keyboard. On web the page is as tall as what shows above
@@ -36,7 +39,7 @@ export function ChatScreen() {
   const m = useChat(id);
   const theme = useTheme();
   const frame = useFrameInsets();
-  const list = useRef<FlatList<ChatItemVM>>(null);
+  const list = useRef<MessageListHandle>(null);
 
   const composerBottom = frame.bottom(theme.layout.composerBottom);
   // One line: the composer is 64 tall (48 input + 8 padding each side), so the thread ends
@@ -46,12 +49,16 @@ export function ChatScreen() {
     theme.layout.composerClearance - theme.layout.composerBottom - theme.space[4],
   );
   const composer = m.status === 'ready' ? m.composerProps : null;
-  const notConnected = m.status === 'ready' ? m.notConnectedLine : null;
+  const closed = m.status === 'ready' ? m.closedLine : null;
   const bottomClearance = composer
     ? composerBottom + composerHeight + theme.space[4]
-    : notConnected
+    : closed
       ? theme.space[2]
       : composerBottom;
+
+  const [closedHeight, setClosedHeight] = useState(0);
+  useToastFloor(closed ? closedHeight : 0);
+  const room = useRoomUnderThread(bottomClearance, closed ? closedHeight : 0, composerBottom - theme.space[2]);
 
   let body: ReactNode;
   if (m.status === 'ready') {
@@ -62,16 +69,29 @@ export function ChatScreen() {
         topLine={m.topLine}
         typing={m.typing}
         retry={m.retry}
+        edit={m.edit}
+        discard={m.discard}
         openPerson={m.openPerson}
+        onReport={m.reportMessage}
         loadOlder={m.loadOlder}
         loadingOlder={m.loadingOlder}
+        starters={m.starters ? <ChatStarters starters={m.starters} /> : null}
         bottomClearance={bottomClearance}
+        room={room}
       />
     );
   } else if (m.status === 'loading') {
-    body = <ChatLoading />;
+    body = <ScreenState state="loading" shape="chat" foot="composer" />;
   } else {
-    body = <ChatProblem text={m.error ?? ''} onRetry={m.status === 'error' ? m.reload : undefined} />;
+    body = (
+      <ScreenState
+        state={m.status}
+        message={m.error}
+        onRetry={m.status === 'error' ? m.reload : undefined}
+        onBack={m.headerProps.onBack}
+        foot="composer"
+      />
+    );
   }
 
   return (
@@ -86,13 +106,16 @@ export function ChatScreen() {
         <ChatHeader {...m.headerProps} />
         {m.offline ? (
           <View style={{ paddingHorizontal: theme.space[4], paddingBottom: theme.space[2] }}>
-            <Banner icon={icons.offline} text={OFFLINE_BANNER} />
+            <Banner icon={icons.offline} text={m.offline} />
           </View>
         ) : null}
         {body}
-        {notConnected ? (
-          <View style={{ paddingHorizontal: theme.space[4], paddingTop: theme.space[2], paddingBottom: composerBottom - theme.space[2] }}>
-            <SystemLine text={notConnected} />
+        {closed ? (
+          <View
+            onLayout={(e) => setClosedHeight(e.nativeEvent.layout.height)}
+            style={{ paddingHorizontal: theme.space[4], paddingTop: theme.space[2], paddingBottom: composerBottom - theme.space[2] }}
+          >
+            <SystemLine text={closed} />
           </View>
         ) : null}
         {composer ? (
@@ -112,6 +135,16 @@ export function ChatScreen() {
       </Screen>
     </KeyboardAvoidingView>
   );
+}
+
+/**
+ * What the thread leaves free under its newest message: `clearance`, or more while a toast shows. A
+ * toast counts from the bottom of the window, the thread from its own: `below` it stands the line in
+ * place of the composer, and on iOS and Android the keyboard, less the `rest` that it takes back.
+ */
+function useRoomUnderThread(clearance: number, below: number, rest: number): number {
+  const under = below + Math.max(0, useKeyboardHeight() - rest);
+  return useClearOfToast(clearance + under) - under;
 }
 
 const styles = StyleSheet.create({

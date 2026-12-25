@@ -3,6 +3,8 @@ import { Stack } from 'expo-router';
 import { screenSetsStatusBar } from '@/lib/platform';
 import { useTheme } from '@/theme';
 
+export { TabError as ErrorBoundary } from '@/shell/ErrorScreen';
+
 export default function Layout() {
   const theme = useTheme();
   return (

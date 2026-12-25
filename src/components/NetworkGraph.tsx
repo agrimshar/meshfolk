@@ -1,19 +1,13 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
-import { Platform, StyleSheet, View, type AccessibilityActionEvent, type LayoutChangeEvent } from 'react-native';
-import {
-  GestureDetector,
-  useCompetingGestures,
-  usePanGesture,
-  useTapGesture,
-  type PanGestureActiveEvent,
-} from 'react-native-gesture-handler';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import { Platform, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Animated, {
   makeMutable,
-  useAnimatedProps,
+  ReduceMotion,
   useAnimatedStyle,
   useDerivedValue,
-  useFrameCallback,
   useSharedValue,
+  withSequence,
+  withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
@@ -22,103 +16,59 @@ import { useIsFocused } from 'expo-router';
 
 import { useReducedMotion } from '@/lib/accessibility';
 import { haptics } from '@/lib/haptics';
-import { radius, useTheme, type ColorToken, type Theme } from '@/theme';
+import { useTheme, type ColorToken, type Theme } from '@/theme';
 
-import { Avatar, avatarSizes } from './Avatar';
+import { avatarSizes } from './Avatar';
 import { decorativeSvg } from './decorative';
+import { endsAt, glideBetween, glidedAt, landedAt, landsAt, PLACE, type ArrivalTimes, type Glide } from './network-graph/arrival';
 import { registerDevTarget } from './network-graph/dev';
-import {
-  contoursPath,
-  edgesPath,
-  getBloomLayout,
-  livePetals,
-  MAX_PETALS,
-  MOTION,
-  PULL_LIMIT,
-  softLimit,
-  softLimitInverse,
-  TAP_SLOP,
-  threadLoopPath,
-  type BlobSpec,
-  type BloomMotion,
-  type NodeMetrics,
-} from './network-graph/geometry';
-import { releasePull, type Pull } from './network-graph/pull';
-import { GlowRing } from './network-graph/GlowRing';
-import { Text } from './Text';
-import { useFrameInsets } from './useFrameInsets';
+import { firstThatFits, livePetals, MAX_PETALS, MOTION, type BlobSpec, type BloomLayout, type BloomMotion } from './network-graph/geometry';
+import { useIdle } from './network-graph/idle';
+import { drawnJoins, Joins, JoinTargets } from './network-graph/Joins';
+import { MeNode, PetalNode } from './network-graph/nodes';
+import type { Pull } from './network-graph/pull';
+import { nodeSizes, placeSizes, type NodeSize } from './network-graph/sizes';
+import { EmptyPlace, placesOf, Threads } from './network-graph/Threads';
+import type { NetworkJoin, NetworkPerson, ViewRef } from './network-graph/types';
+import { useLineHeight } from './useLineHeight';
+
+export type { NetworkJoin, NetworkPerson, ViewRef } from './network-graph/types';
 
 /**
- * OWNED BY ANOTHER AGENT. Do not build it in a screen task; use it.
+ * The map of my people on the Network tab: You at the heart, and a hand-drawn thread to each of the
+ * eight closest. Fills its parent and is drawn first, behind the search bar.
  *
- * The Network tab's line-art bloom (.mf-bloom, .mf-bloom-art, .mf-bloom-edge,
- * .mf-bloom-contour, .mf-bloom-blob--pine|fog|slate, .mf-bloom-thread, .mf-bloom-hair,
- * .mf-bloom-node, .mf-bloom-name, .mf-net-me). Full spec:
- * mf/meshfolk-design-export/design-system/components/NetworkGraph/README.md; frames
- * Network.html, NetworkDark.html, NetworkMany.html.
+ * - A place for each person. The direction comes from their id, so the same people always get the
+ *   same picture, whatever the order they come in; a newcomer moves the others by less than a slot.
+ *   Everybody stays inside the band that `insets` leaves, apart and clear of You.
+ * - With nobody: You, and one loose thread to an empty place, where the first person will stand.
+ * - Sizes (network-graph/sizes.ts): the first in which everybody fits. One to three people get a
+ *   64px face and, under the name, what they can help with (`helps`); more get 48px and the name;
+ *   under 360px of width, or where that does not fit, 44px and a name one step down. Where even that
+ *   is too much (a short phone at large text), fewer of them. Every face is a press target of 48px
+ *   or more.
+ * - A tap opens the person (`onPressPerson`), and on You Your profile (`onPressMe`). A drag pulls
+ *   the face along on its thread, or the heart with every thread, and it springs home.
+ * - `arriving`: of `people`, those who come only now. Everybody else makes room, a thread runs from
+ *   You to the empty place, and the face lands there with one light haptic (network-graph/arrival.ts).
+ *   Three at most, one after the other; the rest appear. Then `onArrived`, once, with those who have
+ *   a place: at once and with nobody, when none of them is among the closest. With Reduce Motion they
+ *   fade in where they stand. A size that changes meanwhile puts everybody in place.
+ * - The ring that turns round You says it is a way in (network-graph/GlowRing.tsx).
+ * - `joins`: a thread in accent between two people I introduced to each other, when both have a
+ *   place. It goes round everybody else's face. A `fresh` one draws itself, then calls `onJoinDrawn`.
+ *   `onPressJoin`: pressing the middle of one, whose accessibility label is its `label`.
+ * - It moves by itself for a few seconds, comes to rest, and starts again on a touch, when somebody
+ *   comes, and on return to the tab (network-graph/idle.ts). Not with Reduce Motion, while `paused`,
+ *   or while the tab is not in front. While another screen covers it, it keeps its size, so everybody
+ *   stands where they stood. Web: a pull never scrolls the page.
+ * - Screen readers: the drawing is one image with a sentence, then You, then each person as a button,
+ *   then the introductions. Never a friend of a friend, never a count. The full list is the People
+ *   screen.
  *
- * Contract:
- * - Fills its parent (absolute, full bleed, under the glass search bar and tab bar).
- *   The Network screen renders it first, behind everything.
- * - You: <Avatar size="me" face={myFace}/> at the heart, x = 50%, in the band
- *   between the search bar and the All people pill as far down it as on the frame (420 of
- *   844). On a very short screen You move up or down just enough for a face to fit above
- *   and below. A tap (under TAP_SLOP, 10px, of movement) plays a light haptic and calls
- *   onPressMe (Your profile). A drag pulls the heart like a petal: You follow the finger
- *   (soft limit 110px), every petal stretches from its face to You, and the heart springs
- *   home with theme.motion.springs.petal. Role button, label "Your profile". `meRef` is
- *   the outer view of the face at rest (the tour measures it). A <GlowRing/> (a crisp ring
- *   that turns slowly, over two soft halos that drift and breathe) circles the face and moves
- *   with it: it says the face is the way in to Your profile and its settings, and the press
- *   target (12px bigger on every side) covers the ring. The glow is above the petals (You is
- *   the top layer) and behind the face. It animates (UI thread) while the bloom is focused,
- *   not paused and Reduce Motion is off, with or without petals; otherwise it holds still.
- * - Petals for the first 8 of `people` (the caller orders them by closeness); everyone
- *   after that is the ribbon of hairlines (12 lines with 8 people or fewer, 24 with more,
- *   never more than 300). No names, no counts for the ribbon.
- * - Each petal tip: <Avatar size="md" halo="bloom" face={p.face}/> with the first name
- *   in <Text variant="bloomName"/> on a `surface` pill (padding 1px 8px) 4px under it.
- *   Under 360px of width (COMPACT_WIDTH): size "bloomSm" (44px) and
- *   <Text variant="captionStrong"/> (12/16), one type step down.
- *   A tap without movement calls onPressPerson(p.id) (opens the person popup); a drag
- *   stretches the petal (soft limit 110px) and springs back on release with
- *   theme.motion.springs.petal. Releasing a pull (a petal or You) plays haptics.light().
- *   Role button, label "{firstName}".
- * - Idle sway, shimmer and blob morph run on the UI thread (Reanimated worklets);
- *   Reduce Motion and `paused` stop them, pulling still works.
- * - Web: the whole bloom has CSS touch-action none, so a pull never scrolls or refreshes
- *   the page.
- * - Colours from the theme only (see the README's opacities); same drawing in dark.
- * - The art has role image, label "Your network: the people you met, and one line for
- *   each of everyone else".
- * - Never draws friends of friends, never shows a count.
- * - With 0 people the screen shows <EmptyState scene="alone"/> instead; this component
- *   is not rendered.
- *
- * How it is built (geometry and its tests: src/components/network-graph/):
- * - Layout: each person's direction comes from a hash of their id; the petals are spread
- *   evenly in that order, so the same people always get the same picture, whatever the
- *   closeness order, and a newcomer shifts the others by less than a slot. The bloom's
- *   size follows the smaller of the width and the band between the search bar and the
- *   All people pill. Faces and names stay inside that band, inside the screen and clear
- *   of each other (small screens push touching faces apart). Cached per set of people
- *   and screen size.
- * - Drawing: 3 layers. The soft shapes are static paths that morph with a transform. The
- *   hairlines and the thread's two ends are one static Svg that never redraws. Petal
- *   edges, contours and the thread near You (its loop through the petals) are 3 paths
- *   (all edges in one, all contours in one) whose `d` a worklet rebuilds each frame from
- *   one shared clock and the pulls.
- * - Idle motion pauses when the tab is not focused and with Reduce Motion.
- *
- * Used by: 06-Network, 07-NetworkMany, 35-TipNetwork, 52-NetworkDark.
+ * Drawing (network-graph/geometry.ts, with tests): soft shapes that morph by a transform, and
+ * threads that a worklet rebuilds from the clocks and the pulls, only while one of them changes.
  */
-export type NetworkPerson = {
-  id: string;
-  firstName: string;
-  /** profiles.avatar */
-  face: number;
-};
-
 export type NetworkGraphProps = {
   myFace: number;
   /** Everyone you met, closest first (latest chat or meeting). */
@@ -128,29 +78,24 @@ export type NetworkGraphProps = {
   onPressMe: () => void;
   /** Stop the idle motion (Network: while the search panel covers the bloom). Pulling still works. @default false */
   paused?: boolean;
+  /** Px at the top and bottom of the parent that the screen draws over: nobody stands there. */
+  insets: { top: number; bottom: number };
+  /** Ids of `people` who take their place now, in the order they land. */
+  arriving?: readonly string[];
+  onArrived?: (ids: readonly string[]) => void;
+  joins?: readonly NetworkJoin[];
+  onJoinDrawn?: (join: NetworkJoin) => void;
+  onPressJoin?: (join: NetworkJoin) => void;
   /** The outer view of your face at rest, for measureInWindow (the guided tour). */
   meRef?: Ref<ViewRef>;
 };
 
-/** A ref to a native view, for measureInWindow. */
-export type ViewRef = ComponentRef<typeof View>;
-
-const ART_LABEL = 'Your network: the people you met, and one line for each of everyone else';
-/** Fixes handoff F9: the label of your face at the heart. */
-const ME_LABEL = 'Your profile';
-/** Fixes handoff F10: under this width faces are 44px and names one type step down. */
-const COMPACT_WIDTH = 360;
-
-/** Network.html: the screen's top padding; the search bar (space-14 tall) starts here. */
-const SEARCH_TOP = 56;
-
-/** Line weights and opacities: meshfolk.css .mf-bloom-* (tokens.json has no line weights). */
-const PAINT = {
-  edge: { width: 0.5, opacity: 0.32 },
-  contour: { width: 0.3, opacity: 0.16 },
-  hair: { width: 0.3, opacity: 0.1 },
-  thread: { width: 0.5, opacity: 0.3 },
-} as const;
+const ART_LABEL = 'Your network: you in the middle, and the people you met around you.';
+const ART_LABEL_NOBODY = 'Your network: you, and an empty place for the first person you meet.';
+const NO_JOINS: readonly NetworkJoin[] = [];
+const NO_IDS: readonly string[] = [];
+/** Stands for the first person, on a map with nobody. */
+const NOBODY: NetworkPerson[] = [{ id: PLACE, firstName: '', face: 0 }];
 
 const BLOB_PAINT: Record<BlobSpec['kind'], { color: ColorToken; opacity: number }> = {
   pine: { color: 'secondaryContainer', opacity: 0.7 },
@@ -158,30 +103,23 @@ const BLOB_PAINT: Record<BlobSpec['kind'], { color: ColorToken; opacity: number 
   slate: { color: 'tintFog', opacity: 0.32 },
 };
 
-/** Longest idle step: after a pause the motion resumes where it stopped. */
-const MAX_STEP_MS = 64;
+type Fit = { layout: BloomLayout; node: NodeSize };
 
-const AnimatedPath = Animated.createAnimatedComponent(Path);
-
-function nodeMetrics(theme: Theme, compact: boolean): NodeMetrics {
-  const name = compact ? theme.type.captionStrong : theme.type.bloomName;
-  return {
-    avatar: compact ? avatarSizes.bloomSm : avatarSizes.md,
-    // .mf-avatar--bloom: 3px surface, then 1px outline.
-    halo: 4,
-    gap: theme.space[1],
-    nameHeight: (name.lineHeight ?? 16) + 2,
-    namePadX: theme.space[2],
-    // Layout estimate of one character: 7.2px at 13px, the same at 12px is 6.65px.
-    charWidth: compact ? 6.65 : 7.2,
-    maxNameWidth: 96,
-    meRadius: avatarSizes.me / 2 + 6,
-  };
-}
-
-export function NetworkGraph({ myFace, people, onPressPerson, onPressMe, paused = false, meRef }: NetworkGraphProps): ReactNode {
+export function NetworkGraph({
+  myFace,
+  people,
+  onPressPerson,
+  onPressMe,
+  paused = false,
+  insets,
+  arriving = NO_IDS,
+  onArrived,
+  joins = NO_JOINS,
+  onJoinDrawn,
+  onPressJoin,
+  meRef,
+}: NetworkGraphProps): ReactNode {
   const theme = useTheme();
-  const frame = useFrameInsets();
   const reduceMotion = useReducedMotion();
   const focused = useIsFocused();
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
@@ -189,49 +127,47 @@ export function NetworkGraph({ myFace, people, onPressPerson, onPressMe, paused 
   const onLayout = useCallback((e: LayoutChangeEvent) => {
     const width = Math.round(e.nativeEvent.layout.width);
     const height = Math.round(e.nativeEvent.layout.height);
+    // A screen that is covered reports 0 by 0 on the web. Everybody keeps their place meanwhile.
+    if (width === 0 || height === 0) return;
     setSize((s) => (s && s.width === width && s.height === height ? s : { width, height }));
   }, []);
 
-  const compact = size !== null && size.width < COMPACT_WIDTH;
-  const node = useMemo(() => nodeMetrics(theme, compact), [theme, compact]);
-  const topClear = frame.top(SEARCH_TOP) + theme.space[14];
-  const bottomInset = frame.bottom(theme.layout.allPeopleBottom) + theme.space[12];
+  const fitFor = useFit(size, insets);
+  const fit = useMemo(() => fitFor(people), [fitFor, people]);
+  const layout = fit?.layout ?? null;
+  const nobody = people.length === 0;
 
-  const layout = useMemo(
-    () =>
-      size
-        ? getBloomLayout({
-            width: size.width,
-            height: size.height,
-            topClear,
-            bottomClear: size.height - bottomInset,
-            people,
-            node,
-          })
-        : null,
-    [size, topClear, bottomInset, people, node],
-  );
+  // Who comes, and the map as it was before them. It stays after they have landed, and then says
+  // what is so anyway: everybody is in their place.
+  const [last, setLast] = useState(fit);
+  const [comers, setComers] = useState<{ ids: readonly string[]; before: Fit | null } | null>(null);
+  const comes = arriving.join(' ');
+  if (fit !== last) {
+    setLast(fit);
+    if (fit && comes !== '' && comes !== comers?.ids.join(' ')) setComers({ ids: arriving, before: last });
+  }
 
-  // What the UI thread needs, without the long static paths.
-  const motion = useMemo<BloomMotion | null>(
-    () =>
-      layout
-        ? {
-            cx: layout.cx,
-            cy: layout.cy,
-            petals: layout.petals,
-            loopOrder: layout.loopOrder,
-            contourScales: layout.contourScales,
-            threadPrev: layout.threadPrev,
-            threadNext: layout.threadNext,
-            threadPrev2: layout.threadPrev2,
-            threadNext2: layout.threadNext2,
-          }
-        : null,
-    [layout],
-  );
+  const times = useArrivalTimes(theme);
+  const motion = useMemo<BloomMotion | null>(() => {
+    if (!fit) return null;
+    const { cx, cy, petals, lift, ring } = fit.layout;
+    const here = { cx, cy, petals, lift, ring };
+    if (!comers || !petals.some((p) => comers.ids.includes(p.id))) return here;
+    // Not from a window of another size, and not from before the map first stood: from the same map without them.
+    const sameSize = comers.before && comers.before.layout.width === fit.layout.width && comers.before.layout.height === fit.layout.height;
+    const others = people.filter((p) => !comers.ids.includes(p.id));
+    const before = sameSize ? comers.before : others.length > 0 ? fitFor(others) : null;
+    return { ...here, glide: glideBetween(before, fit, comers.ids, times, reduceMotion) };
+  }, [fit, comers, people, fitFor, times, reduceMotion]);
+  const { glide } = motion ?? {};
 
-  // One pull per petal slot, made once (hooks cannot be called in a loop).
+  // The clock of an arrival, ms. It counts only for the people it was started for, so the first frame
+  // with them on it already shows the start.
+  const sceneClock = useSharedValue(0);
+  const sceneOf = useSharedValue('');
+  const scene = useDerivedValue(() => (glide && sceneOf.get() === glide.key ? sceneClock.get() : 0));
+
+  // One pull per person, made once (hooks cannot be called in a loop).
   const pulls = useMemo<Pull[]>(
     () => Array.from({ length: MAX_PETALS }, () => ({ x: makeMutable(0), y: makeMutable(0) })),
     [],
@@ -239,79 +175,111 @@ export function NetworkGraph({ myFace, people, onPressPerson, onPressMe, paused 
   // Your own pull: the heart.
   const mePull = useMemo<Pull>(() => ({ x: makeMutable(0), y: makeMutable(0) }), []);
 
-  // The idle clock, in seconds. Only this moves while nobody touches the bloom.
-  const clock = useSharedValue(0);
-  const lastFrame = useSharedValue(-1);
-  const idle = useFrameCallback((info) => {
-    'worklet';
-    const prev = lastFrame.get();
-    lastFrame.set(info.timestamp);
-    if (prev < 0) return;
-    clock.set(clock.get() + Math.min(info.timestamp - prev, MAX_STEP_MS) / 1000);
-  }, false);
-  const animate = focused && !paused && !reduceMotion && motion !== null && motion.petals.length > 0;
-  useEffect(() => {
-    lastFrame.set(-1);
-    idle.setActive(animate);
-  }, [animate, idle, lastFrame]);
+  const idle = useIdle(focused && !paused && !reduceMotion && motion !== null);
+  const { wake } = idle;
 
   const live = useDerivedValue(() => {
     if (!motion) return [];
     const pull: number[] = [];
     for (let i = 0; i < motion.petals.length; i++) pull.push(pulls[i].x.get(), pulls[i].y.get());
-    return livePetals(motion.petals, clock.get(), pull, mePull.x.get(), mePull.y.get());
+    return livePetals(motion, idle.seconds.get(), pull, mePull.x.get(), mePull.y.get(), glidedAt(glide, scene.get()));
   });
-  // The pose at rest, for the frame where the petals changed but `live` has not caught up.
-  const rest = useMemo(() => (motion ? livePetals(motion.petals, 0, []) : []), [motion]);
+  // The pose at rest, for the frame where the people changed but `live` has not caught up.
+  const rest = useMemo(() => (motion ? livePetals(motion, 0, [], 0, 0, motion.glide ? 0 : 1) : []), [motion]);
 
-  // Development builds: let the gallery pull a petal where no finger can (network-graph/dev.ts).
+  // Development builds: let the gallery pull a face where no finger can (network-graph/dev.ts).
   useEffect(() => {
     if (!__DEV__ || !motion) return undefined;
     return registerDevTarget({ pulls, petals: motion.petals, reduceMotion });
   }, [pulls, motion, reduceMotion]);
 
-  // The latest callback, for gestures made once.
-  const onPressRef = useRef(onPressPerson);
+  // The latest callbacks, for gestures made once and for the end of an arrival.
+  const calls = useRef({ onPressPerson, onPressMe, onArrived });
   useLayoutEffect(() => {
-    onPressRef.current = onPressPerson;
+    calls.current = { onPressPerson, onPressMe, onArrived };
   });
-  const press = useCallback((id: string) => onPressRef.current(id), []);
-  const onPressMeRef = useRef(onPressMe);
-  useLayoutEffect(() => {
-    onPressMeRef.current = onPressMe;
-  });
-  const pressMe = useCallback(() => onPressMeRef.current(), []);
+  const press = useCallback((id: string) => calls.current.onPressPerson(id), []);
+  const pressMe = useCallback(() => calls.current.onPressMe(), []);
 
-  const lineColor = theme.colors.onSurfaceVariant;
+  // None of them is among the closest: there is nothing to wait for.
+  const noPlace = comes !== '' && motion !== null && glide?.key !== comes;
+  useEffect(() => {
+    if (noPlace) calls.current.onArrived?.([]);
+  }, [noPlace, comes]);
+
+  const landed = useRef('');
+  const glideKey = glide?.key;
+  const glideNow = useRef(glide);
+  useLayoutEffect(() => {
+    glideNow.current = glide;
+  });
+  useEffect(() => {
+    const now = glideNow.current;
+    if (!glideKey || !now) return;
+    const end = endsAt(now);
+    sceneOf.set(glideKey);
+    // Covered while they came: it starts again. Covered after they came: they are there.
+    if (landed.current === glideKey) {
+      sceneClock.set(end);
+      return;
+    }
+    wake();
+    const until = (ms: number, from: number, then?: () => void) =>
+      withTiming(ms, { duration: ms - from, easing: theme.motion.easings.linear, reduceMotion: ReduceMotion.Never }, (finished) => {
+        'worklet';
+        if (finished && then) scheduleOnRN(then);
+      });
+    const first = landsAt(now, 0);
+    const all = landedAt(now);
+    const arrived = () => {
+      landed.current = glideKey;
+      calls.current.onArrived?.(now.landing.flatMap((order, i) => (order < 0 ? [] : [now.ids[i]])));
+    };
+    sceneClock.set(0);
+    sceneClock.set(withSequence(until(first, 0, haptics.light), until(all, first, arrived), until(end, all)));
+  }, [glideKey, sceneClock, sceneOf, wake, theme.motion]);
+
+  const drawn = useMemo(() => (layout ? drawnJoins(layout, joins) : []), [layout, joins]);
 
   return (
-    <View style={[StyleSheet.absoluteFill, webNoPageGesture]} onLayout={onLayout}>
-      {layout && motion ? (
+    <View style={[StyleSheet.absoluteFill, webNoPageGesture]} onLayout={onLayout} {...onTouch(wake)}>
+      {fit && layout && motion ? (
         <>
           <View
             accessible
             accessibilityRole="image"
-            accessibilityLabel={ART_LABEL}
+            accessibilityLabel={nobody ? ART_LABEL_NOBODY : ART_LABEL}
             style={[StyleSheet.absoluteFill, styles.noTouch]}
           >
-            {layout.blobs.map((b) => (
-              <Blob key={b.kind} spec={b} clock={clock} paint={BLOB_PAINT[b.kind]} theme={theme} />
+            {layout.blobs.map((b, i) => (
+              <Blob key={b.kind} index={i} spec={b} glide={glide} scene={scene} clock={idle.seconds} paint={BLOB_PAINT[b.kind]} theme={theme} />
             ))}
-            <StaticArt
-              width={layout.width}
-              height={layout.height}
-              ribbonPath={layout.ribbonPath}
-              threadPath={layout.threadEndsPath}
-              color={lineColor}
-            />
-            <LiveArt
+            {nobody ? null : (
+              <Threads motion={motion} live={live} rest={rest} scene={scene} width={layout.width} height={layout.height} />
+            )}
+            {placesOf(motion, nobody).map((i) => (
+              <EmptyPlace
+                // The same view when the first person comes: their thread hangs there already.
+                key={i === 0 && (nobody || glide?.hangs) ? PLACE : motion.petals[i].id}
+                index={i}
+                motion={motion}
+                live={live}
+                rest={rest}
+                scene={scene}
+                width={layout.width}
+                height={layout.height}
+                still={reduceMotion}
+              />
+            ))}
+            <Joins
               motion={motion}
+              drawn={drawn}
               live={live}
               rest={rest}
-              clock={clock}
               width={layout.width}
               height={layout.height}
-              color={lineColor}
+              reduceMotion={reduceMotion}
+              onDrawn={(join) => onJoinDrawn?.(join)}
             />
           </View>
           <MeNode
@@ -323,7 +291,7 @@ export function NetworkGraph({ myFace, people, onPressPerson, onPressMe, paused 
             rest={rest}
             pull={mePull}
             reduceMotion={reduceMotion}
-            glow={focused && !paused && !reduceMotion}
+            idle={idle}
             onPress={pressMe}
           />
           {motion.petals.map((p, i) => {
@@ -337,126 +305,79 @@ export function NetworkGraph({ myFace, people, onPressPerson, onPressMe, paused 
                 cy={motion.cy}
                 live={live}
                 rest={rest}
+                glide={glide}
+                scene={scene}
                 pull={pulls[i]}
                 reduceMotion={reduceMotion}
-                node={node}
-                compact={compact}
+                node={fit.node}
                 theme={theme}
                 onPress={press}
               />
             ) : null;
           })}
+          {onPressJoin ? <JoinTargets layout={layout} drawn={drawn} onPress={onPressJoin} /> : null}
         </>
       ) : null}
     </View>
   );
 }
 
-/** Hairlines and the two ends of the thread. Drawn once per layout; never redraws. */
-const StaticArt = memo(function StaticArt({
-  width,
-  height,
-  ribbonPath,
-  threadPath,
-  color,
-}: {
-  width: number;
-  height: number;
-  ribbonPath: string;
-  threadPath: string;
-  color: string;
-}) {
-  return (
-    <Svg width={width} height={height} style={StyleSheet.absoluteFill} {...decorativeSvg}>
-      <Path d={ribbonPath} fill="none" stroke={color} strokeWidth={PAINT.hair.width} strokeOpacity={PAINT.hair.opacity} />
-      <Path
-        d={threadPath}
-        fill="none"
-        stroke={color}
-        strokeWidth={PAINT.thread.width}
-        strokeOpacity={PAINT.thread.opacity}
-        strokeLinecap="round"
-      />
-    </Svg>
-  );
-});
-
-/** Petal edges, contours and the thread's loop: three paths rebuilt each frame on the UI thread. */
-function LiveArt({
-  motion,
-  live,
-  rest,
-  clock,
-  width,
-  height,
-  color,
-}: {
-  motion: BloomMotion;
-  live: SharedValue<number[]>;
-  rest: number[];
-  clock: SharedValue<number>;
-  width: number;
-  height: number;
-  color: string;
-}) {
-  // First frame, drawn in JS so the art is there before any worklet runs.
-  const first = useMemo(
-    () => ({ contours: contoursPath(motion, rest, 0), edges: edgesPath(motion, rest), thread: threadLoopPath(motion, rest) }),
-    [motion, rest],
-  );
-  const size = rest.length;
-  const contourProps = useAnimatedProps(() => {
-    const l = live.get();
-    return { d: contoursPath(motion, l.length === size ? l : rest, clock.get()) };
-  });
-  const edgeProps = useAnimatedProps(() => {
-    const l = live.get();
-    return { d: edgesPath(motion, l.length === size ? l : rest) };
-  });
-  const threadProps = useAnimatedProps(() => {
-    const l = live.get();
-    return { d: threadLoopPath(motion, l.length === size ? l : rest) };
-  });
-  return (
-    <Svg width={width} height={height} style={StyleSheet.absoluteFill} {...decorativeSvg}>
-      <AnimatedPath
-        d={first.contours}
-        animatedProps={contourProps}
-        fill="none"
-        stroke={color}
-        strokeWidth={PAINT.contour.width}
-        strokeOpacity={PAINT.contour.opacity}
-      />
-      <AnimatedPath
-        d={first.edges}
-        animatedProps={edgeProps}
-        fill="none"
-        stroke={color}
-        strokeWidth={PAINT.edge.width}
-        strokeOpacity={PAINT.edge.opacity}
-        strokeLinejoin="round"
-      />
-      <AnimatedPath
-        d={first.thread}
-        animatedProps={threadProps}
-        fill="none"
-        stroke={color}
-        strokeWidth={PAINT.thread.width}
-        strokeOpacity={PAINT.thread.opacity}
-        strokeLinecap="round"
-      />
-    </Svg>
+/** Where everybody stands, for these people, in this window and at this text size. */
+function useFit(size: { width: number; height: number } | null, { top, bottom }: { top: number; bottom: number }) {
+  const { space } = useTheme();
+  const bloomName = useLineHeight('bloomName');
+  const captionStrong = useLineHeight('captionStrong');
+  const caption = useLineHeight('caption');
+  return useCallback(
+    (people: NetworkPerson[]): Fit | null => {
+      if (!size) return null;
+      const input = {
+        people: people.length,
+        width: size.width,
+        line: { bloomName, captionStrong, caption },
+        faces: avatarSizes,
+        gap: space[1],
+        padX: space[2],
+      };
+      const nobody = people.length === 0;
+      const band = { ...size, topClear: top, bottomClear: size.height - bottom, people: nobody ? NOBODY : people };
+      return firstThatFits(band, nobody ? placeSizes(input) : nodeSizes(input));
+    },
+    [size, top, bottom, bloomName, captionStrong, caption, space],
   );
 }
 
-/** A soft flat shape. Its outline is fixed; the slow morph is a transform, so it never redraws. */
+function useArrivalTimes({ motion: { durations, springs } }: Theme): ArrivalTimes {
+  return useMemo(
+    () => ({
+      glide: durations.progress,
+      // The thread leaves You while the last of them still move.
+      lead: { moves: durations.progress - durations.standard / 2, still: durations.standard },
+      draw: durations.placeThread,
+      stagger: durations.placeStagger,
+      pop: springs.popupPop.duration,
+      name: durations.listIn,
+      settle: durations.standard,
+      reduced: durations.reduced,
+    }),
+    [durations, springs],
+  );
+}
+
+/** A soft flat shape. Its outline is fixed; the slow morph and the way to a new place are transforms, so it never redraws. */
 function Blob({
+  index,
   spec,
+  glide,
+  scene,
   clock,
   paint,
   theme,
 }: {
+  index: number;
   spec: BlobSpec;
+  glide: Glide | undefined;
+  scene: SharedValue<number>;
   clock: SharedValue<number>;
   paint: { color: ColorToken; opacity: number };
   theme: Theme;
@@ -464,8 +385,13 @@ function Blob({
   const { rate, phase } = spec;
   const style = useAnimatedStyle(() => {
     const a = clock.get() * rate + phase;
+    const from = glide?.blobs[index] ?? { x: 0, y: 0, size: 1 };
+    const left = 1 - glidedAt(glide, scene.get());
     return {
       transform: [
+        { translateX: from.x * left },
+        { translateY: from.y * left },
+        { scale: 1 + (from.size - 1) * left },
         { rotate: `${MOTION.morphTurn * Math.sin(a * 0.7)}rad` },
         { scaleX: 1 + MOTION.morphScale * Math.sin(a) },
         { scaleY: 1 + MOTION.morphScale * Math.sin(a * 1.3 + 1) },
@@ -483,298 +409,12 @@ function Blob({
   );
 }
 
-const ACTIVATE = [{ name: 'activate' as const }];
-
-/**
- * Extra press area round your face, so a tap on the glow ring counts. It is padding with
- * an equal negative margin on the pressable view (the face does not move, the outer box
- * keeps its size): a hitSlop in the gesture config reaches only native touches, since on
- * web the pointer events never leave the element's own box.
- */
-const ME_HIT_SLOP = 12;
-
-/**
- * The drag that pulls a petal or You: it follows the finger through the soft limit and,
- * on release, springs home (pull.ts) with a light haptic. Starts after TAP_SLOP of
- * movement; less than that is a tap.
- */
-function usePullGesture(pull: Pull, reduceMotion: boolean) {
-  const startX = useSharedValue(0);
-  const startY = useSharedValue(0);
-  const dragging = useSharedValue(false);
-
-  const panConfig = useMemo(
-    () => ({
-      minDistance: TAP_SLOP,
-      activeCursor: 'grabbing' as const,
-      onActivate: () => {
-        'worklet';
-        // Caught mid-wobble: continue from where the face is.
-        const [rx, ry] = softLimitInverse(pull.x.get(), pull.y.get(), PULL_LIMIT);
-        startX.set(rx);
-        startY.set(ry);
-        dragging.set(true);
-      },
-      onUpdate: (e: PanGestureActiveEvent) => {
-        'worklet';
-        const [x, y] = softLimit(startX.get() + e.translationX, startY.get() + e.translationY, PULL_LIMIT);
-        pull.x.set(x);
-        pull.y.set(y);
-      },
-      onDeactivate: (e: PanGestureActiveEvent) => {
-        'worklet';
-        dragging.set(false);
-        releasePull(pull, e.velocityX, e.velocityY, reduceMotion);
-        // Fixes handoff F16: "Petal or self face released after a pull".
-        scheduleOnRN(haptics.light);
-      },
-      onFinalize: () => {
-        'worklet';
-        // Cancelled without a release (the system took the touch): go home anyway.
-        if (dragging.get()) {
-          dragging.set(false);
-          releasePull(pull, 0, 0, reduceMotion);
-        }
-      },
-    }),
-    [pull, reduceMotion, startX, startY, dragging],
-  );
-  return usePanGesture(panConfig);
-}
-
-/** A face and first name at a petal tip: tap to open, drag to pull the petal. */
-const PetalNode = memo(function PetalNode({
-  index,
-  person,
-  cx,
-  cy,
-  live,
-  rest,
-  pull,
-  reduceMotion,
-  node,
-  compact,
-  theme,
-  onPress,
-}: {
-  index: number;
-  person: NetworkPerson;
-  cx: number;
-  cy: number;
-  live: SharedValue<number[]>;
-  rest: number[];
-  pull: Pull;
-  reduceMotion: boolean;
-  node: NodeMetrics;
-  compact: boolean;
-  theme: Theme;
-  onPress: (id: string) => void;
-}) {
-  const boxW = node.maxNameWidth + node.namePadX * 2 + theme.space[2];
-  const boxH = node.avatar + node.gap + node.nameHeight;
-  const { id, firstName } = person;
-
-  // The node is centred on the petal tip, as .mf-bloom-node (translate -50%, -50%). The
-  // tip is the heart (with You's pull, the last two numbers of the frame) plus the axis.
-  const size = rest.length;
-  const position = useAnimatedStyle(() => {
-    const now = live.get();
-    const l = now.length === size ? now : rest;
-    const k = size - 2;
-    return {
-      transform: [
-        { translateX: cx + l[k] + l[index * 4] - boxW / 2 },
-        { translateY: cy + l[k + 1] + l[index * 4 + 1] - boxH / 2 },
-      ],
-    };
-  });
-
-  const pan = usePullGesture(pull, reduceMotion);
-
-  const tapConfig = useMemo(
-    () => ({
-      maxDistance: TAP_SLOP,
-      runOnJS: true,
-      onActivate: () => onPress(id),
-    }),
-    [onPress, id],
-  );
-  const tap = useTapGesture(tapConfig);
-  const gesture = useCompetingGestures(pan, tap);
-
-  const onAccessibilityAction = useCallback(
-    (e: AccessibilityActionEvent) => {
-      if (e.nativeEvent.actionName === 'activate') onPress(id);
-    },
-    [onPress, id],
-  );
-
-  // Web renders the node as a <button>. A mouse or touch tap is the tap gesture above; a
-  // click with detail 0 comes from the keyboard (Enter, Space) or a screen reader.
-  const webProps = useMemo<object>(
-    () =>
-      Platform.OS === 'web'
-        ? {
-            // Safari's Tab skips a <button> without a tabindex.
-            tabIndex: 0,
-            onClick: (e: { detail?: number }) => {
-              if (e.detail === 0) onPress(id);
-            },
-          }
-        : {},
-    [onPress, id],
-  );
-
-  return (
-    <Animated.View style={[styles.nodeBox, { width: boxW, height: boxH }, position]}>
-      <GestureDetector gesture={gesture} touchAction="none" userSelect="none">
-        <View
-          accessible
-          accessibilityRole="button"
-          accessibilityLabel={firstName}
-          accessibilityActions={ACTIVATE}
-          onAccessibilityAction={onAccessibilityAction}
-          style={[styles.node, { gap: node.gap }, webCursor]}
-          {...webProps}
-        >
-          <Avatar face={person.face} size={compact ? 'bloomSm' : 'md'} halo="bloom" />
-          <View
-            style={{
-              maxWidth: node.maxNameWidth + node.namePadX * 2,
-              paddingHorizontal: node.namePadX,
-              paddingVertical: 1,
-              borderRadius: theme.radius.pill,
-              backgroundColor: theme.colors.surface,
-            }}
-          >
-            <Text variant={compact ? 'captionStrong' : 'bloomName'} numberOfLines={1}>
-              {firstName}
-            </Text>
-          </View>
-        </View>
-      </GestureDetector>
-    </Animated.View>
-  );
-});
-
-/**
- * You at the heart (.mf-net-me): tap for Your profile (the way to its settings), drag to
- * pull the heart. A GlowRing circles the face, absolute inside the pressable view, so it
- * follows the pull with the face. The pressable view has ME_HIT_SLOP (12px) of padding and
- * the same negative margin, so the target covers the ring. The outer view stays at rest and keeps its size
- * (meRef measures it); the inner one follows You's pull.
- */
-const MeNode = memo(function MeNode({
-  meRef,
-  face,
-  cx,
-  cy,
-  live,
-  rest,
-  pull,
-  reduceMotion,
-  glow,
-  onPress,
-}: {
-  meRef?: Ref<ViewRef>;
-  face: number;
-  cx: number;
-  cy: number;
-  live: SharedValue<number[]>;
-  rest: number[];
-  pull: Pull;
-  reduceMotion: boolean;
-  /** Whether the glow ring moves (focused, not paused, Reduce Motion off). */
-  glow: boolean;
-  onPress: () => void;
-}) {
-  const half = avatarSizes.me / 2;
-  const size = rest.length;
-  const follow = useAnimatedStyle(() => {
-    const now = live.get();
-    const l = now.length === size ? now : rest;
-    return { transform: [{ translateX: l[size - 2] }, { translateY: l[size - 1] }] };
-  });
-
-  const pan = usePullGesture(pull, reduceMotion);
-  const tapConfig = useMemo(
-    () => ({
-      maxDistance: TAP_SLOP,
-      runOnJS: true,
-      onActivate: () => {
-        haptics.light();
-        onPress();
-      },
-    }),
-    [onPress],
-  );
-  const tap = useTapGesture(tapConfig);
-  const gesture = useCompetingGestures(pan, tap);
-
-  const onAccessibilityAction = useCallback(
-    (e: AccessibilityActionEvent) => {
-      if (e.nativeEvent.actionName === 'activate') onPress();
-    },
-    [onPress],
-  );
-  // Web: as on a petal, a click with detail 0 is the keyboard or a screen reader; a mouse
-  // or touch tap is the tap gesture, and the click after a pull (detail 1) is ignored.
-  const webProps = useMemo<object>(
-    () =>
-      Platform.OS === 'web'
-        ? {
-            // Safari's Tab skips a <button> without a tabindex.
-            tabIndex: 0,
-            onClick: (e: { detail?: number }) => {
-              if (e.detail === 0) onPress();
-            },
-          }
-        : {},
-    [onPress],
-  );
-
-  return (
-    <View
-      ref={meRef}
-      collapsable={false}
-      testID="network-me"
-      style={[styles.me, { left: cx - half, top: cy - half, width: avatarSizes.me, height: avatarSizes.me }]}
-    >
-      <Animated.View style={follow}>
-        <GestureDetector gesture={gesture} touchAction="none" userSelect="none">
-          <View
-            accessible
-            accessibilityRole="button"
-            accessibilityLabel={ME_LABEL}
-            accessibilityActions={ACTIVATE}
-            onAccessibilityAction={onAccessibilityAction}
-            style={[styles.meTarget, webCursor]}
-            {...webProps}
-          >
-            {/* A zero-size anchor on the face's corner: the glow draws round the face, behind it, over the target's padding. */}
-            <View style={styles.meRingAnchor}>
-              <GlowRing size={avatarSizes.me} animate={glow} />
-            </View>
-            <Avatar face={face} size="me" />
-          </View>
-        </GestureDetector>
-      </Animated.View>
-    </View>
-  );
-});
-
-/** .mf-bloom-node: cursor grab (web only; React Native has no cursor). */
-const webCursor = Platform.OS === 'web' ? ({ cursor: 'grab' } as object) : null;
+/** A finger or a pointer anywhere on the map, faces included. */
+const onTouch = (wake: () => void) => (Platform.OS === 'web' ? { onPointerDown: wake } : { onTouchStart: wake });
 
 /** Fixes handoff F10: on web a touch on the bloom never scrolls, zooms or refreshes the page. */
 const webNoPageGesture = Platform.OS === 'web' ? ({ touchAction: 'none' } as object) : null;
 
 const styles = StyleSheet.create({
   noTouch: { pointerEvents: 'none' },
-  me: { position: 'absolute', zIndex: 3 },
-  // Round, so the web focus outline and the web hit area follow the ring.
-  meTarget: { padding: ME_HIT_SLOP, margin: -ME_HIT_SLOP, borderRadius: radius.pill },
-  meRingAnchor: { position: 'absolute', left: ME_HIT_SLOP, top: ME_HIT_SLOP, width: 0, height: 0 },
-  nodeBox: { position: 'absolute', left: 0, top: 0, alignItems: 'center', pointerEvents: 'box-none', zIndex: 2 },
-  node: { alignItems: 'center' },
 });

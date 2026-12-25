@@ -1,50 +1,59 @@
-import { Platform } from 'react-native';
+import { View } from 'react-native';
 
 import { useTheme } from '@/theme';
 
 import { Text } from './Text';
+import { Touchable } from './Touchable';
 
 export type LegalLineProps = {
-  /** "Terms" pressed. Sign in opens the Terms page in the app (useSignInScreen().openTerms). */
-  onTerms: () => void;
-  /** "Privacy Policy" pressed. Sign in opens the Privacy Policy page (useSignInScreen().openPrivacy). */
-  onPrivacy: () => void;
+  /** The pages, in reading order: Terms, Community rules, Privacy Policy. */
+  links: readonly { label: string; onPress: () => void }[];
 };
 
 /**
- * The terms line on Sign in (.mf-legal): centred <Text variant="caption"
- * color="onSurfaceVariant">, 4px below the last button:
- * "By continuing you agree to our Terms and Privacy Policy."
- * "Terms" and "Privacy Policy" are nested <Text> in on-surface, underlined, role link,
- * calling onTerms and onPrivacy. Web: Enter on a focused link opens it. The copy never changes.
+ * The rules at the foot of Sign in, centred, wrapping: "By continuing you agree to our Terms,
+ * Community rules and Privacy Policy" in <Text variant="caption" color="onSurfaceVariant">. Each page is a link (role
+ * link) in on-surface, underlined (the comma is not), with a 48px target of its own: the links
+ * stand on a row that tall, so no other control is under the finger.
  *
  * Used by: 01-Main, 51-MainDark.
  */
-export function LegalLine({ onTerms, onPrivacy }: LegalLineProps) {
-  const theme = useTheme();
-  const link = { textDecorationLine: 'underline' } as const;
-  // Web: the links are spans, and Enter on a focused span does nothing by itself.
-  const enterOpens = (open: () => void): object =>
-    Platform.OS === 'web'
-      ? {
-          onKeyDown: (e: { key: string; preventDefault: () => void }) => {
-            if (e.key !== 'Enter') return;
-            e.preventDefault();
-            open();
-          },
-        }
-      : {};
+export function LegalLine({ links }: LegalLineProps) {
+  const { layout, radius, space } = useTheme();
+  const row = { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', columnGap: space[1] } as const;
   return (
-    <Text variant="caption" color="onSurfaceVariant" align="center" style={{ marginTop: theme.space[1] }}>
-      {'By continuing you agree to our '}
-      <Text variant="caption" accessibilityRole="link" onPress={onTerms} style={link} {...enterOpens(onTerms)}>
-        Terms
+    <View style={row}>
+      <Text variant="caption" color="onSurfaceVariant" align="center">
+        By continuing you agree to our
       </Text>
-      {' and '}
-      <Text variant="caption" accessibilityRole="link" onPress={onPrivacy} style={link} {...enterOpens(onPrivacy)}>
-        Privacy Policy
-      </Text>
-      .
-    </Text>
+      {/* It may be narrower than its links are together: then they wrap, and none is off the screen. */}
+      <View style={[row, { flexShrink: 1, maxWidth: '100%' }]}>
+        {links.map(({ label, onPress }, i) => (
+          <View key={label} style={[row, { flexWrap: 'nowrap' }]}>
+            {i > 0 && i === links.length - 1 ? (
+              <Text variant="caption" color="onSurfaceVariant">
+                and
+              </Text>
+            ) : null}
+            <Touchable
+              onPress={onPress}
+              feedback="quiet"
+              accessibilityRole="link"
+              accessibilityLabel={label}
+              style={{ minHeight: layout.minTouch, justifyContent: 'center', borderRadius: radius.sm }}
+            >
+              <Text variant="caption" style={{ textDecorationLine: 'underline' }}>
+                {label}
+              </Text>
+            </Touchable>
+            {i < links.length - 2 ? (
+              <Text variant="caption" color="onSurfaceVariant" style={{ marginLeft: -space[1] }}>
+                ,
+              </Text>
+            ) : null}
+          </View>
+        ))}
+      </View>
+    </View>
   );
 }

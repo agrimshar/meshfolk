@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { Button, Field, Popup } from '@/components';
 import { useTheme } from '@/theme';
 
-import { useEditSentence } from '../hooks';
+import { useEditSentence } from '../me/hooks';
 
 export type EditSentencePopupProps = {
   visible: boolean;

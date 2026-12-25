@@ -22,8 +22,6 @@ function SearchBarSection() {
           onChangeText={setQ}
           placeholder="Ask for help…"
           accessibilityLabel="Search your network"
-          myFace={0}
-          onPressAvatar={noop}
           ask={{
             expanded,
             onFocus: () => setExpanded(true),
@@ -35,18 +33,26 @@ function SearchBarSection() {
           }}
         />
       </Sample>
+      <Sample label="Network: closed, without a yes to AI (no sparkle)">
+        <SearchBar
+          value=""
+          onChangeText={noop}
+          placeholder="Ask for help…"
+          accessibilityLabel="Search your network, AI off"
+          ask={{ expanded: false, onFocus: noop, onCancel: noop, cancelLabel: 'Cancel', ai: false }}
+        />
+      </Sample>
       <Sample label="Network: open, a long ask (3 lines, then it scrolls)">
         <SearchBar
           value={long}
           onChangeText={setLong}
           placeholder="Ask for help…"
           accessibilityLabel="Search your network"
-          myFace={0}
           ask={{ expanded: true, onFocus: noop, onCancel: () => setLong(LONG_ASK), cancelLabel: 'Cancel' }}
         />
       </Sample>
       <Sample label="All people">
-        <SearchBar value={name} onChangeText={setName} placeholder="Find by name" accessibilityLabel="Find someone by name" />
+        <SearchBar value={name} onChangeText={setName} onClear={() => setName('')} placeholder="Find by name" accessibilityLabel="Find someone by name" />
       </Sample>
     </View>
   );

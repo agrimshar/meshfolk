@@ -56,4 +56,21 @@ describe('webRootCss', () => {
     expect(webRootCss).toContain(`html[data-theme="dark"] { --mf-focus: ${colorTokens.dark.accent}; }`);
     expect(webRootCss).toContain(':focus-visible { outline: 2px solid var(--mf-focus); outline-offset: 2px; }');
   });
+  it('gives buttons, fields and what is chosen a line where the browser takes the fills away', () => {
+    const forced = webRootCss.slice(webRootCss.indexOf('@media (forced-colors: active)'));
+    expect(forced).toMatch(/button, input, textarea.*border: 1px solid ButtonBorder/);
+    expect(forced).toMatch(/\[aria-checked="true"\], \[aria-selected="true"\].*Highlight/);
+    expect(forced).toMatch(/\[data-icon="line"\].*stroke: ButtonText/);
+  });
+});
+
+describe('what stands on a page before the app runs', () => {
+  it('has the ink and the ground of each scheme, which the page cannot get from the theme yet', () => {
+    expect(webRootCss).toContain(`--mf-ink: ${colorTokens.light.onSurface}`);
+    expect(webRootCss).toContain(`--mf-ink: ${colorTokens.dark.onSurface}`);
+  });
+
+  it('shows the loading sign only after a second, so a quick start never blinks', () => {
+    expect(webRootCss).toMatch(/\.mf-loading \{[^}]*opacity: 0;[^}]*\b1s\b/);
+  });
 });

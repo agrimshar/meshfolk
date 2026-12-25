@@ -12,23 +12,29 @@ export function storedSessionUser(raw: string | null | undefined): string | null
   try {
     const session = JSON.parse(raw) as { user?: { id?: unknown }; access_token?: unknown } | null;
     if (typeof session?.user?.id === 'string' && session.user.id) return session.user.id;
-    if (typeof session?.access_token === 'string') return jwtSubject(session.access_token);
+    if (typeof session?.access_token === 'string') return userOfToken(session.access_token);
   } catch {
     // Not a session.
   }
   return null;
 }
 
-function jwtSubject(token: string): string | null {
+/** What an access token says, unchecked (only the server can check it); null for anything else. */
+export function claimsOf(token: string): { sub?: unknown; iat?: unknown; exp?: unknown } | null {
   const payload = token.split('.')[1];
   if (!payload) return null;
   try {
     const base64 = payload.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(payload.length / 4) * 4, '=');
-    const claims = JSON.parse(atob(base64)) as { sub?: unknown };
-    return typeof claims.sub === 'string' && claims.sub ? claims.sub : null;
+    return JSON.parse(atob(base64)) as { sub?: unknown } | null;
   } catch {
     return null;
   }
+}
+
+/** Whose token it is: null for the app's public key. */
+export function userOfToken(token: string): string | null {
+  const sub = claimsOf(token)?.sub;
+  return typeof sub === 'string' && sub ? sub : null;
 }
 
 /** Restore a saved cache (and resume its queue) only for the person signed in on this device now. */

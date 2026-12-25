@@ -10,7 +10,7 @@ import { Text } from './Text';
  * <Text variant="caption" color="onSurfaceVariant">. Margins as drawn: 16px top, 8px
  * left and right (under search results).
  *
- * The one use: icons.private, "Names stay private. Your contact picks who to introduce."
+ * The one use: icons.private, "Names stay private. Your connection picks who to introduce."
  * under every search result card.
  *
  * Used by: 10-SearchDirect, 19-SearchIntro, 20-AskSheet, 53-SearchDirectDark,

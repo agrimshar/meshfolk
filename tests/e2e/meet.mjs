@@ -2,16 +2,19 @@
 // camera never opens. Needs the local stack and the web dev server.
 //   node tests/e2e/meet.mjs --out=<dir> [--base=http://localhost:8081]
 // Seeds two worlds of its own: meetn (Agrim, Sam, Priya, no connections) and meetu
-// (--demo=accepted: Agrim and Priya introduced). About 8 minutes.
+// (--demo=accepted: Agrim and Priya introduced). About 8 minutes. The scanner stays open after a
+// code and says who it was on a card; the rest of meeting somebody is in meeting.mjs.
 //
-// Meet on short windows (brief 11, meetLayout.ts), last: in Chromium (meetu Agrim, light) and
-// WebKit (meetu Sam, dark; it never opens Scan, and getUserMedia is refused there), both with
-// connections, at 320x568, 375x553 (mobile Safari on a 375x667 phone), 375x667 and 390x844:
-// Scan ends at least 16px above the tab bar's top edge, Meet does not scroll, and the code is
-// the size meetLayout gives (218, 203, 240, 240); 375x667 and 390x844 keep the frame's
-// rectangles. Then two scans of meetn Agrim's code in Chromium at 320x568: first while he has
-// no connections (the first-run title and line: the code at its floor, 192, layout.meetCodeMin,
-// and Meet scrolls), then, connected to Sam, at 218.
+// Meet on short windows (meetLayout.ts), last: in Chromium (meetu Agrim, light) and WebKit (meetu
+// Sam, dark; it never opens Scan, and getUserMedia is refused there; skipped where WebKit is not
+// installed), both with connections, at 320x568, 375x553 (mobile Safari on a 375x667 phone),
+// 375x667 and 390x844: Scan ends at least 16px above the tab bar's top edge, Meet does not scroll,
+// and the code has the size below. In windows too short for that (a phone on its side, a page zoomed to
+// 200% and 400%) the code comes first, whole over the tab bar, with Scan beside it. Then two scans of meetn Agrim's code in Chromium at 320x568:
+// first while he has no connections (the first-run title and line), then connected to Sam.
+//
+// Meeting somebody draws one picture on both phones: two faces, and a thread that ties them. The chime
+// is the knot closing: once, a moment after the popup, and at once with Reduce Motion.
 //
 // Caveat: headless Chromium plays audio without a tap, so F12 proves that the app calls
 // `play()` at the right moment, not that a phone's browser allows it. Two phones, the
@@ -21,9 +24,10 @@ import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
-import { chromium, webkit } from 'playwright';
+import { chromium } from 'playwright';
 
 import { fakeCameraArgs, writeY4m } from './lib/camera.mjs';
+import { launch, pickEngines } from './lib/engines.mjs';
 import { defaultOutDir, localDbUrl, parseArgs, readEnv, repoRoot } from './lib/env.mjs';
 import { readLiveCode, scanCode, secondsLeft, signIn, skipTour, tab, videoOn } from './lib/flows.mjs';
 import { Person, sleep, waitFor } from './lib/person.mjs';
@@ -95,7 +99,7 @@ const codesSince = async (email, since) =>
   (await db.query('select count(*)::int as n from public.qr_tokens t join auth.users u on u.id = t.user_id where u.email = $1 and t.created_at >= $2', [email, since])).rows[0].n;
 const unmutedChimes = (p) => p.page.evaluate(() => window.__meet.plays.filter((x) => !x.muted && /connected/.test(x.src)).length);
 const clearSpy = (p) => p.page.evaluate(() => { window.__meet.plays.length = 0; });
-const confettiCount = (p) => p.page.getByTestId('confetti').count();
+const tieCount = (p) => p.page.getByTestId('tie-scene').count();
 /** Wait until the code on screen has at least `min` seconds left. */
 const freshCode = (p, min = 30) => waitFor(async () => ((await secondsLeft(p)) ?? 0) >= min, { timeout: 70000, step: 500 });
 const setHidden = (p, hidden) =>
@@ -130,20 +134,17 @@ async function check(name, who, fn) {
   return ok;
 }
 
-/** Watch a popup and its confetti, polling every 50 ms, from before the scan. */
-function watchConfetti(p, popupText, until) {
-  const w = { popupAt: null, firstConfetti: null, lastConfetti: null, stop: false };
+/** Watch a popup, its picture and its chime, polling every 50 ms, from before the scan. */
+function watchTie(p, popupText, until) {
+  const w = { popupAt: null, tie: false, chimeAfter: null };
   w.done = (async () => {
-    while (!w.stop) {
-      const now = Date.now();
-      if (w.popupAt === null && (await p.seen(popupText).catch(() => false))) w.popupAt = now;
-      if ((await confettiCount(p).catch(() => 0)) > 0) {
-        w.firstConfetti ??= now;
-        w.lastConfetti = now;
-      }
-      if (w.popupAt !== null && now > w.popupAt + until) break;
+    while (w.popupAt === null || Date.now() < w.popupAt + until) {
+      if (w.popupAt === null && (await p.seen(popupText).catch(() => false))) w.popupAt = Date.now();
+      w.tie ||= (await tieCount(p).catch(() => 0)) > 0;
       await sleep(50);
     }
+    const at = await p.page.evaluate(() => window.__meet.plays.find((x) => !x.muted && /connected/.test(x.src))?.at ?? null);
+    w.chimeAfter = at === null ? null : at - w.popupAt;
   })();
   return w;
 }
@@ -178,11 +179,14 @@ try {
     const calls = aCalls.length - before;
     const rows = await codesSince(A.email, t0);
     const left = await secondsLeft(A);
-    const sinceStart = (Date.now() - start) / 1000;
-    expect(took < 30, `the rounds took ${took.toFixed(1)} s`);
+    // How fast they go is the machine's: only past a code's 60 s would a second one be right.
+    expect(took < 55, `the rounds took ${took.toFixed(1)} s, as long as a code lives: they show nothing`);
     expect(calls === 1, `${calls} create_qr_token calls (statuses ${aCalls.slice(before).map((c) => c.status)})`);
     expect(rows === 1, `${rows} rows in qr_tokens`);
-    expect(left !== null && left <= 61 - sinceStart, `${left} s left, ${sinceStart.toFixed(1)} s after the start`);
+    // From the code's own call, which under load comes up to a second after the first press. The line
+    // counts whole seconds up and changes once a second, so it may say up to 2 more than there are.
+    const age = (Date.now() - aCalls[before].at) / 1000;
+    expect(left !== null && left <= 62 - age, `${left} s left, ${age.toFixed(1)} s after the code was made`);
     return `${calls} call, ${rows} row, rounds ${took.toFixed(1)} s, ${left} s left`;
   });
   allOk &&= rounds;
@@ -324,7 +328,7 @@ try {
   })) && allOk;
 
   // ── F12 ────────────────────────────────────────────────────────────────────────────────────
-  allOk = (await check("F12-1 Sam scans Priya's code: both see the popup, the confetti and the chime; Priya gets a new code, Sam keeps his", [S, P], async () => {
+  allOk = (await check("F12-1 Sam scans Priya's code: both see the popup, the tie and its chime; Priya gets a new code, Sam keeps his", [S, P], async () => {
     await P.goto('/meet');
     await tourOff(P);
     await P.tap(tab(P, 'Meet'), 'Meet tab');
@@ -337,16 +341,14 @@ try {
     await clearSpy(P);
     const sBefore = sCalls.length;
     const pBefore = pCalls.length;
-    const wS = watchConfetti(S, "You're connected with Priya", 5000);
-    const wP = watchConfetti(P, "You're connected with Sam", 5000);
+    const wS = watchTie(S, "You're connected with Priya", 4000);
+    const wP = watchTie(P, "You're connected with Sam", 4000);
     await scanCode(S, P, camFile);
     expect(await P.waitSeen("You're connected with Sam", 10000), 'Priya never saw "You\'re connected with Sam"');
     await Promise.all([wS.done, wP.done]);
     for (const [who, w] of [['Sam', wS], ['Priya', wP]]) {
-      expect(w.firstConfetti !== null, `${who}: no confetti`);
-      expect(w.firstConfetti - w.popupAt <= 1500, `${who}: the confetti came ${w.firstConfetti - w.popupAt} ms after the popup`);
-      expect(w.lastConfetti - w.popupAt < 4500, `${who}: the confetti was still on the page ${w.lastConfetti - w.popupAt} ms after the popup`);
-      expect((await confettiCount(who === 'Sam' ? S : P)) === 0, `${who}: the confetti is still mounted`);
+      expect(w.tie, `${who}: no picture of the two`);
+      expect(w.chimeAfter > 500 && w.chimeAfter < 2500, `${who}: the knot closed ${w.chimeAfter} ms after the popup`);
     }
     const chimes = [await unmutedChimes(S), await unmutedChimes(P)];
     expect(chimes[0] === 1 && chimes[1] === 1, `unmuted chimes: Sam ${chimes[0]}, Priya ${chimes[1]}`);
@@ -355,7 +357,7 @@ try {
     const priyaWithin = wP.popupAt !== null && pCalls.slice(pBefore).every((c) => c.at - wP.popupAt < 3000);
     expect(pNew === 1 && priyaWithin, `Priya made ${pNew} calls (${JSON.stringify(pCalls.slice(pBefore))}), popup at ${wP.popupAt}`);
     expect(sNew === 0, `Sam made ${sNew} calls`);
-    return `confetti ${wS.firstConfetti - wS.popupAt} ms (Sam) and ${wP.firstConfetti - wP.popupAt} ms (Priya) after the popup, chimes ${chimes}, Priya ${pNew} new code, Sam ${sNew}`;
+    return `the knot closed ${wS.chimeAfter} ms (Sam) and ${wP.chimeAfter} ms (Priya) after the popup, chimes ${chimes}, Priya ${pNew} new code, Sam ${sNew}`;
   })) && allOk;
 
   // ── F22 ────────────────────────────────────────────────────────────────────────────────────
@@ -365,26 +367,14 @@ try {
     await clearSpy(S);
     await clearSpy(P);
     const pBefore = pCalls.length;
-    const wS = watchConfetti(S, "You're already connected with Priya", 2000);
-    const sConfetti = { n: 0, stop: false };
-    const sWatch = (async () => {
-      while (!sConfetti.stop) {
-        sConfetti.n += await confettiCount(S).catch(() => 0);
-        await sleep(100);
-      }
-    })();
+    const wS = watchTie(S, "You're already connected with Priya", 2000);
     await scanCode(S, P, camFile, { expect: 'already' });
-    // The web popup is two nested role=dialog elements (a scroll wrapper, then the card): the card is the last.
-    const dialog = S.page.getByRole('dialog').filter({ visible: true }).last();
-    const dialogText = (await dialog.innerText()).replace(/\s+/g, ' ');
-    expect(dialogText.includes('View profile'), `dialog text: ${dialogText}`);
-    expect((await dialog.getByRole('button', { name: 'Message', exact: true }).count()) === 1, 'no button "Message"');
-    expect((await dialog.getByRole('button', { name: "View Priya's profile", exact: true }).count()) === 1, 'no button "View Priya\'s profile"');
+    expect(S.path() === '/meet/scan' && (await videoOn(S)), 'the camera closed');
+    expect((await S.button('Next person').count()) === 1, 'no button "Next person"');
+    expect((await S.button('Message Priya').count()) === 1, 'no way to message Priya');
     await R.shot(S.page, 'already-sam');
-    await sleep(2000);
-    sConfetti.stop = true;
-    await Promise.all([sWatch, wS.done]);
-    expect(sConfetti.n === 0, `Sam's page showed confetti ${sConfetti.n} times`);
+    await wS.done;
+    expect(!wS.tie, 'the picture of a new connection showed again');
     expect((await unmutedChimes(S)) === 0, 'a chime played for Sam');
     expect(await P.waitSeen('Already connected with Sam.', 10000), 'Priya never saw "Already connected with Sam."');
     await R.shot(P.page, 'already-priya-toast');
@@ -415,9 +405,7 @@ try {
   })) && allOk;
 
   allOk = (await check('F22-2 Message opens the direct chat', [S], async () => {
-    // The web popup is two nested role=dialog elements (a scroll wrapper, then the card): the card is the last.
-    const dialog = S.page.getByRole('dialog').filter({ visible: true }).last();
-    await S.tap(dialog.getByRole('button', { name: 'Message', exact: true }), 'Message');
+    await S.tap(S.button('Message Priya'), 'Message');
     expect(await waitFor(async () => S.path().startsWith('/chat/'), { timeout: 10000 }), `path ${S.path()}`);
     return S.path();
   })) && allOk;
@@ -427,7 +415,7 @@ try {
   const P2 = await openPerson(mk('meetu', 'priya', 'Priya'), { reduced: true });
   await signIn(A2);
   await signIn(P2);
-  allOk = (await check("F22-3 Priya scans Agrim's code after an introduction: the met line on both, no confetti with Reduce Motion", [A2, P2], async () => {
+  allOk = (await check("F22-3 Priya scans Agrim's code after an introduction: the met line on both, the tie finished at once with Reduce Motion", [A2, P2], async () => {
     for (const p of [A2, P2]) await tourOff(p);
     await A2.goto('/meet');
     await tourOff(A2);
@@ -435,17 +423,18 @@ try {
     await clearSpy(A2);
     await clearSpy(P2);
     const line = "You've met in person. You're fully connected now.";
-    const wA = watchConfetti(A2, "You're connected with Priya", 3500);
-    const wP = watchConfetti(P2, "You're connected with Agrim", 3500);
+    const wA = watchTie(A2, "You're connected with Priya", 3500);
+    const wP = watchTie(P2, "You're connected with Agrim", 3500);
     await scanCode(P2, A2, camFile);
     expect(await A2.waitSeen("You're connected with Priya", 10000), 'Agrim never saw "You\'re connected with Priya"');
-    expect(await P2.seen(line), 'Priya\'s popup has no met line');
+    expect(await P2.seen(line), 'Priya\'s card has no met line');
     expect(await A2.waitSeen(line, 5000), 'Agrim\'s popup has no met line');
     await R.shot(A2.page, 'upgraded-agrim');
     await R.shot(P2.page, 'upgraded-priya');
     await Promise.all([wA.done, wP.done]);
-    expect(wP.firstConfetti === null, 'confetti showed with Reduce Motion');
-    expect(wA.firstConfetti !== null && wA.firstConfetti - wA.popupAt <= 1500, `Agrim: confetti ${wA.firstConfetti === null ? 'never' : `${wA.firstConfetti - wA.popupAt} ms after the popup`}`);
+    expect(wA.tie && wP.tie, `the picture: Agrim ${wA.tie}, Priya ${wP.tie}`);
+    expect(wP.chimeAfter < 500, `with Reduce Motion the chime came ${wP.chimeAfter} ms after the popup`);
+    expect(wA.chimeAfter > 500 && wA.chimeAfter < 2500, `Agrim: the knot closed ${wA.chimeAfter} ms after the popup`);
     const chimes = [await unmutedChimes(A2), await unmutedChimes(P2)];
     expect(chimes[0] === 1 && chimes[1] === 1, `unmuted chimes: Agrim ${chimes[0]}, Priya ${chimes[1]}`);
     const rows = (
@@ -461,12 +450,12 @@ try {
   })) && allOk;
 
   // ── Meet on short windows (brief 11) ───────────────────────────────────────────────────────
-  // [width, height, code side]: the frame where it fits, meetLayout's sizes where it does not.
+  // [width, height, code side].
   const fits = [
-    [320, 568, 218],
-    [375, 553, 203],
-    [375, 667, 240],
-    [390, 844, 240],
+    [320, 568, 243],
+    [375, 553, 227],
+    [375, 667, 325],
+    [390, 844, 340],
   ];
   const meetBoxes = (p) =>
     p.page.evaluate(() => {
@@ -474,7 +463,7 @@ try {
       const r = (e) => (e ? (({ x, y, width, height }) => ({ x, y, w: width, h: height }))(e.getBoundingClientRect()) : null);
       const scanBox = vis('[data-testid="tour-meet-scan"]');
       let scroller = null;
-      for (let n = scanBox; n; n = n.parentElement) {
+      for (let n = vis('[data-testid="tour-meet-qr"]'); n; n = n.parentElement) {
         if (/(auto|scroll)/.test(getComputedStyle(n).overflowY)) {
           scroller = { sh: n.scrollHeight, ch: n.clientHeight };
           break;
@@ -504,22 +493,38 @@ try {
         expect(m.page.sh <= m.page.ch + 0.5, `the page scrolls: ${m.page.sh} over ${m.page.ch}`);
         expect(near(m.code.w, side) && near(m.code.h, side), `code ${m.code.w}x${m.code.h}, wanted ${side}`);
         expect(m.title.y + m.title.h < m.code.y && m.code.y + m.code.h < m.scan.y, 'title, code and Scan out of order or overlapping');
-        if (side === 240) {
-          // The frame (Meet.html): title at 64, the code at 182, Scan 498 to 554.
-          expect(near(m.title.y, 64) && near(m.code.y, 182) && near(m.scan.y, 498) && near(m.scan.h, 56), `not the frame: title ${m.title.y}, code ${m.code.y}, Scan ${m.scan.y}+${m.scan.h}`);
-        }
         return `title ${m.title.y}, code ${m.code.y}+${m.code.w}, Scan ${m.scan.y}..${m.scan.y + m.scan.h}, tab bar ${m.tabs.y} (${gap}px), scroll ${m.scroller.sh}/${m.scroller.ch}`;
       })) && allOk;
     }
+  }
+  // [width, height]: on its side in a browser, then 1366x650 and 1280x720 at 200%, and 1280x1024 at 400%.
+  const shorts = [[844, 390], [667, 375], [740, 360], [932, 430], [915, 412], [683, 325], [640, 360], [320, 256]];
+  async function shortCheck(p, engine) {
+    allOk = (await check(`short ${engine}: the whole code over the tab bar with Scan beside it, without scrolling`, [p], async () => {
+      const notes = [];
+      for (const [W, H] of shorts) {
+        await p.page.setViewportSize({ width: W, height: H });
+        await sleep(800);
+        const m = await meetBoxes(p);
+        await R.shot(p.page, `short-${engine}-${W}x${H}`);
+        expect(m.code.y >= 0 && m.code.y + m.code.h <= m.tabs.y, `${W}x${H}: code ${m.code.y}..${m.code.y + m.code.h}, tab bar ${m.tabs.y}`);
+        expect(m.code.w >= Math.min(192, H - 140), `${W}x${H}: code ${m.code.w}`);
+        expect(m.scan.x >= m.code.x + m.code.w && m.scan.y + m.scan.h <= m.tabs.y, `${W}x${H}: Scan ${JSON.stringify(m.scan)}`);
+        notes.push(`${W}x${H}: ${m.code.w}`);
+      }
+      await p.page.setViewportSize({ width: 390, height: 844 });
+      return notes.join(', ');
+    })) && allOk;
   }
   await A2.closePopups();
   await A2.goto('/meet');
   await tourOff(A2);
   await freshCode(A2, 1);
   await fitCheck(A2, 'chromium');
+  await shortCheck(A2, 'chromium');
 
-  const wkBrowser = await webkit.launch();
-  try {
+  const wkBrowser = (await pickEngines(args, (line) => R.record('fit webkit', 'skip', line))).includes('webkit') ? await launch('webkit') : null;
+  if (wkBrowser) try {
     const W2 = new Person({ browser: wkBrowser, name: 'Sam', email: 'meetu.sam@meshfolk.test', password: 'meshfolk-dev', base, env, dark: true, label: 'wk-sam' });
     people.push(W2);
     await W2.open();
@@ -531,15 +536,16 @@ try {
     await W2.goto('/meet', { ready: () => W2.seen('Scan') });
     await tourOff(W2);
     await fitCheck(W2, 'webkit');
+    await shortCheck(W2, 'webkit');
     await W2.close();
     people.splice(people.indexOf(W2), 1);
   } finally {
     await wkBrowser.close().catch(() => {});
   }
 
-  // The smaller codes scan, at 320x568: Agrim (meetn, no connections yet: the first-run Meet,
-  // code at its floor) is scanned by Sam; then, connected, by Priya (code 218).
-  for (const [scanner, side] of [[S, 192], [P, 218]]) {
+  // The smaller codes scan, at 320x568: Agrim (meetn, no connections yet: the first-run Meet)
+  // is scanned by Sam; then, connected, by Priya.
+  for (const [scanner, side] of [[S, 215], [P, 243]]) {
     allOk = (await check(`fit-scan ${scanner.name} scans Agrim's ${side}px code at 320x568`, [scanner, A], async () => {
       await scanner.closePopups();
       if (scanner.path() !== '/meet') await scanner.goto('/meet');
