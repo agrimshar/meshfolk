@@ -45,15 +45,14 @@
 //
 // Prints PASS or FAIL per check, saves screenshots into --out (default: a new folder in the
 // OS temp folder), exits 1 if a check failed. Needs: the app at --base (`npm run web`), the
-// local Supabase stack, Chromium and WebKit for tests/e2e. Seeds its own world (--connected).
+// local Supabase stack, Chromium for tests/e2e, and WebKit where it is (lib/engines.mjs). Seeds its own world (--connected).
 // No camera: the tour never opens Scan. Accounts stay.
 import { execSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { chromium, webkit } from 'playwright';
-
+import { launch, onPageError, pickEngines } from './lib/engines.mjs';
 import { parseArgs, readEnv, repoRoot } from './lib/env.mjs';
 import { signIn, signUpAndOnboard, tourDoneAt } from './lib/flows.mjs';
 import { Person, sleep, waitFor } from './lib/person.mjs';
@@ -64,7 +63,7 @@ const stamp = Date.now().toString(36);
 const out = path.resolve(String(args.out ?? path.join(tmpdir(), `meshfolk-tour-${stamp}`)));
 const only = args.only ? String(args.only).split(',') : null;
 const runs = (part) => !only || only.includes(part);
-const engineNames = String(args.engines ?? 'chromium,webkit').split(',');
+const engineNames = await pickEngines(args);
 const env = readEnv();
 const PASSWORD = 'meshfolk-dev';
 mkdirSync(out, { recursive: true });
@@ -95,10 +94,9 @@ const world = `tour${stamp.slice(-6)}`;
 execSync(`npm --prefix tests/backend run seed -- --world=${world} --connected`, { cwd: repoRoot, stdio: 'pipe' });
 console.log(`world ${world} seeded (--connected); out ${out}`);
 
-const engines = { chromium, webkit };
 const browsers = {};
 async function browserFor(name) {
-  browsers[name] ??= await engines[name].launch();
+  browsers[name] ??= await launch(name);
   return browsers[name];
 }
 
@@ -112,7 +110,7 @@ async function person(engine, { name, email, width = 390, height = 844, scheme =
   p.errors = [];
   // The steps this person is walked through now.
   p.steps = steps;
-  p.page.on('pageerror', (e) => p.errors.push(e.message));
+  onPageError(p.page, (message) => p.errors.push(message));
   return p;
 }
 

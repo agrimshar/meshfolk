@@ -19,7 +19,7 @@ const LIMITS: Record<string, number> = {
   'play/full_description.txt': 4000,
   'play/release_notes.txt': 500,
 };
-const BANNED = /verified|trusted|secure|proves|friends|followers|profile|declined|rejected|expired|streak|[–—!]/i;
+const BANNED = /verified|trusted|secure|proves|friends|followers|profile|declined|rejected|expired|vouch|streak|[–—!]/i;
 
 describe('the store listings (store/)', () => {
   it('have every text, and no other', () => {

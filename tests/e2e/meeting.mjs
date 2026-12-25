@@ -125,7 +125,7 @@ if (part('link')) {
   });
 
   await R.check('link: signed out, the page names nobody and offers an account', async () => {
-    await nora.goto(link, { ready: () => nora.seen('You scanned a Meshfolk code.') });
+    await nora.goto(link, { ready: () => nora.seen('You scanned a meshfolk code.') });
     expect(await waitFor(async () => callsTo(nora, 'claim_qr_token') === 1), 'the code was not claimed');
     await sleep(700);
     await R.shot(nora.page, 'join');
@@ -138,7 +138,7 @@ if (part('link')) {
     const token = await tokenOf(sam);
     for (const [width, height] of [[320, 568], [375, 553], [390, 664]]) {
       const p = await stranger('Small', { viewport: { width, height } });
-      await p.goto(`/c/${token}`, { ready: () => p.seen('You scanned a Meshfolk code.') });
+      await p.goto(`/c/${token}`, { ready: () => p.seen('You scanned a meshfolk code.') });
       await sleep(700);
       await R.shot(p.page, `join-${width}x${height}`);
       const last = await p.button('Continue with email').boundingBox();
@@ -153,7 +153,7 @@ if (part('link')) {
     await sam.goto('/meet', { ready: () => sam.seen(/^New code in/, {}) });
     const first = await waitFor(() => readLiveCode(sam));
     const other = await stranger('Kit');
-    await other.goto(`/c/${first.token}`, { ready: () => other.seen('You scanned a Meshfolk code.') });
+    await other.goto(`/c/${first.token}`, { ready: () => other.seen('You scanned a meshfolk code.') });
     expect(await sam.waitSeen('Scanned. Give them a moment.'), 'the owner is not told that it worked');
     const changed = await waitFor(async () => (await readLiveCode(sam, { minLeft: 0 })).token !== first.token, { timeout: 12000, step: 500 });
     expect(changed, 'still the used code');
@@ -231,7 +231,7 @@ if (part('link')) {
     const token = await tokenOf(sam);
     await nora.rpc('claim_qr_token', { p_token: token });
     const lee = await stranger('Lee');
-    await lee.goto(`/c/${token}`, { ready: () => lee.seen('You scanned a Meshfolk code.') });
+    await lee.goto(`/c/${token}`, { ready: () => lee.seen('You scanned a meshfolk code.') });
     await sleep(800);
     await R.shot(lee.page, 'join-over');
     await join(lee);
@@ -411,7 +411,7 @@ if (part('scan')) {
   await R.check('scan: the code of another app is named, and the way to my code stays', async () => {
     writeY4m(cam, await QR.toBuffer('https://example.com/menu', { width: 360, margin: 2 }));
     await agrim.goto('/meet/scan', { ready: () => videoOn(agrim) });
-    expect(await agrim.waitSeen("That's not a Meshfolk code.", 10000), 'nothing says so');
+    expect(await agrim.waitSeen("That's not a meshfolk code.", 10000), 'nothing says so');
     await R.shot(agrim.page, 'foreign');
     expect((await agrim.button('Show my code').count()) === 1, 'no way to my code');
     expect((await agrim.page.getByRole('dialog').filter({ visible: true }).count()) === 0, 'a popup came over the camera');

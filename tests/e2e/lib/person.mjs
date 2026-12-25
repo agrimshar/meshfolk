@@ -1,6 +1,7 @@
 // One person in one browser context at 390 by 844: navigation that survives a busy dev
 // server, taps that are counted, waits on visible text, and their own Supabase session for
 // the few direct calls the UI cannot make.
+import { onPageError } from './engines.mjs';
 
 const VIEWPORT = { width: 390, height: 844 };
 
@@ -63,7 +64,7 @@ export class Person {
     page.on('console', (m) => {
       if (m.type() === 'error') this.logs.push(`[${this.label}] console.error: ${m.text().slice(0, 400)}`);
     });
-    page.on('pageerror', (e) => this.logs.push(`[${this.label}] pageerror: ${e.message.slice(0, 400)}`));
+    onPageError(page, (message) => this.logs.push(`[${this.label}] pageerror: ${message.slice(0, 400)}`));
     if (!this.record) return;
     page.on('response', async (res) => {
       const type = res.headers()['content-type'] ?? '';

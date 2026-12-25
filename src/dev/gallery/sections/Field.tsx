@@ -65,7 +65,7 @@ function FieldSection() {
       <Sample label="filled (First name)">
         <Field value={name} onChangeText={setName} accessibilityLabel="First name" autoCapitalize="words" />
       </Sample>
-      <Sample label="draft, drafted (Vouch note)">
+      <Sample label="draft, drafted (a note)">
         <Field
           value={note}
           onChangeText={setNote}

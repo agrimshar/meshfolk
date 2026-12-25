@@ -557,7 +557,7 @@ await part('name: a new one, also in a chat somebody has open; the 4th change is
       await settled(sam);
     }
     await change('Sami');
-    expect(await sam.waitSeen('You changed your name 3 times in the last 30 days. Try again later.', 8000), `the 4th: ${await alert(sam)}`);
+    expect(await sam.waitSeen('You changed your name 3 times in the last 30 days. You can again 30 days after the first of them.', 8000), `the 4th: ${await alert(sam)}`);
     await R.shot(sam.page, 'name-limit');
     await sam.page.keyboard.press('Escape');
     await settled(sam);

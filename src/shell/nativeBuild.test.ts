@@ -18,15 +18,20 @@ const configWith = (env: Record<string, string>) =>
     }),
   );
 
-/** The app's own manifest as prebuild writes it, before Gradle merges in those of the packages. */
-const { manifest } = JSON.parse(
+/** What prebuild writes: the Info.plist, and the app's own manifest before Gradle merges in those of the packages. */
+const {
+  ios: { infoPlist },
+  android: {
+    manifest: { manifest },
+  },
+} = JSON.parse(
   execFileSync('npx', ['expo', 'config', '--type', 'introspect', '--json'], {
     cwd: root,
     env: { ...process.env, CI: '1', EXPO_NO_TELEMETRY: '1' },
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'ignore'],
   }),
-)._internal.modResults.android.manifest;
+)._internal.modResults;
 
 describe('an Android build', () => {
   it('asks for no permission that nobody has looked at, whatever a package or a plugin brings along', () => {
@@ -85,5 +90,14 @@ describe('an Android build', () => {
       package: expo.android.package,
       googleServicesFile: '/build/google-services.json',
     });
+  });
+});
+
+describe('an iPhone build', () => {
+  it('asks for no contacts and no location: we never read an address book, and never ask where you are', () => {
+    // A new one? Say why in store/privacy.md. The photo library's says that we do not use it.
+    expect(Object.keys(infoPlist).filter((key) => key.endsWith('UsageDescription')).sort()).toEqual(
+      ['Camera', 'FaceID', 'Microphone', 'Motion', 'PhotoLibrary', 'SpeechRecognition'].map((name) => `NS${name}UsageDescription`),
+    );
   });
 });

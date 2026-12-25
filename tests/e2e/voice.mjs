@@ -33,13 +33,11 @@
 //
 // Prints one line per check, saves screenshots and results.json into --out, exits 1 if any
 // check failed. Needs the app at --base (`npm run web`), the local stack from .env.local
-// (onboarding, profile), and Chromium and WebKit (`npx playwright install chromium webkit`
-// in tests/e2e).
+// (onboarding, profile), Chromium for tests/e2e, and WebKit where it is (lib/engines.mjs).
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 
-import { chromium, webkit } from 'playwright';
-
+import { launch, pickEngines } from './lib/engines.mjs';
 import { defaultOutDir, parseArgs, readEnv } from './lib/env.mjs';
 import { createAccount, formatTag, signIn } from './lib/flows.mjs';
 import { Person, sleep, waitFor } from './lib/person.mjs';
@@ -368,8 +366,8 @@ async function onboardingPart(name, browser) {
         await sleep(300);
         const rest = await sentenceView(p.page, HINT);
         expect(!rest.missing, `${w}x${h} at rest: no ${rest.missing}`);
-        // The topics come first. At rest a tall window shows the whole field and its hint, a short one the start of it.
-        expect(h === 844 ? sentenceInView(rest) : rest.field.top + 48 <= rest.area.bottom, `${w}x${h} ${scheme} at rest: field ${span(rest.field)}, "${HINT}" ${span(rest.line)}, area ${span(rest.area)}`);
+        // The topics come first. At rest a tall window shows the whole field and its hint, a short one its first line (16 and 24px).
+        expect(h === 844 ? sentenceInView(rest) : rest.field.top + 40 <= rest.area.bottom, `${w}x${h} ${scheme} at rest: field ${span(rest.field)}, "${HINT}" ${span(rest.line)}, area ${span(rest.area)}`);
         // Waits for the scroll to settle, but less than the 2 s of silence that stops the mic.
         const look = async (phase, line) => {
           const v = await waitFor(async () => {
@@ -421,6 +419,8 @@ async function profilePart(name, browser) {
       await signIn(p);
       expect((await p.rpc('set_ai_enabled', { p_on: true })).ok, 'set_ai_enabled');
       await assertNoRealMic(p.page);
+      // An earlier run in the same world left the sentence that this one saves.
+      if ((await bio()) === PROFILE_BIO) expect((await p.rpc('update_profile', { p_bio: 'I plan data projects.' })).ok, 'update_profile');
       before = await bio();
       expect(before, `no sentence on ${p.email}: seed the world first`);
       await p.goto('/profile', { ready: () => p.button(before).count() });
@@ -473,12 +473,9 @@ async function profilePart(name, browser) {
   }
 }
 
-const browsers = [
-  ['chromium', () => chromium.launch({ channel: 'chromium', args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] })],
-  ['webkit', () => webkit.launch()],
-].filter(([name]) => String(args.engines ?? 'chromium,webkit').split(',').includes(name));
-for (const [name, launch] of browsers) {
-  const browser = await launch();
+const FAKE_MIC = { channel: 'chromium', args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] };
+for (const name of await pickEngines(args, (line) => R.note(line))) {
+  const browser = await launch(name, name === 'chromium' ? FAKE_MIC : undefined);
   try {
     if (parts.includes('gallery')) await galleryPart(name, browser);
     if (parts.includes('onboarding')) await onboardingPart(name, browser);

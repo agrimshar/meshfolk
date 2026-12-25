@@ -1,8 +1,12 @@
 # Every pull request and every push to main.
-#   app      what `npm run check` covers, the tag rule's three copies, and the web export
-#   backend  the local Supabase stack from the migrations, its tests, and the two generated copies
-#            of the database (types and functions)
-# The browser runs take longer and live in browser.yml.
+#   app      what `npm run check` covers, the tag rule's three copies, and the iOS and Android bundles
+#   backend  the local Supabase stack from the migrations, its tests in three parts, and the two
+#            generated copies of the database (types and functions)
+#   browser  the web export as the hosting serves it, the QR code, and the three ways that version 2
+#            hangs on: joining, meeting, talking. Chromium only.
+# The other browser scripts, and WebKit, take longer and run every night: browser.yml.
+# The jobs run side by side; a pull request should have its answer within 12 minutes.
+# Actions are pinned to a commit (the version stands beside it): a tag can be moved.
 name: CI
 
 on:
@@ -25,19 +29,19 @@ defaults:
 env:
   NODE_VERSION: 26
   # Exact, not a range: another version may write database.types.ts in another layout.
-  # Raise it here and in browser.yml, then run `npm run db:types` with that version.
+  # Raise it here and in browser-group.yml, then run `npm run db:types` with that version.
   SUPABASE_CLI_VERSION: 3.8.0
   EXPO_NO_TELEMETRY: 1
 
 jobs:
   app:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -54,30 +58,36 @@ jobs:
       - name: The tag rule is the same in the app, the function and the database
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node scripts/tag-chars.mjs --check
-      - name: Web export
+      # The web export runs in the browser job, which also looks at what it made.
+      - name: The iOS and Android bundles
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         env:
-          # Placeholders: the export only needs them to be there.
+          # Placeholders: the bundles only need them to be there.
           EXPO_PUBLIC_SUPABASE_URL: https://example.supabase.co
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder
           EXPO_PUBLIC_WEB_URL: https://example.com
-        run: npm run export:web
+        run: npx expo export --platform ios --platform android --output-dir "$RUNNER_TEMP/native"
 
   backend:
-    runs-on: ubuntu-latest
+    name: backend ${{ matrix.part }} of 3
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3] # the files share one stack and run one at a time
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: |
             package-lock.json
             tests/backend/package-lock.json
-      - uses: supabase/setup-cli@v3
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
         with:
           version: ${{ env.SUPABASE_CLI_VERSION }}
       # The tests load src/lib, whose tsconfig and packages come from the root.
@@ -89,16 +99,17 @@ jobs:
           cp supabase/.env.example supabase/.env
           supabase start --exclude studio
       - name: src/lib/database.types.ts matches the migrations
+        if: matrix.part == 1
         run: |
           npm run db:types
           git diff --exit-code src/lib/database.types.ts ||
             { echo '::error::Out of date. Apply the migrations locally and run: npm run db:types'; exit 1; }
       - name: supabase/schemas/functions matches the migrations
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && matrix.part == 1 }}
         run: npm run db:check
       - name: Backend tests
         if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
-        run: npm --prefix tests/backend test
+        run: npm --prefix tests/backend test -- --shard=${{ matrix.part }}/3
       - name: Logs of the stack
         if: failure()
         run: |
@@ -107,3 +118,8 @@ jobs:
             docker logs --tail 200 "supabase_${name}_meshfolk" 2>&1 || true
             echo '::endgroup::'
           done
+
+  browser:
+    uses: ./.github/workflows/browser-group.yml
+    with:
+      groups: '["pull-chat", "pull-joining", "pull-meeting", "pull-web-build"]'

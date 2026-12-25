@@ -246,7 +246,7 @@ function NetworkPanel() {
       <Dump id="network" value={{ status: network.status, myFace: network.myFace, bloom: network.bloom, error: network.error }} />
       <Dump id="people" value={{ status: people.status, rows: people.sections.flatMap((s) => s.data) }} />
       <Row>
-        {network.bloom.petals.map((p) => (
+        {network.bloom.people.map((p) => (
           <Btn key={p.id} id={`person-open-${p.firstName}`} label={`open ${p.firstName}`} onPress={() => network.openPerson(p.id)} />
         ))}
       </Row>

@@ -182,7 +182,7 @@ await R.check('step: yesterday\'s meeting, put away for good', async () => {
   await ada.goto('/network', { ready: () => ada.seen('You met Sam yesterday') });
   await sleep(700);
   await R.shot(ada.page, 'step-met');
-  await ada.tap(ada.button('You met Sam yesterday. Write a line'), 'Write a line');
+  await ada.tap(ada.button('You met Sam yesterday. Write a private line'), 'Write a private line');
   expect(await waitFor(() => ada.path().startsWith('/person/')), `at ${ada.path()}`);
   await ada.goto('/network', { ready: () => ada.seen('You met Sam yesterday') });
   await ada.button('Dismiss').focus();

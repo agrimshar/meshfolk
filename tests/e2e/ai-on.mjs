@@ -385,7 +385,8 @@ async function searchView(p) {
       // What a screen reader is told: the chips' container is busy while AI refines.
       chipsBusy: chips.some((c) => c.closest('[aria-busy="true"]')),
       asks: [...document.querySelectorAll('[role="button"]')].filter(visible).map((b) => b.textContent.trim()).filter((t) => /^Ask \S+$/.test(t)),
-      counts: text.match(/\S+ may know (someone|\d+ people) who can help/g) ?? [],
+      // The rows; the line that a screen reader hears says it once more.
+      counts: leaves.filter((d) => !d.closest('[role="status"]')).map((d) => d.textContent.trim()).filter((t) => /^\S+ may know (someone|\d+ people) who can help$/.test(t)),
       noResults: text.includes('No one matches yet'),
       loading: !!document.querySelector('[aria-label="Loading"]'),
     };

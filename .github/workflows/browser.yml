@@ -1,6 +1,6 @@
-# The acceptance run in real browsers, every night and by hand (Actions > Browser > Run workflow).
-# Too slow for every push. Screenshots, results.json and the dev server's log are uploaded
-# whether it passes or not.
+# Every browser script that does not run on pull requests, in Chromium and in WebKit (the engine of
+# Safari), every night and by hand (Actions > Browser > Run workflow). A red group names the scripts
+# and the checks that failed in its summary; screenshots and logs are its artifacts.
 name: Browser
 
 on:
@@ -15,68 +15,9 @@ concurrency:
   group: browser-${{ github.ref }}
   cancel-in-progress: true
 
-defaults:
-  run:
-    shell: bash
-
-env:
-  NODE_VERSION: 26
-  SUPABASE_CLI_VERSION: 3.8.0
-  EXPO_NO_TELEMETRY: 1
-  OUT: ${{ github.workspace }}/browser-out
-
 jobs:
-  acceptance:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            tests/backend/package-lock.json
-            tests/e2e/package-lock.json
-      - uses: supabase/setup-cli@v3
-        with:
-          version: ${{ env.SUPABASE_CLI_VERSION }}
-      - run: npm ci
-      - run: npm --prefix tests/backend ci
-      - run: npm --prefix tests/e2e ci
-      - name: Install Chromium
-        working-directory: tests/e2e
-        run: npx playwright install --with-deps chromium
-      - name: Start the stack
-        run: |
-          cp supabase/.env.example supabase/.env
-          supabase start --exclude studio
-          supabase status -o json | jq -r '
-            "EXPO_PUBLIC_SUPABASE_URL=\(.API_URL)",
-            "EXPO_PUBLIC_SUPABASE_ANON_KEY=\(.ANON_KEY)",
-            "EXPO_PUBLIC_WEB_URL=http://localhost:8081"' > .env.local
-      - name: Start the app
-        id: app
-        run: |
-          mkdir -p "$OUT"
-          nohup npm run web > "$OUT/web.log" 2>&1 &
-          timeout 120 bash -c 'until curl -fs -o /dev/null http://localhost:8081/; do sleep 2; done'
-          # Build the first bundle now, so that no check waits for it.
-          bundle=$(curl -fsS http://localhost:8081/ | grep -oE '/node_modules/expo-router/entry\.bundle[^"]+')
-          curl -fsS --max-time 300 -o /dev/null "http://localhost:8081$bundle"
-      - name: The data hooks (data-layer)
-        run: node tests/e2e/data-layer.mjs "$OUT/data-layer"
-      - name: The acceptance run (done-means)
-        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
-        run: node tests/e2e/done-means.mjs --out="$OUT/done-means"
-      - uses: actions/upload-artifact@v7
-        if: always() # also after the time limit, when they are needed most
-        with:
-          name: browser-run
-          path: |
-            ${{ env.OUT }}
-            !${{ env.OUT }}/**/*.y4m
-          retention-days: 14
+  nightly:
+    uses: ./.github/workflows/browser-group.yml
+    with:
+      groups: '["acceptance", "session", "inbox", "people", "meet", "settings", "ai", "light"]'
+      engines: chromium,webkit

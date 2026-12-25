@@ -346,7 +346,7 @@ try {
     addBudget('Search my network', 1, taps, 'Agrim', 'Network: search bar, then type');
     expect(await agrim.seen('Through your connections'), 'no "Through your connections" label');
     expect((await agrim.button('Ask Sam').count()) > 0, 'no "Ask Sam" pill');
-    expect(await agrim.seen('Names stay private. Your contact picks who to introduce.'), 'privacy caption missing');
+    expect(await agrim.seen('Names stay private. Your connection picks who to introduce.'), 'privacy caption missing');
     await R.shot(agrim.page, 'step3-agrim-search-fundraising');
   });
   await step('3. Priya\'s name, face and id are nowhere in Agrim\'s DOM, storage or received data', { needs: ['s3'], who: [agrim] }, async () => {
@@ -369,7 +369,8 @@ try {
       await dialog.first().waitFor({ timeout: 8000 });
       expect(await agrim.waitSeen('Ask Sam, or someone Sam knows', 5000), 'title missing');
       expect(await agrim.seen('Only Sam and the people Sam picks see this.'), 'it does not say who reads it');
-      expect(await agrim.seen('?'), 'no "?" in the chain');
+      const chain = dialog.getByRole('img', { name: 'You, then Sam, then someone they know', exact: true });
+      expect((await chain.count()) === 1, 'no covered face after Sam in the chain');
       const field = dialog.getByRole('textbox').first();
       state.askMessage = await field.inputValue();
       expect(state.askMessage.trim().length > 0, 'no words from the search');
@@ -379,7 +380,8 @@ try {
       await agrim.tap(agrim.button('Send to Sam'), 'Send to Sam');
     });
     addBudget('Ask for an introduction', 3, [...state.askTaps, ...taps], 'Agrim', 'search bar, Ask Sam, Send to Sam');
-    const extra = await dialogsWithin(agrim, 1200, state.before);
+    // The same popup draws the thread to Sam and says "Sent to Sam" before it leaves; no other one opens.
+    const extra = (await dialogsWithin(agrim, 1200, state.before)).filter((t) => !t.startsWith('Ask Sam, or someone Sam knows'));
     expect(extra.length === 0, `a dialog after Send to Sam: ${extra}`);
     expect(await waitFor(async () => agrim.path() === '/inbox', { timeout: 10000 }), `not on Inbox after sending: ${agrim.path()}`);
     expect(await waitFor(() => agrim.page.getByRole('button', { name: /^You asked Sam\..*Waiting\. Closes / }).count(), { timeout: 10000 }), 'his ask does not show, waiting');
@@ -412,15 +414,15 @@ try {
     expect(await waitFor(async () => (await sam.dialogs()) === 0, { timeout: 8000 }), 'confirm did not close');
     expect(await sam.waitGone('Agrim asks you', 10000), 'the card is still there after the introduction');
     await sleep(1500);
-    state.samNoticeAfterIntro = await sam.seen('This request has closed.');
+    state.samNoticeAfterIntro = await sam.seen('This has closed.');
     await R.shot(sam.page, 'step5-sam-after');
     const server = await sam.rpc('get_inbox');
     const item = Array.isArray(server.body) ? server.body.find((r) => r.role === 'mutual') : null;
     expect(item?.outcome === 'vouched' && item?.target?.first_name === 'Priya', `server: ${asText(item ?? server.body).slice(0, 200)}`);
     return `note: "${state.introNote}"; server: outcome ${item.outcome}, status ${item.status}`;
   });
-  await step('5. after introducing Sam is not told "This request has closed."', { needs: ['s5'] }, async () => {
-    expect(!state.samNoticeAfterIntro, 'Sam\'s Inbox shows "This request has closed." although it went out and waits on Priya');
+  await step('5. after introducing Sam is not told "This has closed."', { needs: ['s5'] }, async () => {
+    expect(!state.samNoticeAfterIntro, 'Sam\'s Inbox shows "This has closed." although it went out and waits on Priya');
   });
   await step('5. after it Agrim still sees Waiting and nothing of Priya', { needs: ['s5'], who: [agrim] }, async () => {
     await sleep(2500);
@@ -931,7 +933,7 @@ try {
     await dev.tap(dlg.getByRole('button', { name: 'Not now', exact: true }), 'confirm Not now');
     expect(await dev.waitGone('Sam wants you to meet Agrim', 10000), 'the card stays after "Not now"');
     await sleep(1000);
-    state.devNoticeAfterNotNow = await dev.seen('This request has closed.');
+    state.devNoticeAfterNotNow = await dev.seen('This has closed.');
     await R.shot(dev.page, 'product-dev-after-not-now');
   });
   await step('Inbox loaded fresh right after a request arrives opens on Requests with the card (Sam, then Dev)', { needs: ['notNow'] }, async () => {
@@ -960,12 +962,12 @@ try {
     await sam.tap(dlg.getByRole('button', { name: 'Pass', exact: true }), 'confirm Pass');
     expect(await sam.waitGone('Agrim asks you', 10000), 'the card stays after Pass');
     await sleep(1000);
-    state.samNoticeAfterPass = await sam.seen('This request has closed.');
+    state.samNoticeAfterPass = await sam.seen('This has closed.');
     await R.shot(sam.page, 'product-sam-after-pass');
     const a = state.freshInbox.samAgain;
     return `Sam's fresh Inbox load: opened on ${a.segment ?? '?'}, card ${a.sawCard ? 'shown' : 'not shown within 10 s'}`;
   });
-  await step('after Pass or "Not now", the person who answered is not told "This request has closed."', { needs: ['passed'] }, async () => {
+  await step('after Pass or "Not now", the person who answered is not told "This has closed."', { needs: ['passed'] }, async () => {
     expect(!state.samNoticeAfterPass && !state.devNoticeAfterNotNow, `Sam after Pass: ${state.samNoticeAfterPass}; Dev after Not now: ${state.devNoticeAfterNotNow}`);
   });
   /**
@@ -1118,7 +1120,8 @@ try {
     const priyaSees = await priya.bodyText();
     await R.shot(priya.page, 'product-priya-search-after-block');
     expect(!/\bDev\b/.test(priyaSees), 'Priya\'s search shows Dev');
-    expect(!(await priya.seen('Sam may know someone who can help')), 'Priya\'s search still counts Dev through Sam');
+    // Whoever blocked her counts behind Sam like whoever removed her: a missing row would tell her.
+    expect(await priya.seen('Sam may know someone who can help'), 'Priya\'s search tells her of the block: after a removal Sam would still know someone');
     await priya.goto('/network/people', { ready: () => priya.page.getByRole('textbox').count() });
     await sleep(1000);
     state.priyaListShowsDev = await priya.seen('Dev');
@@ -1188,15 +1191,22 @@ try {
     await priya.closePopups();
     return `expired popup ${r.ms} ms after the camera started`;
   });
-  await step('after the block: Dev opens Priya\'s live code link and it reads like any code that is over', { needs: ['blocked'], who: [dev] }, async () => {
+  // docs/product.md: "a no, a block and silence read the same".
+  await step('after the block: Dev opens Priya\'s live code link; it reads like any other, his ask waits, and Priya is not asked', { needs: ['blocked'], who: [dev, priya] }, async () => {
     await priya.goto('/meet', { ready: () => priya.seen('Scan') });
     const code = await readLiveCode(priya, { minLeft: 20 });
     await dev.goto(`/c/${code.token}`);
     const page = await linkPage(dev);
     await sleep(700);
+    expect(page === 'connect', `the page shows ${page} (Dev at ${dev.path()})`);
+    await dev.tap(dev.button('Connect'), 'Connect');
+    expect(await dev.waitSeen('Waiting for their yes'), `after "Connect" Dev does not wait (at ${dev.path()})`);
+    await sleep(700);
     await R.shot(dev.page, 'product-dev-link-blocked');
-    expect(page === 'over', `the page shows ${page} (Dev at ${dev.path()})`);
+    await sleep(4000);
     expect(!(await priya.seen('Dev scanned your code')), 'Priya is asked');
+    expect(!(await priya.rpc('get_link_asks')).body.length, 'the server has a question for Priya');
+    expect(!(await metContact(dev, ids.priya)) && !(await metContact(priya, ids.dev)), 'they are connected');
   });
   await step('after the block: no word of it anywhere Priya looks (Network, Inbox, chats, profile)', { needs: ['blocked'], who: [priya] }, async () => {
     const hits = [];
@@ -1486,7 +1496,7 @@ try {
     expect(mira2.path() === '/sign-in', `device 2 at ${mira2.path()}`);
     expect((await mira2.session()) === null, 'device 2 still stores a session');
   });
-  await step('delete account: Sam after a reload: no Mira in All people, the bloom or Chats; her chat and page say they are not available', { needs: ['mira-deleted'], who: [sam] }, async () => {
+  await step('delete account: Sam after a reload: no Mira in All people, the bloom or Chats; her chat is gone and her page is not available', { needs: ['mira-deleted'], who: [sam] }, async () => {
     await sam.goto('/network/people', { ready: () => sam.seen('Agrim') });
     expect(await waitFor(async () => !(await sam.seen('Mira')), { timeout: 10000 }), 'Mira in Sam\'s All people');
     await R.shot(sam.page, 'product-sam-people-after-mira-deleted');
@@ -1495,7 +1505,8 @@ try {
     expect(await waitFor(async () => (await miraRow.count()) === 0, { timeout: 10000 }), 'the direct chat with Mira is still in Sam\'s Chats');
     await R.shot(sam.page, 'product-sam-chats-after-mira-deleted');
     await sam.goto(`/chat/${state.miraSamChat}`);
-    expect(await sam.waitSeen("This chat isn't available.", 10000), 'the old direct chat does not say "This chat isn\'t available."');
+    // Sam's phone still knows whose chat it was; what is gone is said once, without a reason.
+    expect(await sam.waitSeen("Your chat with Mira is gone. New messages can't be sent there.", 10000), 'the old direct chat does not say that it is gone');
     expect(!(await sam.seen(miraDirectLine)), 'her message still shows');
     await R.shot(sam.page, 'product-sam-old-chat-after-mira-deleted');
     await sam.goto(`/person/${ids.mira}`);

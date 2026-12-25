@@ -34,7 +34,7 @@
 // Needs the web dev server (MESHFOLK_WEB_URL, default http://localhost:8081) and the root
 // dev dependencies jsqr, zxing-wasm, pngjs. QR_SHOTS=<dir> keeps the screenshots.
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { after, before, describe, test } from 'node:test';
 
@@ -44,7 +44,9 @@ const require = createRequire(import.meta.url);
 const jsQR = require('jsqr');
 const { PNG } = require('pngjs');
 const { create: createQR } = require('qrcode');
-const { readBarcodes } = await import('zxing-wasm/reader');
+const { prepareZXingModule, readBarcodes } = await import('zxing-wasm/reader');
+// The package fetches its decoder from a CDN unless it is given one: use the file that came with it.
+prepareZXingModule({ overrides: { wasmBinary: readFileSync(require.resolve('zxing-wasm/reader/zxing_reader.wasm')) } });
 
 const BASE = process.env.MESHFOLK_WEB_URL ?? 'http://localhost:8081';
 const SHOTS = process.env.QR_SHOTS;

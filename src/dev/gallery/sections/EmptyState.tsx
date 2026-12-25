@@ -30,17 +30,18 @@ function EmptyStateSection() {
         <EmptyState
           scene="airplane"
           title="Nothing here yet"
-          body="Requests for intros land here. Check back later."
+          body="When you ask someone for help, or someone asks you, it shows up here."
+          primaryAction={{ label: 'Ask someone', onPress: noop }}
           quietAction={{ label: 'Past requests', onPress: noop }}
           bottomPadding={0}
         />
       </Frame>
       <Frame height={440}>
         <EmptyState
-          scene="wave"
-          title="Your people show up here once you meet"
-          primaryAction={{ label: 'Show my code', onPress: noop }}
-          quietAction={{ label: "Write down what you're looking for", onPress: noop }}
+          scene="binoculars"
+          title="Looking for help?"
+          body="Write it down, and you'll hear when someone you know may be able to help."
+          primaryAction={{ label: 'Start looking', onPress: noop }}
           bottomPadding={0}
         />
       </Frame>

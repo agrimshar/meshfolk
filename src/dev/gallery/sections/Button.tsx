@@ -59,11 +59,11 @@ function ButtonSection() {
           <Button label="Continue with email" variant="text" strong block onPress={noop} />
         </View>
       </Sample>
-      <Sample label="sm: Ask Dev, Message, Vouch">
+      <Sample label="sm: Ask Dev, Message, Introduce">
         <Row gap={8}>
           <Button label="Ask Dev" size="sm" haptic onPress={noop} />
           <Button label="Message" variant="outline" size="sm" accessibilityLabel="Message Sam" onPress={noop} />
-          <Button label="Vouch" size="sm" onPress={noop} />
+          <Button label="Introduce" size="sm" onPress={noop} />
         </Row>
       </Sample>
       <Sample label="disabled, loading">

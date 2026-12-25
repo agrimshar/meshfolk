@@ -12,7 +12,7 @@ function CheckRowSection() {
     <View>
       <CheckRow label="Also block Sam" checked={block} onToggle={() => setBlock((v) => !v)} />
       <CheckRow
-        label="Tell me when someone I vouched for has met the person I introduced them to"
+        label="Tell me when two people I introduced have met each other for the first time"
         checked={long}
         onToggle={() => setLong((v) => !v)}
       />

@@ -11,8 +11,10 @@
 // popup: a tall menu says that more follows until its end is reached; the page behind stays dark
 //   while one popup takes the place of another, with Reduce Motion too; the focus lands inside.
 // move: the beads of a timeline stay on their lines as days come and go; a row that joins a list
-//   stays in the page's flow; a toast stands clear of the foot of the screen.
-// targets: every control of the gallery takes a press 23px from its middle on every side.
+//   stays in the page's flow; a toast stands clear of the foot of the screen, and goes although the
+//   pointer rests on it.
+// targets: every control of the gallery takes a press 23px from its middle on every side; a thread
+//   between two people I introduced may lose one side to a face, and is under nothing else.
 // offline: no "Try again" while the phone is offline, and one try by itself when it is back.
 //
 // Prints PASS or FAIL per check, saves screenshots into --out, exits 1 if a check failed. Needs the
@@ -304,6 +306,11 @@ async function move() {
   });
   check('a toast on a bare screen stands 28px over its foot', gap >= 28 && gap <= 32, `${gap}px`);
   await p.shot('toast');
+  // It came where the pointer rests: only a toast with something to press waits for the pointer.
+  await p.mouse.move(195, 844 - 28 - 20);
+  await sleep(5000);
+  const stays = await p.evaluate(() => [...document.querySelectorAll('[role=status]')].some((e) => e.textContent === 'Removed Agrim.' && e.getBoundingClientRect().bottom > innerHeight - 60));
+  check('a toast under a resting pointer goes, too', !stays);
   await p.done();
 }
 
@@ -325,8 +332,13 @@ async function targets() {
         const at = document.elementFromPoint(x + dx, y + dy);
         return at !== null && (e === at || e.contains(at));
       };
-      if (!hit(0, 0)) continue;
-      const missed = [[-23, 0], [23, 0], [0, -23], [0, 23]].filter(([dx, dy]) => !hit(dx, dy));
+      // The thread between two people I introduced lies under the faces: one of them, or You, may take
+      // one of its sides, and nothing else may lie over it.
+      const thread = (e.getAttribute('aria-label') ?? '').startsWith('You introduced ');
+      if (!thread && !hit(0, 0)) continue;
+      const face = (dx, dy) => document.elementFromPoint(x + dx, y + dy)?.closest('[role=button]');
+      const sides = [[-23, 0], [23, 0], [0, -23], [0, 23]].filter(([dx, dy]) => !hit(dx, dy));
+      const missed = thread && hit(0, 0) && sides.length <= 1 && sides.every(([dx, dy]) => face(dx, dy)) ? [] : sides;
       if (missed.length) seen.set(`${e.closest('[data-testid^="section-"]')?.dataset.testid.slice(8) ?? 'gallery'}: ${(e.getAttribute('aria-label') ?? e.textContent).slice(0, 40)} ${Math.round(r.width)}x${Math.round(r.height)}`, missed.length);
     }
     return [...seen.keys()];

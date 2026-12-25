@@ -24,9 +24,10 @@ import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
-import { chromium, webkit } from 'playwright';
+import { chromium } from 'playwright';
 
 import { fakeCameraArgs, writeY4m } from './lib/camera.mjs';
+import { launch, pickEngines } from './lib/engines.mjs';
 import { defaultOutDir, localDbUrl, parseArgs, readEnv, repoRoot } from './lib/env.mjs';
 import { readLiveCode, scanCode, secondsLeft, signIn, skipTour, tab, videoOn } from './lib/flows.mjs';
 import { Person, sleep, waitFor } from './lib/person.mjs';
@@ -178,7 +179,8 @@ try {
     const calls = aCalls.length - before;
     const rows = await codesSince(A.email, t0);
     const left = await secondsLeft(A);
-    expect(took < 30, `the rounds took ${took.toFixed(1)} s`);
+    // How fast they go is the machine's: only past a code's 60 s would a second one be right.
+    expect(took < 55, `the rounds took ${took.toFixed(1)} s, as long as a code lives: they show nothing`);
     expect(calls === 1, `${calls} create_qr_token calls (statuses ${aCalls.slice(before).map((c) => c.status)})`);
     expect(rows === 1, `${rows} rows in qr_tokens`);
     // From the code's own call, which under load comes up to a second after the first press. The line
@@ -521,9 +523,8 @@ try {
   await fitCheck(A2, 'chromium');
   await shortCheck(A2, 'chromium');
 
-  const wkBrowser = await webkit.launch().catch(() => null);
-  if (!wkBrowser) R.record('fit webkit', 'skip', 'WebKit is not installed');
-  else try {
+  const wkBrowser = (await pickEngines(args, (line) => R.record('fit webkit', 'skip', line))).includes('webkit') ? await launch('webkit') : null;
+  if (wkBrowser) try {
     const W2 = new Person({ browser: wkBrowser, name: 'Sam', email: 'meetu.sam@meshfolk.test', password: 'meshfolk-dev', base, env, dark: true, label: 'wk-sam' });
     people.push(W2);
     await W2.open();

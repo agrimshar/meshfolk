@@ -503,7 +503,7 @@ try {
 
   await check('block: Agrim blocks Sam; /person/<Sam> is unavailable in the app and after a reload; Sam leaves every list', async () => {
     const network = await read(A, 'network');
-    const sam = network.bloom.petals.find((p) => p.firstName === 'Sam');
+    const sam = network.bloom.people.find((p) => p.firstName === 'Sam');
     if (!sam) throw new Error('Sam is not in the bloom');
     await A.getByTestId('search-input').fill('branding');
     await until(A, 'search', (s) => s.direct.some((r) => r.firstName === 'Sam'), 'search finds Sam (branding) before the block');
@@ -521,7 +521,7 @@ try {
     if (inApp.value.person || inApp.value.safetyPerson) throw new Error('blocked profile data still drawn');
     const lists = await Promise.all([read(A, 'network'), read(A, 'people'), read(A, 'search')]);
     const leftIn = [];
-    if (lists[0].bloom.petals.some((p) => p.firstName === 'Sam')) leftIn.push('bloom');
+    if (lists[0].bloom.people.some((p) => p.firstName === 'Sam')) leftIn.push('bloom');
     if (lists[1].rows.some((r) => r.firstName === 'Sam' || r.name === 'Sam')) leftIn.push('people');
     if (lists[2].through.some((r) => r.mutual.firstName === 'Sam') || lists[2].direct.some((r) => r.firstName === 'Sam')) leftIn.push('search');
     if (leftIn.length) throw new Error(`Sam still shows in: ${leftIn.join(', ')}`);
@@ -530,7 +530,7 @@ try {
     await A.reload({ waitUntil: 'domcontentloaded' });
     await until(A, 'session', (s) => s.status === 'ready', 'ready after reload');
     const restored = await until(A, 'network', (n) => n.status !== 'loading', 'network after reload');
-    if (restored.value.bloom.petals.some((p) => p.firstName === 'Sam')) throw new Error('Sam came back from storage in the bloom');
+    if (restored.value.bloom.people.some((p) => p.firstName === 'Sam')) throw new Error('Sam came back from storage in the bloom');
     await A.getByTestId('open-href').fill(`/person/${sam.id}`);
     await A.getByTestId('open-href-go').click();
     const afterReload = await until(A, 'person', (p) => p.status === 'unavailable', 'unavailable after reload');
@@ -605,7 +605,7 @@ try {
     if ((await connectedCount()) !== before) throw new Error('the framed page connected');
     await LH.reload({ waitUntil: 'domcontentloaded' });
     const lina = await until(LH, 'network', (n) => n.status !== 'loading', 'Lina network');
-    if (lina.value.bloom.petals.length) throw new Error(`Lina has connections: ${lina.value.bloom.petals.map((p) => p.firstName)}`);
+    if (lina.value.bloom.people.length) throw new Error(`Lina has connections: ${lina.value.bloom.people.map((p) => p.firstName)}`);
     // 4. "Connect" asks, Agrim says yes, both see Connected.
     token = await agrimToken();
     await L.goto(`${base}/c/${encodeURIComponent(token)}`, { waitUntil: 'domcontentloaded' });
@@ -621,7 +621,7 @@ try {
     return {
       notNowConnected: false,
       framed: { signedIn: framedSignedIn, buttons: framedButtons, title: framedTitle },
-      linaNetworkBeforeConnect: lina.value.bloom.petals.length,
+      linaNetworkBeforeConnect: lina.value.bloom.people.length,
       afterConnect: { lina: "You're connected with Agrim", agrim: agrim.value.connected.title },
     };
   });

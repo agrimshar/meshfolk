@@ -49,12 +49,13 @@
 //   window; the foot labels share one x. Brief 10 (F14 at 320): the chat headers' words are
 //   never cut: "Mia" over "Met in person, just now" (a person Agrim met just now, empty
 //   chat) and "Priya and Sam" over "Intro by Sam, 3 people". Brief 11 (F21 at 320): a search
-//   for "fundraising" shows Priya under "Already connected" with "Introduced by Sam" whole
-//   (two lines at 320, one at 375 and 390) and clear of her Message pill.
+//   for "fundraising" shows Priya under "Already connected", in a dashed ring, with why she is
+//   there ("Fundraising") and "Introduced by Sam" whole (two lines at 320, one at 375 and 390),
+//   both clear of her Message pill.
 //
 // Prints PASS or FAIL per check, saves screenshots into --out, exits 1 if a check failed.
-// Needs: the app at --base (`npm run web`), the local Supabase stack, Chromium and WebKit for
-// tests/e2e. No camera (no step scans). Haptics do not exist on the web: see the iPhone list
+// Needs: the app at --base (`npm run web`), the local Supabase stack, Chromium for tests/e2e, and
+// WebKit where it is (lib/engines.mjs). No camera (no step scans). Haptics do not exist on the web: see the iPhone list
 // in the brief.
 import { execSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -62,8 +63,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { chromium, webkit } from 'playwright';
-
+import { launch, onPageError, pickEngines } from './lib/engines.mjs';
 import { localDbUrl, parseArgs, readEnv, repoRoot } from './lib/env.mjs';
 
 const args = parseArgs();
@@ -71,7 +71,7 @@ const base = String(args.base ?? process.env.MESHFOLK_WEB_URL ?? 'http://localho
 const stamp = Date.now().toString(36);
 const out = path.resolve(String(args.out ?? path.join(tmpdir(), `meshfolk-people-${stamp}`)));
 const only = args.only ? String(args.only) : null;
-const engines = String(args.engines ?? 'chromium,webkit').split(',');
+const engines = await pickEngines(args);
 const env = readEnv();
 const PASSWORD = 'meshfolk-dev';
 const NOT_CONNECTED = "You're not connected. Scan each other's code in person to connect again.";
@@ -170,7 +170,7 @@ async function open(browser, email, viewport, scheme) {
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
+  onPageError(page, (message) => errors.push(message));
   const root = () => page.waitForFunction(() => document.querySelector('#root')?.childElementCount > 0, null, { timeout: 180000 });
   await page.goto(`${base}/email`, { waitUntil: 'domcontentloaded', timeout: 180000 });
   await root();
@@ -354,7 +354,7 @@ async function flow(engine, viewport, scheme) {
   const withDev = (await rpc(acc.agrim, 'open_direct_chat', { p_contact: acc.dev.id })).body;
   const priyaBio = (await rpc(acc.priya, 'get_my_profile')).body?.bio ?? null;
 
-  const browser = await (engine === 'webkit' ? webkit : chromium).launch();
+  const browser = await launch(engine);
   const people = [];
   const as = async (k) => {
     const p = await open(browser, acc[k].email, viewport, scheme);
@@ -648,7 +648,7 @@ async function flow(engine, viewport, scheme) {
     await N.ctx.setOffline(false);
     const n2 = await N.ctx.newPage();
     const n2errors = [];
-    n2.on('pageerror', (e) => n2errors.push(e.message));
+    onPageError(n2, (message) => n2errors.push(message));
     people.push({ errors: n2errors });
     await n2.goto(`${base}${noorChat}`, { waitUntil: 'domcontentloaded', timeout: 120000 });
     await n2.waitForFunction(() => document.querySelector('#root')?.childElementCount > 0, null, { timeout: 180000 });
@@ -767,7 +767,7 @@ async function look(engine) {
   await rpc(acc.agrim, 'redeem_qr_token', { p_token: miaCode.body?.token });
   const withMia = (await rpc(acc.agrim, 'open_direct_chat', { p_contact: mia.id })).body;
 
-  const browser = await (engine === 'webkit' ? webkit : chromium).launch();
+  const browser = await launch(engine);
   try {
     for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }, { width: 390, height: 844 }]) {
       for (const scheme of ['light', 'dark']) {
@@ -791,7 +791,7 @@ async function look(engine) {
           ok('Blocked: "Unblock Kai" inside the window', unblock && unblock.x + unblock.width <= viewport.width, JSON.stringify(unblock));
           await flat('Blocked');
           await A.shot(`${tag}-blocked`);
-          // Brief 11 (F21 at 320): beside the Message pill "Introduced by Sam" wraps, never "…".
+          // Brief 11 (F21 at 320): beside the Message pill why she is there and "Introduced by Sam" wrap, never "…".
           await A.go('/network', () => A.page.getByRole('textbox', { name: 'Search your network' }).count());
           await A.page.getByRole('textbox', { name: 'Search your network' }).first().click();
           await A.page.keyboard.type('fundraising', { delay: 20 });
@@ -804,6 +804,13 @@ async function look(engine) {
             intro && !intro.cut && intro.lines === (viewport.width < 375 ? 2 : 1) && pill && intro.right <= pill.x && pill.x + pill.width <= viewport.width,
             JSON.stringify({ intro, pill }),
           );
+          const why = await wholeText(A, 'Fundraising');
+          ok('search: why she is there, whole beside the pill', why && !why.cut && why.lines === 1 && pill && why.right <= pill.x, JSON.stringify(why));
+          const ring = await A.page.evaluate((y) => [...document.querySelectorAll('div')].some((e) => {
+            const r = e.getBoundingClientRect();
+            return getComputedStyle(e).borderTopStyle === 'dashed' && r.width >= 40 && Math.abs(r.top + r.height / 2 - y) < 40;
+          }), pill ? pill.y + pill.height / 2 : 0);
+          ok('search: a dashed ring round somebody I have not met', ring);
           await flat('search');
           await A.shot(`${tag}-search-direct`);
           await A.go(`/person/${acc.sam.id}`, () => A.seen('Your story'));

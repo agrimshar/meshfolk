@@ -89,27 +89,27 @@ await R.check('ask: from her page, pick who she should meet', async () => {
   expect(!(await agrim.role('button', /^Priya/).count()), 'somebody he has not met is offered');
   await R.shot(agrim.page, 'pick');
   await agrim.tap(agrim.role('button', /^Kai/), 'Kai');
-  expect(await agrim.waitSeen('Write one line to each'), 'no lines to write');
+  expect(await agrim.waitSeen('Write a note to each'), 'no lines to write');
 });
 
 await R.check('ask: what is missing or gives a name away is said', async () => {
   expect(await agrim.seen('They learn who it is when both say yes. Leave out names and details that give it away.'), 'no hint');
   await agrim.tap(agrim.button('Check what they see'), 'Check');
-  expect(await agrim.waitSeen('Write a line to Noor.'), 'an empty line passes');
-  await field(agrim, 'Your line to Noor').fill('You and Kai both restore old bikes');
-  await field(agrim, 'Your line to Kai').fill(TO_KAI);
+  expect(await agrim.waitSeen('Write a note to Noor.'), 'an empty line passes');
+  await field(agrim, 'Your note to Noor').fill('You and Kai both restore old bikes');
+  await field(agrim, 'Your note to Kai').fill(TO_KAI);
   await agrim.tap(agrim.button('Check what they see'), 'Check');
   expect(await agrim.waitSeen("Leave out Kai's name. Noor learns it when both say yes."), 'the name passes');
   await R.shot(agrim.page, 'write-error');
-  await field(agrim, 'Your line to Noor').fill(TO_NOOR);
+  await field(agrim, 'Your note to Noor').fill(TO_NOOR);
   expect(await agrim.waitGone("Leave out Kai's name. Noor learns it when both say yes."), 'the error stays');
 });
 
 await R.check('ask: the lines survive a reload, then exactly what each will see', async () => {
   await sleep(300);
   const at = agrim.page.url().replace(base, '');
-  await agrim.goto(at, { ready: () => agrim.seen('Write one line to each') });
-  expect(await waitFor(async () => (await field(agrim, 'Your line to Noor').inputValue()) === TO_NOOR), 'the line is gone');
+  await agrim.goto(at, { ready: () => agrim.seen('Write a note to each') });
+  expect(await waitFor(async () => (await field(agrim, 'Your note to Noor').inputValue()) === TO_NOOR), 'the line is gone');
   await R.shot(agrim.page, 'write');
   await agrim.tap(agrim.button('Check what they see'), 'Check');
   expect(await agrim.waitSeen('Noor sees'), 'not what Noor sees');
@@ -342,24 +342,24 @@ await R.check('people: with the keyboard alone, and refused words come back to t
   await press('Sam');
   await at('Who should Sam meet?');
   await press('Kai');
-  await at('Write one line to each');
+  await at('Write a note to each');
   await ona.page.keyboard.press('Tab');
-  await at('Your line to Sam');
+  await at('Your note to Sam');
   await ona.page.keyboard.type('you both sing, ask kai');
-  await press('Use your line to Sam');
-  await at('Your line to Kai');
+  await press('Use your note to Sam');
+  await at('Your note to Kai');
   await press('Check what they see');
   await at('What each will see');
   await press('Ask them both');
   expect(await ona.waitSeen("Leave out Kai's name. Sam learns it when both say yes."), 'the refusal is not at its line');
-  await at('Your line to Sam');
+  await at('Your note to Sam');
   await sleep(300);
   await R.shot(ona.page, 'refused');
   await ona.page.goForward();
   expect(await ona.waitSeen('What each will see'), 'Forward does not work');
   await ona.tap(ona.button('Ask them both'), 'Ask them both, again');
   expect(await waitFor(() => !ona.page.url().includes('see=1')), 'the same words are asked again');
-  await field(ona, 'Your line to Sam').fill('You both sing');
+  await field(ona, 'Your note to Sam').fill('You both sing');
   expect(await ona.waitGone("Leave out Kai's name. Sam learns it when both say yes."), 'the refusal stays');
   await press('Check what they see');
   await at('What each will see');
@@ -426,7 +426,7 @@ await R.check('look: both sizes, both schemes, 200% text, the longest name', asy
     for (const [shot, route, ready] of [
       ['person', `/person/${id.long}`, `Introduce ${LONG} to someone`],
       ['pick', `/introduce?with=${id.long}`, `Who should ${LONG} meet?`],
-      ['write', `/introduce?${pair}`, 'Write one line to each'],
+      ['write', `/introduce?${pair}`, 'Write a note to each'],
       ['see', `/introduce?${pair}&see=1`, 'What each will see'],
       ['inbox', '/inbox?segment=requests', `${LONG} thinks you should meet someone`],
       ['introductions', '/introductions', 'Only you see this list.'],

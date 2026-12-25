@@ -16,7 +16,7 @@
 // offline  A line written without a network shows at once, survives closing the app, and is on
 //          the server once the network is back. Written twice, only the last one is sent. The
 //          app opened again without a network still shows it, on the page and in a search. "Saved"
-//          and "Kept on this phone" never show together.
+//          and "Kept on this device" never show together.
 // trouble  A slow server never holds up "Saved". When the page itself cannot load, the person is
 //          drawn from the list and a line being written stays.
 // again    Sam and Agrim meet again: the open page gets the new line by itself.
@@ -50,7 +50,7 @@ const seed = (world, mode) => execSync(`npm --prefix tests/backend run seed -- -
 
 const NOTE = 'Design Night, by the coffee. Keeps bees on the roof.';
 const LATER = 'The Tuesday run along the canal';
-const KEPT = "Kept on this phone. We'll save it online as soon as we can.";
+const KEPT = "Kept on this device. We'll save it online as soon as we can.";
 
 seed('memory', '--demo=accepted');
 seed('memempty', '');
@@ -217,7 +217,7 @@ await R.check('offline: a line shows at once, and only the last one is sent when
   expect((await saved('Dev')) === null, 'the server has it already');
   await agrim.ctx.setOffline(false);
   expect(await waitFor(async () => (await saved('Dev')) === LATER), `the server has ${await saved('Dev')}`);
-  expect(await agrim.waitGone(KEPT), 'it still says "Kept on this phone"');
+  expect(await agrim.waitGone(KEPT), 'it still says "Kept on this device"');
 });
 
 await R.check('offline: a line survives closing the app', async () => {

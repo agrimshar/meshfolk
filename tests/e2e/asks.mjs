@@ -44,7 +44,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 
-import { chromium, webkit } from 'playwright';
+import { chromium } from 'playwright';
 
 import {
   ageRequests,
@@ -57,6 +57,7 @@ import {
   signUp,
 } from './lib/asks.mjs';
 import { fakeCameraArgs, writeY4m } from './lib/camera.mjs';
+import { launch, pickEngines } from './lib/engines.mjs';
 import { defaultOutDir, parseArgs, readEnv, repoRoot } from './lib/env.mjs';
 import { inboxDot, search, signIn, tab } from './lib/flows.mjs';
 import { Person, sleep, waitFor } from './lib/person.mjs';
@@ -179,7 +180,7 @@ function expectedCooldown(p, iso, name) {
 async function noSign(p) {
   const text = await p.bodyText();
   const found = [];
-  if (text.includes('This request has closed.')) found.push('"This request has closed."');
+  if (text.includes('This has closed.')) found.push('"This has closed."');
   if (/cancell?ed/i.test(text)) found.push('"cancelled"');
   if ((await p.dialogs()) > 0) found.push('a popup');
   return found;
@@ -829,10 +830,8 @@ try {
     await call(env, A, 'create_intro_request', { p_mutual: S.userId, p_message: 'Hi Sam, could you introduce me to someone who knows fundraising in Toronto?', p_tags: [] });
     // Sign in once per engine; each window then starts from that saved session.
     const engines = { chromium: browser };
-    // WebKit only where Playwright has it (`npx playwright install webkit`).
-    const safari = await webkit.launch().catch(() => null);
+    const safari = (await pickEngines(args, (line) => R.note(line))).includes('webkit') ? await launch('webkit') : null;
     if (safari) engines.webkit = safari;
-    else R.note('WebKit is not installed: layout runs in Chromium only');
     const saved = {};
     for (const [name, b] of Object.entries(engines)) {
       for (const key of ['agrim', 'sam']) {
