@@ -394,5 +394,5 @@ Settings > Delete account deletes the account at once (`delete_account()`, which
 - Email sign-up tells an attacker whether an address has an account until email confirmation is on (step 21 of the release list). Until then nothing checks that a person owns the address they sign up with.
 - A link opened while signed out leads to its screen after sign-in. The app keeps that route in memory only: Google sign-in on the web leaves the page, so the person lands on Network.
 - The web build that answers 200 for every address (see "Hosting the web build") was checked locally against the server code of Expo hosting, not yet on the hosted site: look at the two `curl` lines there after the first deploy.
-- The app is drawn in the browser: nothing but the legal and help pages can be read without JavaScript, and the first visit waits for about 1.1 MB. There is no service worker, so a reload offline shows the browser's own error page.
+- The app is drawn in the browser: nothing but the legal and help pages can be read without JavaScript, and the first visit waits for about 1.2 MB. There is no service worker, so a reload offline shows the browser's own error page.
 - Tags in a line are shown with a capital on each tag ("Fundraising, Angel investing"); the frames draw the later tags in lower case.
