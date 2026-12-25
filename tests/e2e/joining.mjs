@@ -424,7 +424,6 @@ if (part('confirm')) {
   const template = (name) => `http://host.docker.internal:${files.address().port}/${name}.html`;
   const auth = await startOAuthStub({
     name: 'meshfolk_joining_auth',
-    port: 55398,
     settings: {
       GOTRUE_MAILER_AUTOCONFIRM: 'false',
       GOTRUE_MAILER_TEMPLATES_CONFIRMATION: template('confirmation'),

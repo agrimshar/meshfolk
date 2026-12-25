@@ -152,9 +152,17 @@ describe('blocks', () => {
       if (how === 'nothing' || how === 'remove') continue;
 
       if (how === 'cancel') await ria.api.cancelIntroRequest(id);
-      const yes = await tom.client.rpc('respond_to_intro', { p_request: id, p_accept: true });
-      const again = await tom.client.rpc('respond_to_intro', { p_request: id, p_accept: true });
-      answered[how] = [yes.status, yes.data, { ...yes.error }, { ...again.error }, await toms()];
+      // As it goes over the wire: PostgREST writes an exception with other spaces and a header of its own.
+      const token = (await tom.client.auth.getSession()).data.session!.access_token;
+      const yes = async () => {
+        const answer = await fetch(`${env.apiUrl}/rest/v1/rpc/respond_to_intro`, {
+          method: 'POST',
+          headers: { apikey: env.anonKey, authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ p_request: id, p_accept: true }),
+        });
+        return [answer.status, await answer.text(), [...answer.headers.keys()].sort()];
+      };
+      answered[how] = [await yes(), await yes(), await toms()];
       if (how === 'block') {
         expect(await theirs()).toEqual((seen.nothing as unknown[])[1]);
         expect((await ria.api.listNotifications()).filter((n) => n.request_id)).toEqual([]);
@@ -166,8 +174,8 @@ describe('blocks', () => {
     ]);
     expect(seen.block).toEqual(seen.nothing);
     expect(seen.remove).toEqual(seen.nothing);
-    expect(answered.cancel).toEqual([400, null, expect.objectContaining({ message: 'not_allowed', hint: 'too_late' }), expect.anything(),
-      ['closed', null, 'Ria', expect.arrayContaining(['intro_closed'])]]);
+    const late = [400, expect.stringMatching(/not_allowed.*too_late|too_late.*not_allowed/), expect.anything()];
+    expect(answered.cancel).toEqual([late, late, ['closed', null, 'Ria', expect.arrayContaining(['intro_closed'])]]);
     expect(answered.block).toEqual(answered.cancel);
   });
 
@@ -348,7 +356,7 @@ describe('a suspension outlives the account', () => {
   /** With confirmations on, as the hosted project will have them, and Google and Apple. */
   let auth: OAuthStub;
   beforeAll(async () => {
-    auth = await startOAuthStub({ name: 'meshfolk_oauth_stub_people_test', port: 55396, settings: { GOTRUE_MAILER_AUTOCONFIRM: 'false', GOTRUE_SMTP_MAX_FREQUENCY: '1ms' } });
+    auth = await startOAuthStub({ name: 'meshfolk_oauth_stub_people_test', settings: { GOTRUE_MAILER_AUTOCONFIRM: 'false', GOTRUE_SMTP_MAX_FREQUENCY: '1ms' } });
   });
   afterAll(() => auth?.stop());
 

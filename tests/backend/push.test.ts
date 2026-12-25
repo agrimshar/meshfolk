@@ -25,7 +25,6 @@ beforeAll(async () => {
   expo = await startFakeExpo();
   runtime = await startPushRuntime({
     name: 'meshfolk_push_stub_test',
-    port: 55397,
     fakePort: expo.port,
     functionsDir: `${repoRoot}/supabase/functions`,
     serviceRoleKey: env.serviceRoleKey,
@@ -984,6 +983,18 @@ describe('the database wakes the function', () => {
     expect(await sql(`select schedule, command, active from cron.job where jobname = 'meshfolk-push'`)).toEqual([
       { schedule: '* * * * *', command: 'select private.push_sweep()', active: true },
     ]);
+  });
+
+  it('keeps the last day of what pg_cron writes about our jobs, not more', async () => {
+    const run = (hours: number) => `insert into cron.job_run_details (jobid, runid, status, start_time)
+      select j.jobid, -100 * ${hours} - j.jobid, 'zz', now() - interval '${hours} hours' from cron.job j where j.jobname like 'meshfolk-%'`;
+    const left = await inRolledBack(
+      [run(25), run(23), 'select private.push_sweep()'],
+      `select min(d.start_time) > now() - interval '24 hours' as nothing_older,
+              count(*) = (select count(*) from cron.job j where j.jobname like 'meshfolk-%') as one_of_each_job
+       from cron.job_run_details d where d.status = 'zz'`,
+    );
+    expect(left).toEqual([{ nothing_older: true, one_of_each_job: true }]);
   });
 });
 

@@ -327,10 +327,9 @@ describe('an address nobody proved', () => {
   let strict: OAuthStub;
 
   beforeAll(async () => {
-    auth = await startOAuthStub({ name: 'meshfolk_oauth_stub_test', port: 55399 });
+    auth = await startOAuthStub({ name: 'meshfolk_oauth_stub_test' });
     strict = await startOAuthStub({
       name: 'meshfolk_oauth_stub_strict_test',
-      port: 55400,
       settings: { GOTRUE_MAILER_AUTOCONFIRM: 'false' },
     });
   });

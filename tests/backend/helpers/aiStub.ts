@@ -9,7 +9,7 @@
 // stack's own containers: the stack's edge runtime is only read, for its image tag.
 import { execFileSync, spawnSync } from 'node:child_process';
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
+import net, { type AddressInfo } from 'node:net';
 
 /** The stack's own edge runtime. Read only (its image and its logs). */
 export const STACK_RUNTIME = 'supabase_edge_runtime_meshfolk';
@@ -29,6 +29,18 @@ export function listenAddress(): string {
     { encoding: 'utf8' },
   );
   return out.status === 0 && out.stdout.trim() ? out.stdout.trim() : '127.0.0.1';
+}
+
+/**
+ * A port of this computer that nothing uses now, for a container's front door. A fixed one collides:
+ * with another script, or with any connection that the system gave the same number.
+ */
+export async function freePort(): Promise<number> {
+  const probe = net.createServer();
+  await new Promise<void>((resolve, reject) => probe.once('error', reject).listen(0, '127.0.0.1', resolve));
+  const { port } = probe.address() as AddressInfo;
+  await new Promise((resolve) => probe.close(resolve));
+  return port;
 }
 
 /** One request the `ai` function sent to "OpenRouter". */
@@ -120,19 +132,19 @@ export function stackImage(): string {
 
 /**
  * Start (or restart) container `name`: the stack's edge runtime image serving only
- * supabase/functions/ai on 127.0.0.1:`port`, talking to the stack through Kong and to the fake
+ * supabase/functions/ai on a free port of 127.0.0.1, talking to the stack through Kong and to the fake
  * on `fakePort`. Resolves once it answers a preflight.
  */
 export async function startAiRuntime(o: {
   name: string;
-  port: number;
   fakePort: number;
   functionsDir: string;
   anonKey: string;
   serviceRoleKey: string;
   model: string;
 }): Promise<AiRuntime> {
-  const url = `http://127.0.0.1:${o.port}/`;
+  const port = await freePort();
+  const url = `http://127.0.0.1:${port}/`;
   removeContainer(o.name);
   execFileSync('docker', [
     'run', '-d', '--name', o.name,
@@ -140,7 +152,7 @@ export async function startAiRuntime(o: {
     // Built in with Docker Desktop; on Linux the name exists only when it is asked for.
     '--add-host', 'host.docker.internal:host-gateway',
     '-v', `${o.functionsDir}:/home/deno/functions:ro`,
-    '-p', `127.0.0.1:${o.port}:9000`,
+    '-p', `127.0.0.1:${port}:9000`,
     '-e', 'SUPABASE_URL=http://kong:8000',
     '-e', `SUPABASE_ANON_KEY=${o.anonKey}`,
     '-e', `SUPABASE_SERVICE_ROLE_KEY=${o.serviceRoleKey}`,

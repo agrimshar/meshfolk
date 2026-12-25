@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { containerLogs, listenAddress, removeContainer, stackImage } from './aiStub.ts';
+import { containerLogs, freePort, listenAddress, removeContainer, stackImage } from './aiStub.ts';
 
 export interface ExpoMessage {
   to: string;
@@ -107,24 +107,24 @@ export interface PushRuntime {
   stop: () => void;
 }
 
-/** Start container `name`: the stack's edge runtime serving only `push` on 127.0.0.1:`port`. */
+/** Start container `name`: the stack's edge runtime serving only `push` on a free port of 127.0.0.1. */
 export async function startPushRuntime(o: {
   name: string;
-  port: number;
   fakePort: number;
   functionsDir: string;
   serviceRoleKey: string;
   secret: string;
   accessToken: string;
 }): Promise<PushRuntime> {
-  const url = `http://127.0.0.1:${o.port}/`;
+  const port = await freePort();
+  const url = `http://127.0.0.1:${port}/`;
   removeContainer(o.name);
   execFileSync('docker', [
     'run', '-d', '--name', o.name,
     '--network', 'supabase_network_meshfolk',
     '--add-host', 'host.docker.internal:host-gateway',
     '-v', `${o.functionsDir}:/home/deno/functions:ro`,
-    '-p', `127.0.0.1:${o.port}:9000`,
+    '-p', `127.0.0.1:${port}:9000`,
     '-e', 'SUPABASE_URL=http://kong:8000',
     '-e', `SUPABASE_SERVICE_ROLE_KEY=${o.serviceRoleKey}`,
     '-e', `PUSH_SECRET=${o.secret}`,

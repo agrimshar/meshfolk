@@ -31,7 +31,7 @@
 //
 // Needs: the app at --base (the dev server or a served export), the local Supabase stack
 // (`supabase status` gives the keys), Docker (the runtime container `meshfolk_ai_stub_e2e` on
-// port 55396, removed at the end, also on failure or Ctrl-C), Chromium from tests/e2e/node_modules.
+// a free port, removed at the end, also on failure or Ctrl-C), Chromium from tests/e2e/node_modules.
 // People: the seeded world "aion" (reseeded with --connected --four at the start: Sam met Agrim,
 // Priya and Ravi), plus one new account that signs up through the app (e2e<stamp>.aion-nia@)
 // and one made through the public sign-up that meets Sam (e2e<stamp>.aion-leo@).
@@ -63,7 +63,6 @@ const R = createReport(out);
 const WORLD = 'aion';
 const PASSWORD = 'meshfolk-dev';
 const CONTAINER = 'meshfolk_ai_stub_e2e';
-const PORT = 55396;
 const MODEL = 'stub/e2e-model';
 const AI_ROUTE = '**/functions/v1/ai';
 const QUERY_CACHE_KEY = 'meshfolk-query-cache';
@@ -460,7 +459,6 @@ try {
   fake = await startFakeOpenRouter(reply);
   runtime = await startAiRuntime({
     name: CONTAINER,
-    port: PORT,
     fakePort: fake.port,
     functionsDir: path.join(repoRoot, 'supabase/functions'),
     anonKey: stack.anonKey,

@@ -6,7 +6,7 @@
 // and appleid.apple.com with a certificate made for the run (openssl) and keys of its own, and
 // refuses every other host. Nothing leaves the machine, and the stack's containers are only read.
 //
-//   const auth = await startOAuthStub({ name, port });
+//   const auth = await startOAuthStub({ name });
 //   const session = await auth.signIn('google', { email, sub, emailVerified: true });
 //   const session = await auth.signInWithRedirect({ email, sub });   Google as the app does it (PKCE)
 //   auth.stop();
@@ -23,7 +23,7 @@ import type { AddressInfo, Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import tls from 'node:tls';
-import { containerLogs, listenAddress, removeContainer } from './aiStub.ts';
+import { containerLogs, freePort, listenAddress, removeContainer } from './aiStub.ts';
 
 const STACK_AUTH = 'supabase_auth_meshfolk';
 const STACK_NETWORK = 'supabase_network_meshfolk';
@@ -63,7 +63,6 @@ const b64 = (value: string | Buffer) => Buffer.from(value).toString('base64url')
 
 export async function startOAuthStub(o: {
   name: string;
-  port: number;
   settings?: Record<string, string>;
 }): Promise<OAuthStub> {
   // The two providers -----------------------------------------------------------------------
@@ -150,7 +149,8 @@ export async function startOAuthStub(o: {
   await new Promise<void>((resolve) => proxy.listen(0, listenAddress(), resolve));
 
   // GoTrue -----------------------------------------------------------------------------------
-  const url = `http://127.0.0.1:${o.port}`;
+  const port = await freePort();
+  const url = `http://127.0.0.1:${port}`;
   const stack = JSON.parse(execFileSync('docker', ['inspect', STACK_AUTH], { encoding: 'utf8' }))[0] as {
     Config: { Image: string; Env: string[] };
   };
@@ -184,7 +184,7 @@ export async function startOAuthStub(o: {
     '--network', STACK_NETWORK,
     '--add-host', 'host.docker.internal:host-gateway',
     '-v', `${dir}/cert.pem:/stub/cert.pem:ro`,
-    '-p', `127.0.0.1:${o.port}:9999`,
+    '-p', `127.0.0.1:${port}:9999`,
     ...Object.keys(settings).flatMap((name) => ['-e', name]),
     stack.Config.Image, 'auth', 'serve',
   ], { env: { ...process.env, ...settings }, encoding: 'utf8' });
